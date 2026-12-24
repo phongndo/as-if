@@ -22,14 +22,11 @@ def asif_m64_half_turns (y : W64) : Sturn :=
 
 def asif_m64_sinpi_near (fuel : Nat) (cosine : W) (g : W64) (c : W64) : Option (W64) :=
   let u : W64 := g
-  cond ((BitVec.ule 0x3ff0000000000000#64 u) || (BitVec.ule 0x3ff0000000000000#64 c))
-      (some c)
-    <|
   let e : W := (BitVec.setWidth 32 (u >>> 52))
   let f : W64 := (u &&& 0xfffffffffffff#64)
   let m : W64 := (cond (e == 0#32) f (f ||| 0x10000000000000#64))
   let z : Spoint := (asif_m64_mid c)
-  match (asif_m64_sinpi_above fuel cosine m (cond (e == 0#32) 0x432#32 (0x433#32 - e)) (z.m >>> 10) ((-10#32) - z.e)) with
+  match (asif_m64_sinpi_above fuel cosine m (cond (e == 0#32) 0x432#32 (0x433#32 - e)) (z.m >>> 10) (((-10#32) - z.e) &&& 0x7ff#32)) with
   | none => none
   | some side =>
     some (c + (BitVec.setWidth 64 side))

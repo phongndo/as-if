@@ -28,6 +28,14 @@ static void around(uint64_t x, uint64_t n) {
 /* An input in the range where the result is neither 0 nor infinite, evenly spread. */
 static uint64_t inside(void) { return D2U((double)(rng() >> 11) * 0x1p-53 * 1454.92 - 745.135); }
 
+/* The exact step must return for a wrong code c, which another rounding mode can give. */
+static void wrong_guess(uint64_t x) {
+    uint64_t c = rng() % 0x7ff0000000000001;
+    note("power_near", (uint64_t[]){x, c}, 2);
+    uint64_t v = D2U(asif_m64_power_near(c, U2D(x), 0, 0)) - c;
+    compare64("power_near", v & ~1ull, 0, (uint64_t[]){x, c}, 2);
+}
+
 int main(int argc, char **argv) {
     unsigned long long n = amount(argc, argv, 300000);
     for (size_t i = 0; i < COUNT(EDGES64); i++) {
@@ -44,6 +52,7 @@ int main(int argc, char **argv) {
     for (unsigned long long i = 0; i < n; i++) {
         one(rng());
         one(inside());
+        if (i % 16 == 0) wrong_guess(inside());
         /* Exponents from -70 to 9. */
         one((rng() & 0x800fffffffffffff) | (0x3b9 + rng() % 80) << 52);
         /* The result is subnormal. */

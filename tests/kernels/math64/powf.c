@@ -12,6 +12,7 @@
 // defect: double t = (double)y * l.hi => double t = (float)((double)y * l.hi)
 // defect: if (c == h) => if (c == h || t != 0.0)
 // defect: return asif_m64_u2f(sign | w) => return asif_m64_u2f(w)
+// modes [passing zero to __builtin_clz()]: asif_m64_widen32(ax) => asif_m64_d2u((double)asif_m64_u2f(ax))
 /* powf against MPFR, which has the special values of C: all pairs of edges, random words, powers
  * next to a midpoint, the borders of overflow and underflow, exact powers and ties. A search looks
  * for the pairs with a power very close to a midpoint. */
@@ -72,6 +73,7 @@ static int close_to_midpoint(float x, float y) {
 int main(int argc, char **argv) {
     unsigned long long n = amount(argc, argv, 200000);
     mpfr_inits2(PRECISION, bx, by, bv, (mpfr_ptr)0);
+    one(0x0029ab40, 0x4224ecd6); /* A subnormal x, which some processors take for 0. */
     for (size_t i = 0; i < 2 * COUNT(EDGES32); i++)
         for (size_t j = 0; j < 2 * COUNT(EDGES32); j++)
             one(EDGES32[i / 2] | (uint32_t)(i & 1) << 31, EDGES32[j / 2] | (uint32_t)(j & 1) << 31);

@@ -136,6 +136,21 @@ static const uint32_t EDGES32[] = {
 
 static unsigned long long tested, wrong;
 
+/* `run.py --modes` also calls the public functions while the processor rounds in another direction
+ * or flushes subnormal numbers. See modes.h. */
+#ifdef ASIF_MODES
+extern const char *asif_way;
+extern volatile unsigned long long asif_progress;
+void asif_modes(const char *name, const uint64_t *in);
+int asif_modes_report(void);
+void asif_watch(void (*report)(void));
+#define OTHER_MODES() asif_modes(noted, noted_words)
+#define PROGRESS() (void)asif_progress++
+#else
+#define OTHER_MODES() (void)0
+#define PROGRESS() (void)0
+#endif
+
 /* The input under test. With `run.py --sanitize` the first undefined operation stops the program,
  * and this input is part of the report. */
 static const char *noted = "nothing";
@@ -145,32 +160,43 @@ static int noted_count;
 static void note(const char *name, const uint64_t *in, int n) {
     noted = name;
     noted_count = n;
+    PROGRESS();
     for (int i = 0; i < n; i++) noted_words[i] = in[i];
 }
 
 static inline void note32(const char *name, const uint32_t *in, int n) {
     noted = name;
     noted_count = n;
+    PROGRESS();
     for (int i = 0; i < n; i++) noted_words[i] = in[i];
 }
 
 #ifdef ASIF_SANITIZE
 #include <sanitizer/common_interface_defs.h>
 static void show_noted(void) {
-    printf("undefined at the input %s(", noted);
+    printf("stopped at the input %s(", noted);
     for (int i = 0; i < noted_count; i++)
         printf(i ? ", %llx" : "%llx", (unsigned long long)noted_words[i]);
-    printf(")\n");
+    printf(")");
+#ifdef ASIF_MODES
+    if (*asif_way) printf(", rounding %s", asif_way);
+#endif
+    printf("\n");
     fflush(stdout);
 }
-__attribute__((constructor)) static void watch(void) { __sanitizer_set_death_callback(show_noted); }
+__attribute__((constructor)) static void watch(void) {
+    __sanitizer_set_death_callback(show_noted);
+#ifdef ASIF_MODES
+    asif_watch(show_noted);
+#endif
+}
 #endif
 
 /* Both note the input before they evaluate the result. The input is the array and its length. */
 #define compare64(name, got, want, ...) \
-    (note(name, __VA_ARGS__), (compare64)(name, got, want, __VA_ARGS__))
+    (note(name, __VA_ARGS__), OTHER_MODES(), (compare64)(name, got, want, __VA_ARGS__))
 #define compare32(name, got, want, ...) \
-    (note32(name, __VA_ARGS__), (compare32)(name, got, want, __VA_ARGS__))
+    (note32(name, __VA_ARGS__), OTHER_MODES(), (compare32)(name, got, want, __VA_ARGS__))
 
 static inline void (compare64)(const char *name, uint64_t got, uint64_t want,
                                 const uint64_t *in, int n) {
@@ -203,6 +229,9 @@ static int report(const char *name, unsigned long long least) {
     }
     printf("%s: %llu of %llu inputs differ\n", name, wrong, tested);
     if (arrays) printf("%s: %ld arrays of limbs are not free\n", name, arrays);
+#ifdef ASIF_MODES
+    if (asif_modes_report()) return 1;
+#endif
     return wrong != 0 || arrays != 0;
 }
 

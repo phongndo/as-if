@@ -9,6 +9,7 @@
 // defect: y.e > 0 ? y.m << y.e : y.m => y.m
 // defect: return c + above => return c + 1 - above
 // undefined [passing zero to __builtin_ctz()]: __builtin_ctzll(y.m) => __builtin_ctzll(y.m >> 24)
+// undefined [is too large for 64-bit type]: if (y.e > 40) return c; =>
 /* The slow path of powf against MPFR: x^y from the code of its value rounded toward zero. The pairs
  * are random, next to a midpoint, and every pair whose power is a midpoint or has few bits. */
 #include "tests/kernels/math64/check.h"
@@ -47,6 +48,11 @@ static void one(uint32_t x, uint32_t y) {
         return;
     }
     compare32("powf_near", asif_m64_powf_near(c, x, y), want, (uint32_t[]){x, y}, 2);
+    /* It must return for a wrong c too, which another rounding mode can give. */
+    if (tested % 16 != 0) return;
+    c = (uint32_t)(rng() % 0x7f800000);
+    note32("powf_near", (uint32_t[]){x, y, c}, 3);
+    compare32("powf_near", (asif_m64_powf_near(c, x, y) - c) & ~1u, 0, (uint32_t[]){x, y, c}, 3);
 }
 
 static void both(float x, float y) {
@@ -101,6 +107,10 @@ int main(int argc, char **argv) {
             one(EDGES32[i], EDGES32[j / 2] | (uint32_t)(j & 1) << 31);
     few_bits();
     same_exponent();
+    /* The guess stays for the largest y. */
+    note32("powf_near", (uint32_t[]){0x3f800001, 0x7f7fffff}, 2);
+    uint32_t kept = asif_m64_powf_near(5, 0x3f800001, 0x7f7fffff);
+    compare32("powf_near", kept, 5, (uint32_t[]){0x3f800001, 0x7f7fffff}, 2);
     for (unsigned long long i = 0; i < n && wrong < 1000; i++) {
         uint64_t s = rng();
         uint32_t x = (uint32_t)(rng() % 0x7f800000);

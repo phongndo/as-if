@@ -14,6 +14,8 @@
 // defect trig_core.h: {0x1.2d936bbe30efdp-6, 0x1.b5f91ee371d64p-61} => {0x1.2d936bbe30efdp-6, -0x1.b5f91ee371d64p-61}
 // defect trig_core.h: p.hi * 0x1p-66 => p.hi * 0x1p-90
 // defect trig_core.h: f.v >> 66 => f.v >> 90
+// undefined round.h [outside the range of representable values of type 'long]: fabs(s) < 0x1p63 ? (int64_t)s : 0 => (int64_t)s
+// modes trig_core.h [index 343 out of bounds for type 'const double[257][2]']: j > 256 ? 256 : j => j
 /* sinpi: MPFR on edges, random words, inputs near a midpoint of the result, and exact cases. */
 #include "tests/kernels/math64/trig.h"
 #include "kernels/math64/sinpi.h"
@@ -31,6 +33,8 @@ static void inside(double g) {
     if (!(g > 0 && g < 0.5)) return;
     uint64_t c = code_below(mpfr_sinpi, g);
     part(asif_m64_sinpi_near(0, g, c) == D2U(reference(mpfr_sinpi, g)), "the exact step", g);
+    c = any_code();
+    part(asif_m64_sinpi_near(0, g, c) - c <= 1, "the exact step after a wrong guess", g);
     at("the parts of sinpi", g);
     asif_m64_guess r = g < 0x1p-60 ? asif_m64_sinpi_tiny(g) : asif_m64_sinpi_guess(0, g);
     asked++;
@@ -44,6 +48,9 @@ static void inside(double g) {
 
 int main(int argc, char **argv) {
     unsigned long long n = amount(argc, argv, 300000);
+    one(0x3ff54c44c79f1fe9); /* Rounding upward gives a row after the table. */
+    /* A second part that is too large does not count. */
+    part(asif_m64_to_fix(1.0, 1.0).v == (unsigned __int128)1 << 113, "asif_m64_to_fix", 1.0);
     for (size_t i = 0; i < COUNT(EDGES64); i++)
         for (int s = 0; s < 2; s++) around(one, EDGES64[i] | (uint64_t)s << 63, 3);
     /* The multiples of 1/512 and the borders of the table steps, 1/1024 away. */

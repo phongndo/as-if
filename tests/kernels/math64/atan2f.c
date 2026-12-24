@@ -9,6 +9,7 @@
 // defect: 0x800000) + 1 => 0x800000) + 0
 // defect: left) | sign => left) | 0
 // defect: 0x4016cbe4 => 0x4016cbe5
+// modes [no result within 10 seconds]: if (c >= 0x40490fdb) return c; =>
 /* atan2f: the angle of MPFR on edges, random words, every pair of exponents, fractions close to the
  * tangent of a midpoint, quotients close to a midpoint and exact midpoints. */
 #include "tests/kernels/math64/check.h"
@@ -30,6 +31,13 @@ static void one(uint32_t b, uint32_t a) {
             double d = asif_m64_atan2_fast(fabs((double)y), fabs((double)x), x < 0);
             uint64_t bits = D2U(d) & 0x1fffffff;
             slow += d >= 0x1p-25 && bits > 0x0ffffff8 && bits < 0x10000008;
+            /* The exact step must return for a wrong c, which another rounding mode can give. */
+            if (tested % 64 == 0) {
+                uint32_t c = (uint32_t)rng() >> 1;
+                note32("atan2_slow", (uint32_t[]){b, a, c}, 3);
+                uint32_t v = asif_m64_atan2_slow(fabs((double)y), fabs((double)x), x < 0, c) - c;
+                compare32("atan2_slow", v & ~1u, 0, (uint32_t[]){b, a, c}, 3);
+            }
         }
     }
     compare32("atan2f", F2U(as_if_atan2f_cr(y, x)), F2U(want), (uint32_t[]){b, a}, 2);

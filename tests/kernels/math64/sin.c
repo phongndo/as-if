@@ -12,6 +12,7 @@
 // defect trig_reduce.h: return c + side => return c + (side & 0)
 // defect trig_core.h: ch * (x * b) => ch * (0.0 * b)
 // defect trig_core.h: f.v >> 66 => f.v >> 90
+// modes trig_reduce.h [no result within 10 seconds]: & 2047) => & 0xfffff)
 /* sin: MPFR on edges, random words, inputs near a midpoint, and inputs near a multiple of pi/2. */
 #define FUNCTION sin
 #define COSINE 0

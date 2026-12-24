@@ -573,18 +573,12 @@ theorem near_spec {cosine : W} {g c : W64} {V : ℝ} (hg : g.toNat < 0x3ff000000
   obtain ⟨y54, -⟩ := mid_args hc
   extract_lets e f m s at parts
   obtain ⟨m53, eg⟩ := parts
-  have test : (BitVec.ule 0x3ff0000000000000#64 g || BitVec.ule 0x3ff0000000000000#64 c) = false := by
-    rw [BitVec.ule, BitVec.ule, show (0x3ff0000000000000#64).toNat = 0x3ff0000000000000 from rfl,
-      decide_eq_false (by omega), decide_eq_false (by omega)]
-    rfl
-  unfold asif_m64_sinpi_near
-  dsimp only
-  simp only [test, Bool.cond_false]
   change ∃ n y, Nearest64 V y ∧ ∀ fuel ≥ n,
     (match asif_m64_sinpi_above fuel cosine m s ((asif_m64_mid c).m >>> 10)
-      ((-10#32) - (asif_m64_mid c).e) with
+      (((-10#32) - (asif_m64_mid c).e) &&& 2047#32) with
     | none => none
     | some side => some (c + BitVec.setWidth 64 side)) = some y
+  rw [mid_mask hc]
   generalize hz : asif_m64_mid c = z at *
   have p : (0:ℝ) < 2^s.toNat := by positivity
   have m0 : 0 < m.toNat := by

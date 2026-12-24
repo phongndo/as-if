@@ -69,6 +69,11 @@ int main(int argc, char **argv) {
         both(word(1023 - 30, 34) & ~0ull >> 1);
         both(word(1023 - 30, 80) & ~0ull >> 1);
         if (i % 16 == 0) inside(U2D(word(1023 - 26, 1040) & ~0ull >> 1), 1);
+        if (i % 64 == 0) {
+            uint64_t c = any_code(), u = word(1023 - 27, 1050) & ~0ull >> 1;
+            part(asif_m64_trig_near(COSINE, u, c) - c <= 1, "the exact step after a wrong guess",
+                 U2D(u));
+        }
         if (i % 4 == 0) both(D2U(turned(rng() >> 11, (long)(rng() % 950), 0)));
         double x = before_midpoint(ARC, 0x3e50000000000000 + rng() % 0x01a0000000000000);
         if (x >= 0x1p-26) around(one, D2U(x), 1);

@@ -4,6 +4,8 @@
   python3 -B tests/kernels/math64/run.py --defects [NAME...]       plant defects
   python3 -B tests/kernels/math64/run.py --sanitize [NAME...]      stop at undefined behavior
   python3 -B tests/kernels/math64/run.py --sanitize --defects [NAME...]
+  python3 -B tests/kernels/math64/run.py --modes [NAME...]         other rounding modes
+  python3 -B tests/kernels/math64/run.py --modes --defects [NAME...]
 
 Each NAME.c is one program, for the header kernels/math64/NAME.h. Its first lines may hold defects:
 
@@ -23,6 +25,17 @@ list of the code in the headers that no test ran, about which this says nothing.
   // undefined other.h [REPORT]: OLD => NEW
 
 plant one undefined operation each, and the program, or Clang, must then print REPORT.
+
+A caller may have changed the rounding mode, or the processor may flush subnormal numbers to zero.
+The results are wrong then, but a function must not leave its tables and must return. `--modes`
+builds the same programs with the sanitizers, and calls each public function for each of their
+inputs in the 4 rounding modes, with and without flushing. It compares the results of the usual mode
+only. A call that takes more than 10 seconds is an error. The lines
+
+  // modes [REPORT]: OLD => NEW
+  // modes other.h [REPORT]: OLD => NEW
+
+plant an operation that is right in the usual mode, and the program must then print REPORT.
 """
 
 import argparse
@@ -48,6 +61,7 @@ FLAGS = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function
 SANITIZE = ["-fsanitize=undefined,address,float-cast-overflow,integer-divide-by-zero", "-fno-wrapv",
             "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g", "-DASIF_SANITIZE",
             "-Wconditional-uninitialized", "-ftrivial-auto-var-init=pattern"]  # fmt: skip
+MODES = [*SANITIZE, "-DASIF_MODES"]
 COVERAGE = ["-fprofile-instr-generate", "-fcoverage-mapping"]
 # The headers handle a `calloc` that finds no memory. A report ends the program without a crash log.
 OPTIONS = {"ASAN_OPTIONS": "allocator_may_return_null=1:abort_on_error=0",
@@ -61,10 +75,44 @@ def mpfr():
     return run.stdout.split() if run.returncode == 0 else ["-lmpfr", "-lgmp"]
 
 
+def public(name, tree=ROOT):
+    """The public functions of a header: the result, the name and the arguments."""
+    header = tree / KERNELS / f"{name}.h"
+    text = header.read_text() if header.exists() else ""
+    found = re.findall(r"^static inline (double|float) as_if_(\w+)_cr\(([^)]*)\)", text, re.MULTILINE)
+    if {f for _, f, _ in found} != {*re.findall(r"\bas_if_(\w+)_cr\(", text)}:
+        sys.exit(f"{name}.h: a public function that this program cannot read")
+    return found
+
+
+def table(name, tree):
+    """The file that calls the public functions of a header for words, for `--modes`."""
+    calls, rows = "", ""
+    for result, f, arguments in public(name, tree):
+        words = [
+            f"asif_m64_u2d(w[{i}])" if a.split()[0] == "double" else f"asif_m64_u2f((uint32_t)w[{i}])"
+            for i, a in enumerate(arguments.split(","))
+        ]
+        back = "asif_m64_d2u" if result == "double" else "asif_m64_f2u"
+        calls += f"static uint64_t {f}_words(const uint64_t *w) {{\n"
+        calls += f"    return {back}(as_if_{f}_cr({', '.join(words)}));\n}}\n"
+        rows += f'    {{"{f}", {f}_words, 0}},\n'
+    return f"""#define _DEFAULT_SOURCE
+#include "tests/kernels/math64/modes.h"
+#include "kernels/math64/{name}.h"
+{calls}asif_function asif_functions[] = {{
+{rows}}};
+const size_t asif_function_count = sizeof asif_functions / sizeof *asif_functions;
+"""
+
+
 def build(name, tree, exe, more=()):
     fma = ["-mfma"] if platform.machine() == "x86_64" else []
-    source = tree / "tests/kernels/math64" / f"{name}.c"
-    command = ["clang", *FLAGS, *more, *fma, f"-I{tree}", source, *mpfr(), "-lm", "-o", exe]
+    sources = [tree / "tests/kernels/math64" / f"{name}.c"]
+    if more == MODES:
+        sources.append(Path(f"{exe}-modes.c"))
+        sources[1].write_text(table(name, tree))
+    command = ["clang", *FLAGS, *more, *fma, f"-I{tree}", *sources, *mpfr(), "-lm", "-o", exe]
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
@@ -75,26 +123,26 @@ def defects(name, word):
         m = re.fullmatch(rf"// {word}(?: ([\w.]+))?(?: \[(.+?)\])?: (.*?) =>(?: (.*))?", line)
         if m:
             if (m[2] is None) != (word == "defect"):
-                sys.exit(f"{name}: a report belongs to `undefined` only: {line}")
+                sys.exit(f"{name}: `undefined` and `modes` need a report, `defect` has none: {line}")
             found.append((m[1] or f"{name}.h", m[2], m[3], m[4] or ""))
         elif line.startswith(f"// {word}"):
             sys.exit(f"{name}: not a defect: {line}")
     return found
 
 
-def check(name, scale, sanitize):
-    """The status and output of a test, and with sanitizers how often each piece of code ran."""
+def check(name, scale, more):
+    """The status and output of a test, and with `--sanitize` how often each piece of code ran."""
     ran = Counter()
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / name
-        made = build(name, ROOT, exe, [*SANITIZE, *COVERAGE] if sanitize else [])
+        made = build(name, ROOT, exe, [*more, *COVERAGE] if more == SANITIZE else more)
         if made.returncode:
             return 1, f"{name}: does not compile\n{made.stderr[-3000:]}", ran
-        env = os.environ | {"LLVM_PROFILE_FILE": f"{exe}.raw"} | (OPTIONS if sanitize else {})
+        env = os.environ | {"LLVM_PROFILE_FILE": f"{exe}.raw"} | (OPTIONS if more else {})
         run = subprocess.run(
             [exe, *([str(scale)] if scale else [])], capture_output=True, text=True, check=False, env=env
         )
-        if sanitize and run.returncode == 0:
+        if more == SANITIZE and run.returncode == 0:
             ran = regions(exe)
         return run.returncode, (run.stdout + run.stderr).strip(), ran
 
@@ -129,7 +177,7 @@ def untested(ran):
     return lines
 
 
-def plant(name, sanitize, header, wanted, old, new):
+def plant(name, more, header, wanted, old, new):
     text = (ROOT / KERNELS / header).read_text()
     if text.count(old) != 1:
         return 1, f"{name}: {header} has {text.count(old)} copies of {old!r}"
@@ -139,19 +187,19 @@ def plant(name, sanitize, header, wanted, old, new):
         shutil.copytree(HERE, tree / "tests/kernels/math64")
         (tree / KERNELS / header).write_text(text.replace(old, new))
         exe = tree / name
-        made = build(name, tree, exe, SANITIZE if sanitize else [])
+        made = build(name, tree, exe, more)
         if made.returncode:
-            if sanitize and wanted in made.stderr:
+            if more and wanted in made.stderr:
                 return 0, f"{name}: Clang reports {wanted!r} for {old!r} => {new!r}"
             return 1, f"{name}: the defect {new!r} does not compile\n{made.stderr[-1500:]}"
         try:
             run = subprocess.run([exe], capture_output=True, text=True, check=False, timeout=600,
-                                 env=os.environ | (OPTIONS if sanitize else {}))  # fmt: skip
+                                 env=os.environ | (OPTIONS if more else {}))  # fmt: skip
         except subprocess.TimeoutExpired:
             return 1, f"{name}: the defect {new!r} runs too long"
         if run.returncode == 0:
             return 1, f"{name}: the defect {old!r} => {new!r} survives"
-        if sanitize:
+        if more:
             shown = run.stdout + run.stderr
             if wanted not in shown:
                 return 1, f"{name}: no report of {wanted!r} for {new!r}\n{shown[-1500:]}"
@@ -166,26 +214,33 @@ def plant(name, sanitize, header, wanted, old, new):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--defects", action="store_true")
-    parser.add_argument("--sanitize", action="store_true")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--sanitize", action="store_true")
+    kind.add_argument("--modes", action="store_true")
     parser.add_argument("--scale", type=int, help="random inputs for each program")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     parser.add_argument("names", nargs="*")
     args = parser.parse_args()
     names = args.names or sorted(p.stem for p in HERE.glob("*.c"))
-    if not names:
-        sys.exit("no tests")
+    if args.modes and not args.names:
+        names = sorted(p.stem for p in (ROOT / KERNELS).glob("*.h") if public(p.stem))
+    if not names or args.modes and not all(map(public, names)):
+        sys.exit("no tests, or no public function in one of them")
+    if missing := [n for n in names if not (HERE / f"{n}.c").exists()]:
+        sys.exit(f"no test for {missing}")
+    more = SANITIZE if args.sanitize else MODES if args.modes else []
     ran = Counter()
     with ThreadPoolExecutor(args.jobs) as pool:
         if args.defects:
-            word = "undefined" if args.sanitize else "defect"
-            todo = [(n, args.sanitize, *d) for n in names for d in defects(n, word)]
+            word = "undefined" if args.sanitize else "modes" if args.modes else "defect"
+            todo = [(n, more, *d) for n in names for d in defects(n, word)]
             missing = {*args.names} - {n for n, *_ in todo}
             if missing or not todo:
                 sys.exit(f"no planted defects in {sorted(missing) or 'any test'}")
             results = list(pool.map(lambda t: plant(*t), todo))
         else:
             results = []
-            for code, text, part in pool.map(lambda n: check(n, args.scale, args.sanitize), names):
+            for code, text, part in pool.map(lambda n: check(n, args.scale, more), names):
                 results.append((code, text))
                 ran.update(part)
     for code, text in results:

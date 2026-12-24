@@ -22,18 +22,16 @@ static inline asif_m64_turn asif_m64_half_turns(double y) {
 }
 
 /* The code nearest to sin(pi g), or to cos(pi g), which is c or c + 1, for 0 < g < 1/2. The value is
- * never the midpoint between them. Only wrong arguments are not below 1, and the exact step could
- * run for years with them. */
+ * never the midpoint between them. The mask is that of asif_m64_trig_near. */
 static inline __attribute__((noinline)) uint64_t asif_m64_sinpi_near(uint32_t cosine, double g,
                                                                      uint64_t c) {
     uint64_t u = asif_m64_d2u(g);
-    if (u >= 0x3ff0000000000000 || c >= 0x3ff0000000000000) return c;
     uint32_t e = (uint32_t)(u >> 52);
     uint64_t f = u & 0xfffffffffffff;
     uint64_t m = e == 0 ? f : f | 0x10000000000000;
     asif_m64_point z = asif_m64_mid(c);
     uint32_t side = asif_m64_sinpi_above(cosine, m, e == 0 ? 1074 : 1075 - e, z.m >> 10,
-                                         (uint32_t)(-10 - z.e));
+                                         (uint32_t)(-10 - z.e) & 2047);
     return c + side;
 }
 

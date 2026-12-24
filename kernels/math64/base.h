@@ -5,9 +5,17 @@
  * for the subset of C that it accepts. Compile with -ffp-contract=off and without -ffast-math,
  * for a target with a fused multiply-add.
  *
- * Call them only while the processor rounds to nearest and keeps subnormal numbers. Otherwise results
- * are wrong and some functions read outside a table: sinpi and cospi in another rounding mode, and
- * powf if subnormal numbers are flushed to zero. */
+ * Results are right only while the processor rounds to nearest and keeps subnormal numbers. All
+ * proofs assume this, also those that C defines every operation. A caller that rounds in another
+ * direction, or that flushes subnormal arguments and results to zero, can get wrong results, but the
+ * functions must still return and stay inside their memory. This is tested and not proved:
+ * `tests/kernels/math64/run.py --modes` calls each public function for a sample of inputs in the 4
+ * rounding modes, with and without flushing, under sanitizers. New code keeps to these rules:
+ * - An index that depends on a floating-point operation gets a limit or a mask where it is used.
+ * - A conversion to an integer comes after a test that the number fits in every rounding mode.
+ * - A shift and the argument of a count of zeros come from integer code only.
+ * - An exact step ends if its two numbers differ, after a time that grows with their size. So it
+ *   gets the arguments of the function itself, and a midpoint of limited size for any guess. */
 #ifndef ASIF_MATH64_BASE_H
 #define ASIF_MATH64_BASE_H
 

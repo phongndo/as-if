@@ -111,6 +111,9 @@ static void search(unary f, uint64_t x, uint64_t count, int close, void (*one)(u
     }
 }
 
+/* Another rounding mode can give a wrong guess c, and the exact step must return for it too. */
+static uint64_t any_code(void) { return rng() >> 1 >> rng() % 3 * 20; }
+
 static void around(void (*one)(uint64_t), uint64_t x, uint64_t n) {
     for (uint64_t i = 0; i <= 2 * n; i++) one(x - n + i);
 }
