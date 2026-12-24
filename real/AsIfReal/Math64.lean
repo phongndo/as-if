@@ -112,6 +112,8 @@ import AsIfReal.Math64.Sinpi
 import AsIfReal.Math64.TanSide
 import AsIfReal.Math64.Tanh
 import AsIfReal.Math64.Ten
+import AsIfReal.Math64.Total
+import AsIfReal.Math64.TotalPairs
 import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSeries
 import AsIfReal.Math64.TrigSide
