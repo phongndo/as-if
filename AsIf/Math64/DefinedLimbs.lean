@@ -46,11 +46,18 @@ variable {α β γ : Type}
   loop_eq (fun t : α × β × List γ => t.2.2.length) h
 end
 
-@[simp] theorem cond_length {α : Type} (c : Bool) (a b : List α) :
-    (cond c a b).length = cond c a.length b.length := by cases c <;> rfl
+section
+variable {α β : Type} {c : Prop} [Decidable c]
 
-@[simp] theorem ite_length {α : Type} {c : Prop} [Decidable c] (a b : List α) :
+@[simp] theorem ite_length (a b : List α) :
     (if c then a else b).length = if c then a.length else b.length := by split <;> rfl
+
+@[simp] theorem ite_fst (a b : α × β) : (if c then a else b).1 = if c then a.1 else b.1 := by
+  split <;> rfl
+
+@[simp] theorem ite_snd (a b : α × β) : (if c then a else b).2 = if c then a.2 else b.2 := by
+  split <;> rfl
+end
 
 @[simp] theorem setNth_length (r : List W64) (i : Nat) (x : W64) :
     (setNth r i x).length = r.length := by simp [setNth]
@@ -85,6 +92,11 @@ end
   omega
 
 /-! ## Conditions -/
+
+/-- The conditions of the path that is taken. -/
+theorem cond_iff {c a b : Bool} :
+    cond c a b = true ↔ (c = true → a = true) ∧ (c = false → b = true) := by
+  cases c <;> simp
 
 theorem copy_defined (hr : n ≤ r.length) (ha : n ≤ a.length) :
     asif_m64_copy_defined r a n = true := by
@@ -206,9 +218,9 @@ macro "defined_size" : tactic =>
 
 /-- Prove what follows from lengths, sizes and the lemmas about the called functions. -/
 macro "defined" : tactic => `(tactic|
-  (try simp only [Bool.cond_true, Bool.cond_false, Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq,
-     inSize_iff]
-   repeat' with_reducible apply And.intro
+  (try simp only [Bool.cond_true, Bool.cond_false, cond_iff, Bool.and_eq_true, Nat.blt_eq,
+     Nat.ble_eq, inSize_iff, implies_true, true_and, and_true]
+   repeat' first | with_reducible apply And.intro | intro _
    all_goals try first | defined_size | (defined_call <;> defined_size)))
 
 end AsIf.Math64.Defined
