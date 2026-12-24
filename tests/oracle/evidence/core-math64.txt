@@ -1,16 +1,37 @@
-python3 -B tests/oracle/core_math64.py PATH -j 8 --inputs 1000000000
-2026-12-23, Apple M5 Pro (arm64), clang 23.1.5 -O3 -march=native, seed 20261223, sources of kernels/math64 at the commit that adds this line
-CORE-MATH df4d068f2408344133a0963b08b80ef6b0752fd2
+python3 -B tests/oracle/core_math64.py PATH -j 6 --inputs 1000000000
+2026-12-23, Apple M5 Pro (arm64), clang 23.1.5 -O3 -march=native -ffp-contract=off -fno-fast-math, seed 20261223, sources of kernels/math64 at the commit that adds this file version
+CORE-MATH 441f0ee772d5643ff21b223ebdaf320505302694
 cbrt inputs=1000000000 listed=425016 mismatches=0
 rsqrt inputs=1000000000 listed=39692 mismatches=0
 exp2 inputs=1000000000 listed=308840 mismatches=0
 exp inputs=1000000000 listed=4517732 mismatches=0
+exp10 inputs=1000000000 listed=261720 mismatches=0
+expm1 inputs=1000000000 listed=494364 mismatches=0
 log2 inputs=1000000000 listed=132992 mismatches=0
 log inputs=1000000000 listed=539840 mismatches=0
+log10 inputs=1000000000 listed=262112 mismatches=0
+log1p inputs=1000000000 listed=1391084 mismatches=0
 sinpi inputs=1000000000 listed=297108 mismatches=0
 cospi inputs=1000000000 listed=206256 mismatches=0
+tanpi inputs=1000000000 listed=394228 mismatches=0
 sin inputs=1000000000 listed=7903708 mismatches=0
 cos inputs=1000000000 listed=4430976 mismatches=0
+tan inputs=1000000000 listed=4393044 mismatches=0
+asinpi inputs=1000000000 listed=233664 mismatches=0
+acospi inputs=1000000000 listed=329520 mismatches=0
+atanpi inputs=1000000000 listed=457536 mismatches=0
+asin inputs=1000000000 listed=996536 mismatches=0
+acos inputs=1000000000 listed=1056396 mismatches=0
+atan inputs=1000000000 listed=335512 mismatches=0
+sinh inputs=1000000000 listed=1162180 mismatches=0
+cosh inputs=1000000000 listed=146768 mismatches=0
+tanh inputs=1000000000 listed=125800 mismatches=0
+asinh inputs=1000000000 listed=4699628 mismatches=0
+acosh inputs=1000000000 listed=4485764 mismatches=0
+atanh inputs=1000000000 listed=124452 mismatches=0
+hypot inputs=1000000000 listed=132824 mismatches=0
+atan2 inputs=1000000000 listed=117088 mismatches=0
+pow inputs=1000000000 listed=4014652 mismatches=0
 hypotf inputs=1000000000 listed=28976 mismatches=0
 atan2f inputs=1000000000 listed=19124 mismatches=0
-powf inputs=1000000000 listed=1842260 mismatches=0
+powf inputs=1000000000 listed=1842280 mismatches=0
