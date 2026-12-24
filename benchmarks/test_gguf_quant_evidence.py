@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import csv
 import io
@@ -15,6 +16,8 @@ from gguf_quant_time import (  # fmt: skip
     ARMS,
     CELLS,
     CONTROL,
+    IQ_ARMS,
+    IQ_CELLS,
     MATRIX,
     MODEL,
     NEW,
@@ -22,8 +25,6 @@ from gguf_quant_time import (  # fmt: skip
     PARTS,
     PRIMARY,
     SEEDS,
-    IQ_ARMS,
-    IQ_CELLS,
     STOCK,
     baseline,
     inputs_of,
@@ -69,26 +70,31 @@ def part(cell, i):
     return copy.deepcopy(manifest), rows
 
 
+def pack(found, path, **more):
+    """Write an archive of these parts."""
+    files = {"rejected.json": b"[]"} | more
+    for i, (m, rows) in enumerate(found):
+        text = io.StringIO()
+        w = csv.DictWriter(text, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        files[f"{i}/manifest.json"] = json.dumps(m).encode()
+        files[f"{i}/{m['cell']}.csv"] = text.getvalue().encode()
+    with tarfile.open(path, "w:gz") as tar:
+        for name, data in files.items():
+            item = tarfile.TarInfo(name)
+            item.size = len(data)
+            tar.addfile(item, io.BytesIO(data))
+
+
 class Parts(unittest.TestCase):
     CELL = "q5_k_m"
 
     def read(self, found, **more):
         """The reader's answer for an archive of these parts."""
-        files = {"rejected.json": b"[]"} | more
-        for i, (m, rows) in enumerate(found):
-            text = io.StringIO()
-            w = csv.DictWriter(text, fieldnames=list(rows[0]))
-            w.writeheader()
-            w.writerows(rows)
-            files[f"{i}/manifest.json"] = json.dumps(m).encode()
-            files[f"{i}/{m['cell']}.csv"] = text.getvalue().encode()
         with tempfile.TemporaryDirectory() as t:
             path = Path(t, "all.tar.gz")
-            with tarfile.open(path, "w:gz") as tar:
-                for name, data in files.items():
-                    item = tarfile.TarInfo(name)
-                    item.size = len(data)
-                    tar.addfile(item, io.BytesIO(data))
+            pack(found, path, **more)
             return evidence.read(self.CELL, path)
 
     def parts(self):
@@ -423,6 +429,72 @@ class WholeFiles(unittest.TestCase):
                 runs = record["files"][study.types[0]]
                 record["files"][study.types[0]] = dict.fromkeys(runs, nothing)
                 self.refused(study, record, made, "a file without a hash")
+
+
+class Main(unittest.TestCase):
+    """The whole reader, on two made-up sessions of each study with its primary cells."""
+
+    def run_main(self, name, change=lambda record, session, part, rows: None):
+        study = getattr(evidence, name)
+        record, made = WholeFiles().record(study)
+        for i, arm in enumerate(study.file_arms):  # those that nobody timed keep these
+            made[f"{arm}/llama-quantize"] = record["programs"][arm] = f"{i + 99:064x}"
+        with tempfile.TemporaryDirectory() as t:
+            for cell in study.primary:
+                for s in evidence.SESSIONS:
+                    found = [part(cell, i) for i in range(PARTS[cell])]
+                    for m, rows in found:
+                        m["artifacts"] = made | m["artifacts"]
+                        for at in ("utc_start", "utc_end"):
+                            m[at] = m[at].replace("2026-12-22", f"2026-12-{20 + s}")
+                        for r in rows:
+                            if r["arm"] == evidence.STOCK_CLANG:
+                                r["ns"] = int(8e9)
+                        change(record, s, m, rows)
+                    pack(found, Path(t, f"gguf-quant-{cell}-{s}.tar.gz"))
+            timed = {Path(k).parent.name: v["sha256"] for k, v in m["libraries"].items()}  # fmt: skip
+            record["programs"] |= {arm: timed[arm] for arm in study.arms}
+            files = Path(t, "files.json")
+            files.write_text(json.dumps(record))
+            here = study._replace(files=files, revision="0" * 40)
+            argv = ["x"] + ["--iq"] * (name == "IQ")
+            text = io.StringIO()
+            with (
+                mock.patch.multiple(evidence, ROOT=Path(t), **{name: here}),
+                mock.patch("sys.argv", argv),
+                contextlib.redirect_stdout(text),
+            ):
+                evidence.main()
+            return text.getvalue()
+
+    def test_two_good_sessions(self):
+        for name in ("K", "IQ"):
+            with self.subTest(name):
+                self.assertIn("lowest bound", self.run_main(name))
+
+    def test_what_blocks(self):
+        def lost(record, session, m, rows):
+            for r in rows:
+                if session == 2 and r["arm"] != evidence.STOCK_CLANG:
+                    r["ns"] = 1000 if r["arm"] == baseline(m["cell"]) else 1100
+
+        def other_revision(record, session, m, rows):
+            m["revision"] = "1" * 40
+
+        def other_file(record, session, m, rows):
+            record["files"] = {}
+
+        for name in ("K", "IQ"):
+            for change, why in (
+                (lost, "losses block"),
+                (other_revision, "wrong revision"),
+                (other_file, "file types"),
+            ):
+                with (
+                    self.subTest(name + change.__name__),
+                    self.assertRaisesRegex(ValueError, why),
+                ):
+                    self.run_main(name, change)
 
 
 if __name__ == "__main__":

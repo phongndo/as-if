@@ -228,9 +228,9 @@ def main():
                     low, high = r["bootstrap_95"]
                     line += f"  {r['median_speedup']:.3f} [{low:.3f}, {high:.3f}]"
                     if cell in PRIMARY:
-                        a, b = r["orders"]
-                        line += f"  link orders {a:.3f} and {b:.3f}"
-                        if max(a, b) / min(a, b) > 1.03:
+                        one, other = r["orders"]
+                        line += f"  link orders {one:.3f} and {other:.3f}"
+                        if max(one, other) / min(one, other) > 1.03:
                             line += ", MORE THAN 3% APART"
                 print(line)
             print(
