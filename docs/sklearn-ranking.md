@@ -34,7 +34,7 @@ The patch changes one file, `sklearn/metrics/_ranking.py`. That of release 1.10.
 - **`dcg_score` and `ndcg_score`** called `np.unique` for each row to average the gains of equal scores. Now the ranks name the groups of ties of a whole block.
 - **`label_ranking_loss`** uses the same two steps, up to 256 labels. Its loop is cheap for each row, so with more labels the sort is all that counts and nothing is gained.
 
-A block has at most 32,768 scores, so the temporary arrays do not grow with the number of rows.
+A block has at most 32,768 scores, so the temporary arrays for the scores do not grow with the number of rows. A few numbers are kept for each row.
 
 **The old loop still runs** for fewer than 8 rows, where the arrays cost more than they save, and in these cases, where the result or a warning could differ:
 
@@ -52,7 +52,7 @@ Sums are the difficulty, because the order of the additions decides the last bit
 
 `tests/sklearn_ranking.py` compares the type and the bytes of results, all warnings, and exceptions with their text, on random calls: dense and sparse labels, 13 types of scores, ties everywhere, nowhere and in single rows,
 weights, both signs of zero, sparse arrays with stored zeros and repeated labels, shapes that do not fit, gains that overflow, and small buffers. It runs with NumPy 2.5.5 and SciPy 1.18.1, and with the oldest that this scikit-learn allows, 1.26.3 and 1.12.0.
-`--defects` first demands that the patch itself shows no difference. Then it plants 28 errors, one at a time, and each must be found with the versions where it can show.
+`--defects` first demands that the patch itself shows no difference. Then it plants 29 errors, one at a time, and each must be found with the versions where it can show.
 
 A wrong rank in half precision hides well, because the average of a row and the average of the rows are in half precision too. The first version of the patch had one, at exactly 2,048 labels, and the test missed the planted error of that kind.
 Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.

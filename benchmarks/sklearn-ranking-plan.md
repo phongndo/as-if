@@ -59,4 +59,6 @@ It gained 3.39 to 3.51 and 2.03 to 2.05 times, in three runs each.
 4. **The limits for few rows and for the loss** (8 rows, 256 labels) stayed. In the last screen no comparison lost in any of six runs. The smallest gain with the new code was 1.00 to 1.03, the loss at 8 x 256.
 5. **Whole programs.** The first two had the cheapest models there are, which favours the metric. Counts of instructions with forests in their place showed it, so the forest became the gate.
 6. **Users' lines.** They turned out faster than the patch for few labels. So the study says that first.
-
+7. **A square.** This came after the plan, from an independent audit, and before any session. Two of the metrics computed the number of relevant labels of **all** rows again for each block. That cost
+   would grow with the square of the number of rows, and the largest table here has only a few blocks, so no comparison would have shown it. Now each block computes them for its own rows, and the test checks that the memory
+   for a block does not depend on the table. Comparisons, limits and rules did not change.

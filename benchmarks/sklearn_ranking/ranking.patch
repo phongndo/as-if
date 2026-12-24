@@ -53,7 +53,7 @@
 +    Returns the row and the column in `rank` of each relevant label, and an array like
 +    `rank` with the number of relevant labels whose rank is at most that of the label.
 +    """
-+    size = np.diff(y_true.indptr)[rows]
++    size = y_true.indptr[rows + 1] - y_true.indptr[rows]
 +    row = np.repeat(np.arange(len(rows)), size)
 +    start = y_true.indptr[rows] - np.cumsum(size) + size
 +    relevant = row, y_true.indices[np.arange(len(row)) + np.repeat(start, size)]

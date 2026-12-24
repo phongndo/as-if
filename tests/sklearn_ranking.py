@@ -13,6 +13,7 @@ import argparse
 import collections
 import importlib.util
 import sys
+import tracemalloc
 import warnings
 from pathlib import Path
 
@@ -239,6 +240,19 @@ def tables(count):
                         yield None, size, call
 
 
+def grows(module):
+    """Whether counting a block of 100 rows takes more memory in a table of 400,000 rows than
+    in one of 4,000. Work on the whole table for every block would add up to a square."""
+    rank, rows, peaks = np.tile(np.arange(1, 6), (100, 1)), np.arange(100), []
+    for count in (4000, 400_000):
+        y = sp.csr_array(np.eye(5, dtype=int)[np.arange(count) % 5])
+        tracemalloc.start()
+        module._count_relevant(y, rank, rows)
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    return peaks[1] > 1.5 * peaks[0]
+
+
 def compare(old, new, count, show=3):
     differ, seen = collections.Counter(), collections.Counter()
     size, old.next = new._ranking_blocks, 0
@@ -262,6 +276,8 @@ def compare(old, new, count, show=3):
                 print("DIFFERENT", name, kinds, options)
                 print("  ", str(want)[:200], str(found)[:200], sep="\n  ")
     new._ranking_blocks = size
+    if grows(new):
+        differ["work on the whole table for each block"] += 1
     return differ, seen
 
 
@@ -274,6 +290,7 @@ DEFECTS = (
     ('relevant: index of the first row of the file, not of the block', 'start = y_true.indptr[rows] - np.cumsum(size) + size', 'start = y_true.indptr[rows * 0] - np.cumsum(size) + size', 'both'),
     ('relevant: ranks below, without the label itself', 'counts = np.cumsum(counts, axis=1)\n', 'counts = np.cumsum(counts, axis=1) - counts\n', 'both'),
     ('relevant: a label stored twice counts once', 'np.bincount(position[relevant], minlength=rank.size)', '(np.bincount(position[relevant], minlength=rank.size) > 0).astype(int)', 'both'),
+    ('relevant: differences of the whole table for each block', 'size = y_true.indptr[rows + 1] - y_true.indptr[rows]', 'size = np.diff(y_true.indptr)[rows]', 'both'),
     ('LRAP: ranks always in double precision', 'dtype = (rankdata(y_score[0, :1], "max") / 1).dtype', 'dtype = np.dtype(float)', 'new'),
     ('LRAP: ranks always in the type of the scores', 'dtype = (rankdata(y_score[0, :1], "max") / 1).dtype', 'dtype = np.result_type(y_score.dtype, 0.0) if y_score.dtype.kind == "f" else np.dtype(float)', 'old'),
     ('LRAP: half precision added in half precision', 'aux.astype(np.result_type(dtype, np.float32), copy=False)', 'aux', 'new'),
