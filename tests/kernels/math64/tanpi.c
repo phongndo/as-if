@@ -26,6 +26,8 @@ static void inside(double g) {
     uint64_t c = code_below(mpfr_tanpi, g);
     if (g != 0.25)
         part(asif_m64_tanpi_near(g, c) == D2U(reference(mpfr_tanpi, g)), "the exact step", g);
+    c = any_code();
+    part(asif_m64_tanpi_near(g, c) - c <= 1, "the exact step after a wrong guess", g);
     at("the parts of tanpi", g);
     asif_m64_guess r = g < 0x1p-60 ? asif_m64_sinpi_tiny(g) : asif_m64_tanpi_guess(g);
     asked++;

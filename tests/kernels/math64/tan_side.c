@@ -108,6 +108,12 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 20; i++)
         for (size_t j = 0; j < COUNT(NEAR); j++) tan_one(NEAR[j]);
     for (size_t i = 0; i < COUNT(EDGES64); i++) tan_one(EDGES64[i]);
+    /* Small tangents against 0: with too few limbs at the start, the search doubles them. */
+    for (uint32_t s = 3; s <= 1074; s++) {
+        uint64_t in[] = {3, s, 0, 0};
+        expect(asif_m64_tanpi_above(3, s, 0, 0) == 1, "tanpi", in, 4);
+        expect(asif_m64_tan_above(3, 0, s, 0, 0) == 1, "tan", in, 4);
+    }
     for (unsigned long long i = 0; i < n; i++) {
         uint64_t m = rng() >> 11 | 1;
         tanpi_one(m, 54 + (uint32_t)(rng() & 7));

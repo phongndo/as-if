@@ -28,6 +28,8 @@ static void inside(double x, int exact) {
     if (exact) {
         uint64_t c = code_below(mpfr_tan, x);
         part(asif_m64_tan_near(u, c) == D2U(fabs(reference(mpfr_tan, x))), "the exact step", x);
+        c = any_code();
+        part(asif_m64_tan_near(u, c) - c <= 1, "the exact step after a wrong guess", x);
     }
     asif_m64_angle t = asif_m64_quarter_turns(0, u);
     asif_m64_dd s = asif_m64_dd_norm(asif_m64_sine_core(t.r.hi, t.r.lo, t.j));
