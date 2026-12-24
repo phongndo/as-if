@@ -24,8 +24,11 @@ for (i = 0; i < 624; ++i)
   out[i] = scale(convert(temper(state[i])));  // plain loops, in vectors
 ```
 
-Every number and the generator state after the call **stay the same**, for each type, size and stride, and for any
-order of calls. There is no flag, and a seed gives the results that it gave before.
+Every number and the generator state after the call **stay the same** in all our tests, for each type, size and stride, and for
+any order of calls, on one thread. There is no flag, and a seed gives the results that it gave before.
+
+**Do not use the patch in this form.** An independent audit ran it after the sessions and found [three faults](#three-faults), one of them a
+program that hangs. None of them touches the times below, which are for one thread and usual ranges.
 
 Results that are NaN keep their bits too, and so do states that `set_state` restored. One case has no defined result:
 PyTorch accepts a state whose counters point past the end of its 624 words, and then reads past them. That is
@@ -51,7 +54,7 @@ PyTorch's, the limit of the plan. Calls for 1 to 16 numbers gain nothing, and so
 - **Small fills.** Rows below 16 numbers and rows with a stride keep the scalar code.
 - **Arguments that are not finite.** `normal_` then takes PyTorch's own path. With a finite mean and standard deviation no
   result is NaN: `1 - u` lies between 2^-24 and 1 (2^-53 in binary64), so its logarithm is finite and not positive, and a product
-  that overflows stays infinite when a finite mean is added. In binary32 the tests confirm it for all 2^24 values of `u`.
+  that overflows stays infinite when a finite mean is added. In binary32 the tests confirm it for most of the 2^24 values of `u`.
 
 PyTorch registers no AVX-512 kernels for these functions, so a CPU with AVX-512 runs the AVX2 ones. The
 new AVX-512 kernels return the AVX2 results. They need a registration that PyTorch does not have today.
@@ -71,7 +74,7 @@ sequence, so the theorem does not cover that word. The C++ lets one more refresh
 | Check, for SSE2, AVX2 and AVX-512 | Covers | Does not cover |
 |---|---|---|
 | `torch_rng.py calls` | 3,000 drawn sequences of calls: ten types, sizes up to 10^7, offsets, strides, transposes, ranges with subnormals and clamps. Then 1,500 generator states whose next numbers lie at a limit | It is a sample |
-| `inputs` | All 2^24 values of a 24-bit draw for `uniform_` in four ranges and `normal_`, each in binary32, BF16 and binary16. No result is NaN | `normal_` takes two draws, and not all pairs are run. Doubles are sampled |
+| `inputs` | All 2^24 values of a 24-bit draw for `uniform_` in four ranges, and most of them for `normal_`, each in binary32, BF16 and binary16. No result is NaN | `normal_` takes two draws. Not every value comes as the first or as the second one, because the two halves of the test overlap, and not all pairs are run. Doubles are sampled |
 | `calls`, last steps | `normal_` with 12 pairs of NaN, infinite and huge arguments, in four types. Then 2,000 restored states whose two counters do not fit together | Other pairs. States that point past the end |
 | `forced` | The same calls with two threads and a jump on almost every call | The real thresholds. `calls --threads 3 --large 25` runs those, on 10^6 to 10^7 numbers |
 | `defects` | 20 planted errors, all caught | Other errors may pass |
@@ -85,6 +88,20 @@ call, because only one draw in 2^53 shows it. The crafted states are there for t
 then keeps one copy for all CPU capabilities. The AVX2 kernels ran the SSE2 copy, and only the timing showed it. In
 another link order the SSE2 kernels would have run AVX2 code. The header keeps everything in a namespace per
 capability.
+
+### Three faults
+
+The audit ran these against the wheel. Its logs are not archived here.
+
+1. **A child process can hang.** If a program has used PyTorch's threads and then calls `fork()`, a child that fills a large tensor with
+   random numbers waits forever. With the wheel it returns, because the fill is serial. The wheel's parallel operations, such as an
+   addition of large tensors, hang in such a child too. The patch makes the fills one of them. A child that first calls `torch.set_num_threads(1)` returns.
+2. **Other numbers with threads and flushed subnormals.** `torch.set_flush_denormal` belongs to one thread. If it differs between the
+   threads, a range with subnormal numbers, such as `uniform_(0, 1e-309)`, gives other numbers than the serial fill.
+3. **A lost error.** `uniform_` raises an error if `to - from` does not fit into the type. For ranges just above that limit the patch
+   returns numbers and moves the generator.
+
+The next version fills on one thread, which removes the first two, and keeps the check. It is not built yet and gets tests for all three and sessions of its own.
 
 **Fused products.** The wheel's AVX2 kernels fuse `x * (to - from) + from` and its SSE2 kernels do not, so the two
 already differ in the last bits. Each patched kernel follows the wheel's kernel of the same capability.
@@ -156,7 +173,7 @@ The same blocks would fit `RandomState` best. Nothing was built for them.
 
 1. The patch adds one header of about 540 lines and changes three files. A smaller first step is one thread without
    the jump, about 170 lines less.
-2. PyTorch must decide whether to register AVX-512 kernels that equal AVX2, and whether a fill that was
-   serial may use threads.
+2. The version to propose is that first step, with the check of the range. Threads would need an answer to the hang after `fork()`.
+3. PyTorch must decide whether to register AVX-512 kernels that equal AVX2.
 
 Contacting PyTorch needs the maintainer's approval. Nothing has been sent.
