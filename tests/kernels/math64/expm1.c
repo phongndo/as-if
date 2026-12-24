@@ -8,10 +8,12 @@
 // defect expm1_core.h: 0x1.6c16c16c16c17p-10 => 0.0
 // defect expm1_core.h: fma(y.p.lo, t, s.lo) => y.p.lo * t
 // defect expm1_core.h: fabs(x) < 0x1p-4 => fabs(x) < 0x1p-2
-// defect hyper_near.h: k <= 1022 => k <= 1024
+// defect hyper_near.h: (int64_t)k << 52 => (int64_t)k << 51
 // defect hyper_near.h: 1075 - (int)(u >> 52) => 1076 - (int)(u >> 52)
 // defect hyper_near.h: c + side => c + (side & 0)
 // defect hyper_near.h: c + side => c + (side | 1)
+// undefined [outside the range of representable values of type 'int']: x >= -39.0 && x <= 0x1.62e42fefa39efp+9 => x == x
+// undefined expm1_core.h [out of bounds for type 'const double[128][2]']: (uint32_t)n & 127 => (uint32_t)n & 255
 /* expm1 against MPFR. */
 #define FUNCTION expm1
 #define INVERSE log1p

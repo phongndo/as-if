@@ -6,6 +6,7 @@
 // defect: ASIF_M64_COSH => ASIF_M64_SINH
 // defect expm1_core.h: y.p.lo * t => 0.0
 // defect hyper_near.h: c + side => c + (side & 0)
+// undefined [outside the range of representable values of type 'int']: u > 0x408633ce8fb9f87d => u > 0x7fefffffffffffff
 /* cosh against MPFR. */
 #define FUNCTION cosh
 #define INVERSE acosh

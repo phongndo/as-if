@@ -6,6 +6,7 @@
 // defect: ASIF_M64_TANH => ASIF_M64_SINH
 // defect: sign | 0x3ff0000000000000 => 0x3ff0000000000000
 // defect dd.h: r + x.lo) => r)
+// undefined [outside the range of representable values of type 'int']: !(a < 20.0) => a != a
 /* tanh against MPFR. */
 #define FUNCTION tanh
 #define INVERSE atanh

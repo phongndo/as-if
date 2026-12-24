@@ -1,6 +1,7 @@
 // defect: u < 0x3e50000000000000 => u < 0x3e60000000000000
 // defect: 0x408633ce8fb9f87d => 0x408633ce8fb9f87c
-// defect: asif_m64_dd_div(m, n) => asif_m64_dd_div(m, m)
+// defect: asif_m64_dd_div(m, n) => asif_m64_dd_div(n, n)
+// defect: asif_m64_sinh_dd(a), 65 => asif_m64_sinh_dd(a), 90
 // defect: p.lo * 0.5 => 0.0
 // defect: asif_m64_exp_far(a, 1) => asif_m64_exp_far(a, 0)
 // defect: a < 40.0 => a < 0x1p-20
@@ -8,6 +9,7 @@
 // defect dd.h: s.lo + (x.lo + y.lo) => s.lo + x.lo
 // defect hyper_near.h: c + side => c + (side ^ 1)
 // defect hyper_near.h: y.p.lo + 0x1.5p-69 => y.p.lo + 0x1.5p-90
+// undefined [outside the range of representable values of type 'int']: u > 0x408633ce8fb9f87d => u > 0x7fefffffffffffff
 /* sinh against MPFR. */
 #define FUNCTION sinh
 #define INVERSE asinh
