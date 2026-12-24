@@ -168,11 +168,11 @@ PATTERNS = [
      ("", "asif_m64_size a = 0;"
       " for (asif_m64_size i = 0; i < 4; i++) { a = a + 1; x = x + r[i]; } return x;")),
     ("two variables", "loop with several variables",
-     ("", "for (int i = 0, e = 5; i < e; i++) x = x + 1; return x;"),
-     ("", "int e = 5; for (int i = 0; i < e; i++) x = x + 1; return x;")),
+     ("", "for (int i = 0, e = 5; i < 5; i++) x = x + (uint64_t)e; return x;"),
+     ("", "int e = 5; for (int i = 0; i < 5; i++) x = x + (uint64_t)e; return x;")),
     ("two sizes", "loop with several variables",
-     ("", "for (asif_m64_size i = 0, e = 5; i < e; i++) x = x + 1; return x;"),
-     ("", "asif_m64_size e = 5; for (asif_m64_size i = 0; i < e; i++) x = x + 1; return x;")),
+     ("", "for (asif_m64_size i = 0, e = 5; i < 5; i++) x = x + r[e]; return x;"),
+     ("", "asif_m64_size e = 5; for (asif_m64_size i = 0; i < 5; i++) x = x + r[e]; return x;")),
     ("two variables of an endless loop", "loop with several variables",
      (ENDLESS % "0, d = x / x;; m = m + 1", "return x;"),
      (ENDLESS % "0;; m = m + 1", "return x;")),
@@ -183,7 +183,26 @@ PATTERNS = [
     ("step with a comma", "loop|operator|expression",
      ("", "for (int i = 0; i < 4; i++, x++) r[i] = x; return x;"),
      ("", "for (int i = 0; i < 4; i++) { r[i] = x; x++; } return x;")),
+    # The number of steps stands before the counter, where `i` is that of the closed block.
+    ("end that reads its counter", "name of another variable",
+     ("", "{ int i = 10; x = x + (uint64_t)i; }"
+      " for (int i = 0; i < 10 - i; i++) x = x + 1; return x;"),
+     ("", "{ int i = 10; x = x + (uint64_t)i; }"
+      " for (int j = 0; j < 10; j++) x = x + 1; return x;")),
+    ("end of a size that reads its counter", "name of another variable",
+     ("", "{ asif_m64_size i = 128; x = x + r[i]; }"
+      " for (asif_m64_size i = 0; i < 128 - i; i++) x = x + 1; return x;"),
+     ("", "{ asif_m64_size i = 128; x = x + r[i]; }"
+      " for (asif_m64_size j = 0; j < 128; j++) x = x + 1; return x;")),
+    ("end that reads the counter before", "name of another variable",
+     ("", "for (int i = 0; i < 4; i++) x = x + 1;"
+      " for (int i = 0; i < 4 - i; i++) x = x + 1; return x;"),
+     ("", "for (int i = 0; i < 4; i++) x = x + 1;"
+      " for (int i = 0; i < 4; i++) x = x + 1; return x;")),
     # Names
+    ("counter with the name of a closed block", "second i",
+     ("", "{ int i = 3; x = x + (uint64_t)i; } for (int i = 0; i < 4; i++) x = x + 1; return x;"),
+     ("", "{ int j = 3; x = x + (uint64_t)j; } for (int i = 0; i < 4; i++) x = x + 1; return x;")),
     ("name of a closed block", "second t",
      ("", "{ uint64_t t = 1; x = x + t; } uint64_t t = 2; return x + t;"),
      ("", "{ uint64_t t = 1; x = x + t; } uint64_t s = 2; return x + s;")),
@@ -331,9 +350,14 @@ PATTERNS32 = [
     ("end that moves", "loop with a moving end",
      ("", "int a = 4; for (int i = 0; i < a; i++) { a = a - 1; x = x + (float)i; } return x;"),
      ("", "int a = 4; for (int i = 0; i < 4; i++) { a = a - 1; x = x + (float)i; } return x;")),
+    ("end that reads its counter", "name of another variable",
+     ("", "{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9 - i; i++) x = x + 1.0f;"
+      " return x;"),
+     ("", "{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9; i++) x = x + 1.0f;"
+      " return x;")),
     ("two variables", "loop with several variables",
-     ("", "for (int i = 0, e = 5; i < e; i++) x = x + 1.0f; return x;"),
-     ("", "int e = 5; for (int i = 0; i < e; i++) x = x + 1.0f; return x;")),
+     ("", "for (int i = 0, e = 5; i < 5; i++) x = x + (float)e; return x;"),
+     ("", "int e = 5; for (int i = 0; i < 5; i++) x = x + (float)e; return x;")),
     ("outer k in a loop", "loop that reads a variable k",
      ("", "int k = 7; for (int i = 0; i < 4; i++) x = x + (float)k; return x;"),
      ("", "int j = 7; for (int k = 0; k < 4; k++) x = x + (float)(j + k); return x;")),

@@ -8,7 +8,8 @@ here stops the translation.
 Rules for the C code, which the translation checks, here and for kernels/math64:
 - A name means one thing in a function. No variable has the name of a table or of a function, and
   none has a name that the Lean text uses for something else.
-- A `for` has one variable. Its body changes neither that nor the start and the end of the loop.
+- A `for` has one variable. Its body changes neither that nor the start and the end of the loop,
+  and the end does not read it.
 - The second argument of `__builtin_expect` is a literal, and no condition loses bits in a cast.
 - A call that writes through a pointer is a statement or in the right side of one, which has no
   other such call and names what it writes only there.
@@ -857,6 +858,24 @@ class Function:
                     fail(n, "operator on pointers")
             if kind == "ArraySubscriptExpr" and not points(kids(n)[0]):
                 fail(n, "index before its array")
+        outside = [*(p for p in kids(self.node) if p["kind"] == "ParmVarDecl"), *self.core.tables]
+        self.scopes(code, {v["name"]: v["id"] for v in outside})
+
+    def scopes(self, node, last):
+        """Refuse a name that means another variable in the Lean text than in C.
+
+        There a name has the last value that the text gave to it, also one from a closed block, and
+        the number of steps of a loop stands before the counter of the loop."""
+        if node["kind"] == "ForStmt" and node["inner"][2]:
+            for c in kids(node["inner"][2])[1:]:
+                self.scopes(c, last)
+        of = node.get("referencedDecl", {})
+        if of.get("kind") in ("VarDecl", "ParmVarDecl") and last.get(of["name"]) != of["id"]:
+            fail(node, "name of another variable in the Lean text")
+        for c in kids(node):
+            self.scopes(c, last)
+        if node["kind"] == "VarDecl":
+            last[node["name"]] = node["id"]
 
     def known(self, node, variables, called):
         """Refuse a name of something that this program did not read."""

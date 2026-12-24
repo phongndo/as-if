@@ -120,7 +120,8 @@ GUESS = "the theorems hold for every word in place of this guess"
 SLOW = "finite: an approximation of the result, for an argument that is no NaN and no infinity"
 TURN = "a finite number minus the integer next to it, or the size of that"
 # The computed numbers whose bits a function takes, and why no NaN from an operation changes a path.
-# Read the reason again when the function changes: this program compares only the expressions.
+# Read the reason again when the function changes: this program compares only the expressions. For a
+# helper the reason holds for the calls of today, which `CALLERS` counts.
 REVIEWED = {
     "asif_m64_cbrt_guess": (["(dfma e (dmul s 0x3fd5555555555555#64) z)"], GUESS),
     "asif_m64_rsqrt_guess": (["(dfma (dmul 0x3fe0000000000000#64 y) e y)"], GUESS),
@@ -157,6 +158,24 @@ REVIEWED = {
         ["(asif_m64_dd_add (Sdd.mk x 0x0000000000000000#64) (asif_m64_dd_sqrt p))"],
         "x is positive and small enough for its square"),
     "asif_m64_atanh_core": (["q"], "(1 + x)/(1 - x) for x between 0 and 1"),
+}  # fmt: skip
+
+
+# The number of calls on all ways from a public function to a helper in `REVIEWED`, and these
+# functions. A new one could hand over a NaN: read the reason again before a change here.
+CALLERS = {
+    "asif_m64_cbrt_guess": "1: cbrt",
+    "asif_m64_rsqrt_guess": "1: rsqrt",
+    "asif_m64_hypot_guess": "1: hypot",
+    "asif_m64_atan_unit": "10: acos acospi asin asinpi atan atan2 atanpi",
+    "asif_m64_dd_code": "33: acos acosh acospi asin asinh asinpi atan atan2"
+        " atanh atanpi cosh expm1 log1p pow sinh tan tanh tanpi",
+    "asif_m64_sine_hard": "9: cos cospi sin sinpi tanpi",
+    "asif_m64_power_hard": "4: exp exp10 exp2",
+    "asif_m64_log1p_dd": "2: log1p",
+    "asif_m64_acosh_core": "1: acosh",
+    "asif_m64_asinh_core": "1: asinh",
+    "asif_m64_atanh_core": "1: atanh",
 }  # fmt: skip
 
 
@@ -649,6 +668,17 @@ class All:
         ])  # fmt: skip
 
 
+def callers(calls, helper):
+    """How many calls lead to a helper, and from which public functions. `calls` has the functions
+    that call a function, once for each call."""
+    ways, count = [helper], 0
+    for f in ways:
+        count += len(calls.get(f, []))
+        ways += [g for g in dict.fromkeys(calls.get(f, [])) if g not in ways]
+    names = [m[1] for f in ways if (m := re.fullmatch("as_if_(\\w+)_cr", f))]
+    return f"{count}: {' '.join(sorted(names))}"
+
+
 def missing(modules, text):
     """The generated modules that `AsIf/Math64.lean` does not import. No build would read them."""
     imported = re.findall(r"^import AsIf\.Math64\.Defined\.(\w+)$", text, re.MULTILINE)
@@ -659,7 +689,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--write", action="store_true")
     write = parser.parse_args().write
-    texts, seen = {}, set()
+    texts, seen, calls = {}, set(), {}
     for stem in STEMS:
         try:
             header = core64.Header(core64.HEADERS / f"{stem}.h")
@@ -667,6 +697,10 @@ def main():
             core = core64.Core(header, tree)
             texts[OUTPUT / f"{header.module}.lean"] = All(core).text()
             seen |= {*core.functions}
+            for f in (core.functions[n["name"]] for n in core.order if n["kind"] == "FunctionDecl"):
+                for n in base.walk(f.node):
+                    if n["kind"] == "CallExpr":
+                        calls.setdefault(f.callee(n), []).append(f.name)
         except Unsupported as error:
             sys.exit(f"lean_defined64: {stem}.h: {error}")
     tracked = set(OUTPUT.glob("*.lean"))
@@ -681,6 +715,9 @@ def main():
         sys.exit(f"modules without a header: {sorted(p.name for p in tracked - set(texts))}")
     if stale := {*REVIEWED} - seen:
         sys.exit(f"REVIEWED has functions that do not exist: {', '.join(sorted(stale))}")
+    now = {f: callers(calls, f) for f in REVIEWED if not f.startswith("as_if_")}
+    if new := {*now.items()} ^ {*CALLERS.items()}:
+        sys.exit(f"CALLERS is not what the headers have: {sorted(new)}")
     if absent := missing([p.stem for p in texts], LIST.read_text()):
         sys.exit(f"{LIST.name} does not import {', '.join(absent)}")
     print(f"conditions of {len(texts)} headers")

@@ -550,6 +550,37 @@ class Conditions(unittest.TestCase):
                 defined.All(c).lines(f)
         defined.All(c).lines(f)
 
+    def test_callers(self):
+        calls = {"h": ["g", "g", "as_if_b_cr"], "g": ["as_if_a_cr", "i"], "i": ["as_if_a_cr"]}
+        self.assertEqual(defined.callers(calls, "h"), "6: a b")
+        # Another call from a known function, and one from a new function
+        for f, g in (("g", "as_if_a_cr"), ("i", "as_if_c_cr")):
+            more = {**calls, f: [*calls[f], g]}
+            self.assertNotEqual(defined.callers(more, "h"), defined.callers(calls, "h"))
+
+    def test_new_header(self):
+        """A new function that hands a NaN to a helper, and a header without an import"""
+        nan = "asif_m64_guess r = asif_m64_dd_near((asif_m64_dd){x - x, 0.0}, 64);"
+        for reason, body in [
+            ("CALLERS is not", f"{nan} return asif_m64_u2d(r.c);"),
+            ("Math64.lean does not import F\n", "return x - x;"),
+        ]:
+            with self.subTest(reason), tempfile.TemporaryDirectory() as tmp:
+                tree = Path(tmp)
+                for path in ("kernels/math64", "tests/oracle", "AsIf/Math64"):
+                    shutil.copytree(ROOT / path, tree / path)
+                shutil.copy(defined.LIST, tree / "AsIf")
+                (tree / "kernels/math64/f.h").write_text(refusals.GUARD.format("F", (
+                    '#include "dd_round.h"\n'
+                    f"static inline double as_if_f_cr(double x) {{ {body} }}"
+                )))  # fmt: skip
+                run = subprocess.run(
+                    [sys.executable, "-B", str(tree / "tests/oracle/lean_defined64.py"), "--write"],
+                    capture_output=True, text=True, check=False,
+                )  # fmt: skip
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(reason, run.stderr)
+
     def test_imports(self):
         """A generated module that no other module imports is not checked by `make proof`."""
         text = "import AsIf.Math64.Defined.Tan\n-- import AsIf.Math64.Defined.Exp\n"

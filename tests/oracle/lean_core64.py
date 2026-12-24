@@ -9,7 +9,8 @@ the operations in AsIf/Math64/C.lean. A construct that is not listed here stops 
 
 Rules for the C code, which the translation checks, beside those in `lean_core.py`:
 - Helpers start with `asif_m64_`, public functions with `as_if_`, tables with `ASIF_M64_`. Nothing
-  else is declared, and each name once: in a function too, but for the counters of its loops.
+  else is declared, and each name once: in a function too, but for the counters of its loops, which
+  share a name only with each other.
 - `uint64_t *` is an array of limbs. Without `const` it is read and written, and a call passes a
   variable that no other argument of the call names. `const uint64_t *` is the only other pointer. A
   local pointer holds fresh limbs or a row of a table, never a second name of an array.
@@ -147,11 +148,12 @@ class Function(base.Function):
         super().check(code)
         counters = {v["id"] for n in walk(code) if n["kind"] == "ForStmt"
                     for v in kids(n["inner"][0])}  # fmt: skip
-        names = set()
+        names = {}
         for v in self.variables():
-            if v["id"] not in counters and v["name"] in names:
+            counts = v["id"] in counters
+            if v["name"] in names and not (counts and names[v["name"]]):
                 fail(v, f"second {v['name']}")
-            names.add(v["name"])
+            names[v["name"]] = counts
             if "storageClass" in v:
                 fail(v, "static variable")
         for n in walk(code):
