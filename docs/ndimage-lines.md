@@ -6,7 +6,7 @@
 [Plan](../benchmarks/ndimage-lines-plan.md)
 
 `gaussian_filter`, `uniform_filter` and `spline_filter` of SciPy can filter 16 neighbouring lines of an image at once and return the same bits, except which of two
-different NaNs is kept. That holds in all [tests](#tests) on x86-64. All three get faster on ordinary images, `uniform_filter` the least.
+different NaNs is kept. That holds in all [tests](#tests) on x86-64 with the compiler mode that SciPy sets. All three get faster on ordinary images, `uniform_filter` the least.
 
 **On a Mac with Apple silicon the last bits of long filters change.** Clang fuses products and sums there, and how it does that depends on its vectorizer. The patch cannot write that in C.
 Three modules ran on an Apple M5: SciPy's 1.18.1 wheel, which Apple's Clang 15.0.0 built, and the same source with and without the patch, both from Apple's Clang 21.0.0. So many calls gave other bits:
@@ -147,7 +147,8 @@ The patch gets the first line that is left over from the function that filters t
   orders 2 to 5 with lengths 1 to 40 and all modes, and with length 1800 and an infinity in the middle. One set of random values each.
 - **Long filters**: 8 to 60 weights, symmetric or antisymmetric with and without a middle weight, or neither, and Gaussians of sigma 2.2 to 7.5, on lines that are shorter and longer than the filter.
 - **Shared memory**: input and output are two views of one array, each with its own steps, directions and start, or the weights are a part of the output. The patch must give today's result, also where that is not the
-  result for a copy.
+  result for a copy. An independent audit compared every byte of the buffer in 47,991 more calls and in 18,302 with large transposed arrays, and none differed. In 6 of them the patch keeps another NaN. The same
+  attack finds the error of an earlier version of this patch in 359 of 7,997 and in 2,227 of 5,105 calls.
 
 `--defects` plants 30 errors in the C code, one at a time, and each must be found. `--own` runs SciPy's own tests of `ndimage` on the patched
 module. The same patch applies to SciPy's main branch at `37167666` and is compared with that source as well. The benchmark driver compares every
@@ -165,6 +166,9 @@ output again. These are samples, not a proof for all inputs.
   processor it takes steps of four. So on a Mac today's own result depends on the number of weights, the compiler and its target. The loop over 16 lines fuses every product.
   Without the vectorizer, or with `-ffp-contract=off` for both, no element differed in a test of the loops for AArch64 in an emulator (Clang 23), nor with GCC 16 (227,008 elements for each build). `-ffp-contract=off` in
   this function would give the Mac the bits of x86-64. That changes today's results as well, so the patch leaves it alone.
+- **On x86-64 the compiler's mode decides.** The audit built both sources with fused instructions allowed. With Clang 23.1.5, Clang 18.1.8 and GCC 14.4.0 in SciPy's mode, `c17`, no bit changed in 20,212 short lines,
+  6,000 random calls and 1,500 long filters for each build. With GCC 14.4.0 in its own mode, `gnu17`, and `-march=x86-64-v3` the results differed in 9,308, 407 and 1,405 of them, because only the loops over 16 lines
+  got fused instructions, as on the Mac. SciPy does not build in that mode, but someone who sets the flags by hand can.
 - **An image can be mixed on a Mac.** The lines that do not fill a group of 16 take the old loop. With long filters equal rows of one image can then differ in the last bits.
 - **Integers out of range.** C does not say what a double becomes in an integer type that cannot hold it. Vector code gave other values than the
   wheel, for example in `sobel` of an ordinary image into `uint8`. So integer outputs are converted one by one, as before.

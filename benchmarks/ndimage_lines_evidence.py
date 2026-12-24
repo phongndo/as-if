@@ -140,7 +140,7 @@ def read(found, revision):
     outputs, seen, cells = {}, [], defaultdict(list)
     for cpu, parts, _ in found:
         require(len(parts) == PARTS, "parts")
-        first, controls, libraries = parts[0], set(), {}
+        first, controls, libraries, arms = parts[0], set(), {}, {}
         wheel = first["artifacts"].get("build/ndimage/nd_image-stock.so")
         require(wheel == STOCK, "the baseline is not the wheel's module")
         for name, version in PACKAGES.items():
@@ -167,7 +167,9 @@ def read(found, revision):
                 built = m["artifacts"].get(f"build/ndimage/{arm[1]}.so")
                 require(entry["sha256"] == built, f"{path} is not that of the build")
                 require(libraries.setdefault(path, entry) == entry, f"{path} changed")
+                arms[arm[1]] = built
         require(len(libraries) == 4 * len(SEEDS), "one copy of each module per seed")
+        require(len(set(arms.values())) == 4, "two modules are the same file")
         listed = digest("".join(f"{n}\n" for n in first["unchanged"]).encode())
         require(
             first["artifacts"]["build/ndimage/unchanged"] == listed,

@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import itertools
 import random
 import subprocess
 import sys
@@ -255,6 +256,23 @@ class Parts(unittest.TestCase):
 
         def listed(m):
             m["unchanged"].append("zoom_shift")
+
+        def twins(one, other):
+            """Both arms ran the same file, and the stamp says so."""
+
+            def change(m):
+                same = m["artifacts"][f"build/ndimage/nd_image-{one}.so"]
+                m["artifacts"][f"build/ndimage/nd_image-{other}.so"] = same
+                for path, entry in m["libraries"].items():
+                    if f"nd_image-{other}-s" in path:
+                        entry["sha256"] = same
+
+            return change
+
+        for one, other in itertools.pairwise(driver.ARMS):
+            found = spoiled(twins(one, other))
+            why = "two modules are the same file"
+            self.assertRaisesRegex(ValueError, why, reader.read, found, "abc")
 
         for change, why in (
             (module, "not that of the build"),
