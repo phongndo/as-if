@@ -1343,6 +1343,8 @@ import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.SharedCorr
 import AsIf.Optimizations.TreeBlocks
 import AsIf.Optimizations.TreeBlocksWhole
+import AsIf.Optimizations.PairCounts
+import AsIf.Optimizations.ByteCounts
 import AsIf.Optimizations.SharedCorrWords
 import AsIf.Optimizations.GroupWindows
 import AsIf.Optimizations.LinRec
