@@ -132,7 +132,7 @@ oracle-lean-source:
 
 check portable-proof: oracle-lean-core
 oracle-lean-core: proof
-	lake build core-run
+	python3 -B tools/lean_build.py core-run
 	python3 -B $(ORACLE)/lean_core_run.py
 
 # The same for kernels/math64, and its tests against MPFR.
@@ -146,7 +146,7 @@ oracle-lean-source64:
 
 check portable-proof: oracle-lean-core64 oracle-lean-defined64
 oracle-lean-core64: proof
-	lake build core64-run
+	python3 -B tools/lean_build.py core64-run
 	python3 -B $(ORACLE)/lean_core64_run.py
 
 oracle-lean-defined64: proof

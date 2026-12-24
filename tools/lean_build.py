@@ -14,6 +14,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from tools import beam
+else:
+    import beam
+
 
 def host_memory_gib() -> tuple[float | None, float | None]:
     """Return (total_gib, available_gib) from /proc/meminfo or macOS sysctl."""
@@ -121,9 +126,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"lean-build: LEAN_NUM_THREADS={threads}{mem_note}", flush=True)
 
     env = dict(os.environ, LEAN_NUM_THREADS=str(threads))
-    return subprocess.run(
-        ["lake", "build", *args.targets], check=False, env=env
-    ).returncode
+    # Lake would take a module that lean-beam saved for its own output.
+    with beam.building() as dropped:
+        if dropped:
+            print(f"lean-build: dropped what lean-beam saved ({dropped})", flush=True)
+        return subprocess.run(
+            ["lake", "build", *args.targets], check=False, env=env
+        ).returncode
 
 
 if __name__ == "__main__":

@@ -64,6 +64,8 @@ with BF16 and VNNI.
   every module through `AsIf.lean` and add new root namespaces to
   `tests/Audit.lean`. Pass `leanchecker` an exact module name. The pinned
   `bv_decide` can add native axioms, so keep the audit on.
+- [`tools/beam.py`](docs/lean-beam.md) may guide the work on a proof. Its goals, tactic
+  results and saved modules are not evidence.
 - Treat the specification, instruction semantics, code bytes, ABI, bounds and
   scheduling as separate claims with separate evidence.
 - A timeout is unknown, a skipped check is not a pass, and a sample is not
@@ -108,6 +110,8 @@ code.
   Start no new build below 8 GiB of free memory. Use `tools/zlock.py`
   (`--mode build|heavy|quiet`) to coordinate shared slots and quiet-host
   benchmark leases across workspaces.
+- A lean-beam session is a running Lean server. Stop yours when you are done, and
+  `tools/beam.py pause` a host before you time on it.
 - The lead verifies a worker's result before relying on it.
 
 `tools/worker.py` (`prepare`, `path`, `list`, `inspect`, `remove`, `run`)

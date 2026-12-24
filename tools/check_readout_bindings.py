@@ -337,8 +337,9 @@ def check_elf_activation(lib_path: Path):
     proof.write_text(certificate(words), encoding="utf-8")
     env = dict(os.environ, LEAN_NUM_THREADS="1")
     # Keep direct invocations correct after an edit to Activation.lean too.
+    build_module = [sys.executable, "-B", "tools/lean_build.py", "--threads", "1"]
     subprocess.run(
-        ["lake", "build", "AsIf.X86.Activation"], cwd=ROOT, env=env, check=True
+        [*build_module, "AsIf.X86.Activation"], cwd=ROOT, env=env, check=True
     )
     subprocess.run(
         [

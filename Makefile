@@ -50,7 +50,7 @@ replay-fresh: proof
 proof-real: proof
 	cd real && lake exe cache get $$(sed -En "s/^(public )?import (Mathlib[^ ]*).*/\2/p" \
 		AsIfReal/*.lean AsIfReal/Math64/*.lean | sort -u)
-	cd real && lake build
+	cd real && python3 -B ../tools/lean_build.py
 	cd real && lake env lean -DwarningAsError=true Audit.lean
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
 	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" AsIfReal.Nearest AsIfReal.NeighbourCache AsIfReal.Exp2 \

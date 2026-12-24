@@ -36,6 +36,12 @@ host. Hosted figures come from a [CI run](https://github.com/phongndo/as-if/acti
 
 On Arm64, `make cpu cpu-all page-order` works with Clang and GNU Make.
 
+## While a proof is open
+
+`tools/beam.py` answers with goals, diagnostics and trial tactics from a warm Lean
+server, so that an edit needs no build. See [lean-beam](lean-beam.md). It accepts no
+proof, and `make proof` builds again every module that it saved.
+
 ## CI tiers
 
 [What each job establishes](verification-tiers.md) lists the limits. Run a tier

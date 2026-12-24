@@ -16,6 +16,7 @@ extend to a whole model.
 | [Counterexamples](review.md) | Small inputs and weak tests that refuted earlier claims |
 | [Verification scope](../VERIFICATION.md) | What a proof, a sweep and a hardware run each establish |
 | [Run the checks](running.md) | Commands by topic |
+| [Work on proofs with lean-beam](lean-beam.md) | Live goals and trial tactics from a warm Lean server, here or on another host |
 | [Verification tiers](verification-tiers.md) | What a passing check proves, with reproduced false positives |
 | [Optimization portfolio](optimization-portfolio.md) | Candidate optimizations ranked by likely reach |
 | [Benchmark protocol](../benchmarks/README.md) | How timings are planned, recorded and replayed |
