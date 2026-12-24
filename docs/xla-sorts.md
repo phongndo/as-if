@@ -1,7 +1,8 @@
 # Sorting on XLA's GPU backend by radix, with the same words
 
 [Patches](../benchmarks/xla_sorts) ·
-[Proof](../AsIf/Optimizations/SortChain.lean) ·
+[Proof of the chain](../AsIf/Optimizations/SortChain.lean) ·
+[Proof of the keys](../AsIf/Optimizations/RadixKey.lean) ·
 [Checks](../benchmarks/xla_sorts/check.py) ·
 [Evidence](../benchmarks/xla_sorts_evidence.py)
 
@@ -257,6 +258,8 @@ twice that before it is declined.
 the last key first, equals the stable sort by all keys, for any number of keys (`chain_eq_lexsort`, and `lexsort_eq_chain` for
 permutations). With the keys in the other order it is false (`wrong_order_differs`). The transpose holds by definition
 (`sortFirst_eq`), so that theorem adds nothing about XLA.
+[RadixKey.lean](../AsIf/Optimizations/RadixKey.lean), from an independent audit, adds the keys: `radix_chain` says that one stable sort by CUB's word for each key, the last first, is the stable sort by the
+comparator that the patch accepts, for any number of keys, each with its own type and direction. `cub_zeros_differ` shows why XLA must not hand a float key to CUB as a float: CUB sorts -0 as +0.
 
 **Not proved, and only sampled:** that CUB's sort is stable, that XLA's network is, both transposes in the C++, and the C++ as a whole.
 The changed passes ran here in a small driver, built from XLA's own files. It ran them over the HLO that JAX prints, and the
@@ -299,8 +302,9 @@ so the check makes them again with the final passes:
   than once, no longer compiles: XLA stops with `RET_CHECK` in `hlo_computation.cc`. The new code always returns a tuple, and such a sort returns an array. We know no JAX call that makes one, since a second
   comparison of the same key decides nothing. The repair is to return `results[0]` if the sort has one operand. It is not in the patch here, which stays the one that the sessions ran, and nobody has built it yet. Do not
   take the part for several keys upstream without it and a test for it.
-- **Second, the rows of a deterministic scatter with `multiply` in a table of 2^32 numbers or more.** XLA pads the shifted row numbers with the number of elements, in the type of the row numbers. For S32 and 1,048,576 x 4,096 that wraps
-  to 0. The patch works on row numbers, so 0 is a real row there, and the whole of row 0 becomes zero. Main gets one number of that row wrong. `add`, which JAX uses for `.at[].add`, can only change the sign of a zero.
+- **Second, the rows of a deterministic scatter with `multiply` in a table of 2^32 numbers or more.** XLA pads the shifted row numbers with the number of elements, in the type of the row numbers. For S32 that wraps to
+  rows x columns modulo 2^32, read as a signed number. The patch works on row numbers, so if the result is the number of a real row, that whole row can become zero: row 0 for 1,048,576 x 4,096, and row 4,096 for
+  1,048,577 x 4,096. **The patch makes this worse than main**, which loses at most one number of the table, and in the second example none. `add`, which JAX uses for `.at[].add`, can only change the sign of a zero.
   Padding with the number of rows or with -1 should repair it. Nobody has built that. The audit found this in the module that the patched compiler writes, evaluated on a CPU, not on a card.
 - **On such tables main itself is wrong in another way, and the patch is right.** An `add` to rows 5 and 1,048,581 of an `f16` table of 2,097,152 x 4,096 gives row 5 the sum of both, because main numbers single elements in S32 and they collide.
 - Two types of card, both on Colab: a T4 from 2018 in two sessions, and an L4 in one. Ratios between two sessions on the T4 moved by more than 15%

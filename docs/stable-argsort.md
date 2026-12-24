@@ -2,7 +2,7 @@
 
 Patches: [argsort](../benchmarks/numpy_argsort/argsort.patch),
 [sort of bytes](../benchmarks/numpy_argsort/bytesort.patch) ·
-Proofs: [argsort](../AsIf/Optimizations/StableArgsort.lean),
+Proofs: [argsort](../AsIf/Optimizations/StableArgsort.lean) and [its steps as written in C++](../AsIf/Optimizations/RadixArgsort.lean),
 [sort of bytes](../AsIf/Optimizations/CountingSort.lean) ·
 [Tests](../tests/kernels/argsort.py) ·
 [Plan](../benchmarks/argsort-plan.md)
@@ -38,8 +38,11 @@ agree in all leading bits that fitted, the patch sorts that run of words again b
 as the price of a stable order, and Polars. The next paragraph belongs to the result. Its three numbers are
 from an exploratory run and must come from the archived sessions too. -->
 
-**Nearly sorted arrays of 512 to 5,000 numbers take up to 13% longer** (0.88 of the speed, for 512 numbers
-that go up and then down), and one million numbers in sixteen sorted chunks gain nothing (0.99): the patch
+**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/argsort-plan.md) fixes the comparisons and limits. Numbers of speed on this page are from exploratory runs until then. The tables of the
+sessions will follow here and [below](#what-gets-slower).
+
+**Nearly sorted arrays of 512 to 5,000 numbers get slower.** In NumPy the worst of them took 14% longer (0.88 of the speed, for 512 numbers
+that go up and then down). In a small C library with the same code 5,000 numbers in 32 sorted parts took 1.4 times as long (0.70), and in 64 parts 1.2 times (0.83). One million numbers in sixteen sorted chunks gain nothing (0.99). The patch
 looks at the array twice before it leaves it to timsort, and the looks take that time.
 
 ### What gets slower
@@ -47,7 +50,7 @@ looks at the array twice before it leaves it to timsort, and the looks take that
 Sorted chunks put together are what many people use a stable sort for, and arrays of 512 to about 5,000
 numbers of this kind lose. So do others of that length that are nearly sorted. Timsort finds the sorted runs
 and merges them quickly. The patch needs time to see that it should leave the array to timsort. It rarely
-takes the radix passes by mistake: of all arrays in the table below, for 2 of 600 with small shifts.
+takes the radix passes by mistake: of all arrays that the plan lists for this class, for 2 of 600 with small shifts.
 
 <!-- TODO(lead): the table that `python3 -B benchmarks/argsort_evidence.py` prints for this class, with the
 time of one array, and its worst ratio. The plan fixed the class and its limit of 0.70 before the sessions. -->
@@ -129,7 +132,8 @@ equal. NaT comes last. All three also hold for `descending=True`.
 
 **Memory.** For one million `float64` the peak of a call grows from 12 to 16 bytes for each element, the
 result included, and that of `lexsort` from 12 to 24. If one key is far away from all others, the first
-round separates only that one, and the second round runs while the first still holds its words. Then the peak is 32.
+round separates only that one, and the second round runs while the first still holds its words. Then the peak is 32,
+and 40 in `lexsort` if that number is in a later key.
 
 The patch asks `malloc` for one block of 8 bytes for each element, and of 16 if it needs a second round or a
 second key. We do not choose its address. With glibc's defaults the first block of 128 KiB or more begins 16
@@ -138,8 +142,8 @@ the heap, at any multiple of 16. In a test, the distance between the input and t
 bytes, moved the time of stock NumPy by 0 to 3%, and the ratio of the two builds hardly.
 
 **New memory costs time.** A program that sorts once gets its memory from the system, page by page, and the
-patch needs more of it than timsort. The sessions above let the process keep its memory. Seven calls ran again
-in processes that give it back after each call:
+patch needs more of it than timsort. The sessions let the process keep its memory. Seven calls will run again
+in processes that give it back after each call.
 
 <!-- TODO(lead): the second table that `python3 -B benchmarks/argsort_evidence.py` prints. The plan fixed the
 limit of 0.85 for these calls before we had timed any of them. -->
@@ -179,6 +183,9 @@ decides. The code for Linux on x86-64 did not change by a byte. Windows was not 
   bit pattern and both directions.
 - `unstable_pass_differs`, `without_repair_differs`: two planted defects give another list.
 
+[`RadixArgsort`](../AsIf/Optimizations/RadixArgsort.lean), from an independent audit, writes the steps of the C++ code: the words, the counters of 32 bits, the insertion sort and the recursion. `argsort_eq` shows
+that they return what a stable sort by the key returns, for positions in any order and any rule that leaves a list to timsort, which is taken as stable.
+
 [`CountingSort`](../AsIf/Optimizations/CountingSort.lean), for lists of bytes of any length: `counting_unique`
 shows that whatever sorts the list returns what the counting sort returns, and `byteKey_lt` that its order is
 that of signed or unsigned integers, up or down.
@@ -193,7 +200,7 @@ radix passes and timsort.
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| [Lean](../AsIf/Optimizations/StableArgsort.lean) | The method and the order of the keys | The C++ text |
+| Lean, [the method](../AsIf/Optimizations/StableArgsort.lean) and [its steps](../AsIf/Optimizations/RadixArgsort.lean) | The method, the keys and their order for every type, the 32-bit counters, the recursion and the insertion sort. Timsort is taken as stable | The C++ text |
 | `python3 -B tests/kernels/argsort.py keys` | The key in C++: all 2^32 words of `float32`, `int32` and `uint32`, and 40 million pairs of each 64-bit type, in both directions | Other pairs of 64-bit words |
 | `python3 -B tests/kernels/argsort.py` | 20,000 random calls on each build, each with `argsort`, `lexsort` and `unique`, and with `sort` for bytes, also in place, with a stride, and masked: 18 types, axes, strides, byte orders, unaligned data, NaN payloads, both zeros, NaT, sorted parts, outliers. Ten arrays of more than 2^20 elements | It is a sample, on one machine |
 | `python3 -B tests/kernels/argsort.py defects` | Thirteen defects planted in the C++ code must change an answer. An allocation that fails, radix passes from 32 elements on, radix passes for sorted input, and counting from one element on must not | |
@@ -226,7 +233,7 @@ in x86-simd-sort and Highway.
   how. No number on this page is from those sessions.
 - **The place of the code matters as much as some of these ratios.** Arrays of sorted chunks took stock
   NumPy up to 13% longer when the merge began at another place in a cache line. Any patch moves it by
-  accident. The table above shows what this patch did. Another compiler, or another change to the file, can
+  accident. [Above](#what-gets-slower) is what this patch did. Another compiler, or another change to the file, can
   turn it around.
 - The patch is for NumPy main at `5515fbb2`. It was tested on x86-64 with Linux and on Arm with macOS. The code
   uses no vector instructions and assumes nothing about the byte order.

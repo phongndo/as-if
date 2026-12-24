@@ -1135,6 +1135,7 @@ import AsIf.Optimizations.AnchorScan
 import AsIf.Optimizations.AnchorPacked
 import AsIf.Optimizations.CappedGrid
 import AsIf.Optimizations.OrderDistance
+import AsIf.Optimizations.DistBlocks
 import AsIf.Float.GridRise
 import AsIf.Optimizations.SignedDistance
 import AsIf.Optimizations.SignedGuard
@@ -1303,9 +1304,12 @@ import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LogTail
 import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.SharedCorr
+import AsIf.Optimizations.SharedCorrWords
 import AsIf.Optimizations.LinRec
 import AsIf.Optimizations.AccumulateLanes
+import AsIf.Optimizations.LineBatch
 import AsIf.Optimizations.StableArgsort
+import AsIf.Optimizations.RadixArgsort
 import AsIf.Optimizations.CountingSort
 import AsIf.Optimizations.ExactMoments
 import AsIf.Optimizations.Remainder
@@ -1315,5 +1319,7 @@ import AsIf.Optimizations.RowNest
 import AsIf.Optimizations.BatchOrder
 import AsIf.Optimizations.LaneSearch
 import AsIf.Optimizations.SortChain
+import AsIf.Optimizations.RadixKey
 import AsIf.Optimizations.PackedKey
+import AsIf.Optimizations.NullableKey
 import AsIf.Math64

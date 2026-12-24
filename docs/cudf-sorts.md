@@ -1,7 +1,8 @@
 # Sorts by several keys, floats and nulls in cuDF, with one word for each key
 
 [Kernels and driver](../benchmarks/cudf_sorts/batch.py) ·
-[Proof](../AsIf/Optimizations/PackedKey.lean) ·
+[Proof of the words](../AsIf/Optimizations/PackedKey.lean) ·
+[Proof against libcudf's comparator](../AsIf/Optimizations/NullableKey.lean) ·
 [Evidence](../benchmarks/cudf_sorts_evidence.py)
 
 ```python
@@ -176,9 +177,11 @@ What the kernels do at small sizes without limits, second session:
 - `floatKey_free` and `cell_le`: 0 and the largest word are free, also after the complement for descending, so a null sorts first or last in either direction.
 - `pack_order` and `packed_chain`: words side by side sort like the tuple. One stable sort for each wide word, the last first, is the stable sort by all keys. It rests on the [chain of stable sorts](xla-sorts.md#correctness).
 - `two_float_columns`: both together for two nullable columns, each with its own direction and place for nulls.
+- `sort_values_eq`, in [a second file](../AsIf/Optimizations/NullableKey.lean) from an independent audit: libcudf's own comparator, written from its source, gives the same order as the words, for any number of keys, each with its own direction and place for nulls. NaN and null in one column are included.
+  Four wrong variants differ, among them a NaN as the largest word (`largest_nan_differs`).
 - With the keys in the wrong order it is false (`wrong_side_differs`), and so it is without the rule for zeros (`raw_zeros_differ`).
 
-**Not proved, and only sampled:** that CUB's sort is stable, that cuDF orders floats and nulls as the statement says, and the Python around the kernels.
+**Not proved, and only sampled:** that CUB's sort is stable, that the comparator in the proof is the one that cuDF compiles, and the Python around the kernels.
 
 - **On the card.** Every arm of every session gave the words that NumPy computed before the run, but for the arm of a user that may lose the sign of a zero. Float inputs have NaN of both signs with many payloads, both zeros, infinities, subnormals and many ties. Each shape has one input.
 - **Small columns.** The third session sorted 252 frames with 2 or 3 keys, of 1 to 40,001 rows, with the limits off, and compared them with the release itself. The second did it with 210. None differed.
