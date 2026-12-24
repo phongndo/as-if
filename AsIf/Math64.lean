@@ -52,6 +52,7 @@ import AsIf.Math64.Hypotf
 import AsIf.Math64.Limbs
 import AsIf.Math64.LnSide
 import AsIf.Math64.Parts
+import AsIf.Math64.Pow
 import AsIf.Math64.PowNear
 import AsIf.Math64.Powf
 import AsIf.Math64.PowfNear
