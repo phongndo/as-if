@@ -120,6 +120,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Rows side by side](row-nest.md) | `make row-nest row-nest-extended`, and `benchmarks/row_nest.py kernels --check` or `programs --check` to compare outputs |
 | [Exact `mean` and `stdev`](exact-moments.md) | `make exact-moments`. `benchmarks/cpython/build.sh SRC` builds CPython for the benchmark |
 | [Correlation in pandas](pandas-corr.md) | `benchmarks/pandas/build.sh`, then `tests/pandas_corr.py` and `tests/pandas_corr.py --defects`, run by the Python of that build |
+| [Blocks of rows in LightGBM](lightgbm-predict.md) | `benchmarks/lightgbm/build.sh`, or `build.sh main` to test LightGBM's main branch too. Then `tests/lightgbm_predict.py`, with `--defects` and with `--own pass` for LightGBM's own tests, run by the Python of that build |
 | [Dates in pandas](pandas-dates.md) | `benchmarks/pandas/build_dates.sh`, then `tests/pandas_dates.py` and `tests/pandas_dates.py --defects`, run by the Python of that build |
 | [Ranking metrics in scikit-learn](sklearn-ranking.md) | `benchmarks/sklearn_ranking/build.sh`, then `tests/sklearn_ranking.py` and `tests/sklearn_ranking.py --defects`, run by both Pythons of that build |
 | [Windows in each group in pandas](pandas-windows.md) | `benchmarks/pandas/build.sh`, then `tests/pandas_windows.py` and `tests/pandas_windows.py --defects`, run by the Python of that build |

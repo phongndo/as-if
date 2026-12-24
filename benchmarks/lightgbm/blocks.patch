@@ -1,0 +1,530 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -400,6 +400,7 @@
+ 
+ set(
+     LGBM_SOURCES
++      src/application/block_predictor.cpp
+       src/boosting/boosting.cpp
+       src/boosting/gbdt_model_text.cpp
+       src/boosting/gbdt_prediction.cpp
+--- a/include/LightGBM/tree.h
++++ b/include/LightGBM/tree.h
+@@ -329,7 +329,7 @@
+   inline void SetIsLinear(bool is_linear) {
+     is_linear_ = is_linear;
+   }
+-
++  friend class BlockPredictor;
+  protected:
+   std::string NumericalDecisionIfElse(int node) const;
+ 
+--- a/src/application/block_predictor.cpp
++++ b/src/application/block_predictor.cpp
+@@ -0,0 +1,256 @@
++/*!
++ * Copyright (c) 2026 The LightGBM developers. All rights reserved.
++ * Licensed under the MIT License. See LICENSE file in the project root for license information.
++ */
++#include "block_predictor.hpp"
++
++#include <LightGBM/c_api.h>
++#include <LightGBM/objective_function.h>
++#include <LightGBM/tree.h>
++#include <LightGBM/utils/log.h>
++
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++
++#include "../boosting/gbdt.h"
++
++namespace LightGBM {
++
++namespace {
++
++// Tree::Decision is needed for categorical splits and for splits that take zero as missing
++constexpr int8_t kNeedsDecision = kCategoricalMask | (MissingType::Zero << 2);
++
++bool HasNaN(const double* values, size_t num_values) {
++  int found = 0;
++  for (size_t i = 0; i < num_values; ++i) {
++    found |= static_cast<int>(std::isnan(values[i]));
++  }
++  return found != 0;
++}
++
++template <typename T>
++BlockPredictor::BlockFunction DenseMatrixHelper(const T* data, int num_row, int num_col, int is_row_major) {
++  return [=](int start, int num_rows, int num_feature, double* buffer) {
++    // the model does not know further columns
++    const int num_copy = std::min(num_col, num_feature);
++    for (int i = 0; i < num_rows; ++i) {
++      const size_t row = static_cast<size_t>(start) + i;
++      const size_t step = is_row_major ? 1 : num_row;
++      const T* src = is_row_major ? data + row * num_col : data + row;
++      double* dst = buffer + static_cast<size_t>(num_feature) * i;
++      // the values of RowPairFunctionFromDenseMatrix: tiny ones become 0, NaN stays
++      if (step == 1) {
++        for (int j = 0; j < num_copy; ++j) {
++          const double value = static_cast<double>(src[j]);
++          dst[j] = std::fabs(value) <= kZeroThreshold ? 0.0 : value;
++        }
++      } else {
++        for (int j = 0; j < num_copy; ++j) {
++          const double value = static_cast<double>(src[step * j]);
++          dst[j] = std::fabs(value) <= kZeroThreshold ? 0.0 : value;
++        }
++      }
++    }
++  };
++}
++
++}  // namespace
++
++BlockPredictor::BlockFunction BlockPredictor::DenseMatrix(const void* data, int num_row, int num_col, int data_type,
++                                                          int is_row_major) {
++  if (data_type == C_API_DTYPE_FLOAT32) {
++    return DenseMatrixHelper(reinterpret_cast<const float*>(data), num_row, num_col, is_row_major);
++  } else if (data_type == C_API_DTYPE_FLOAT64) {
++    return DenseMatrixHelper(reinterpret_cast<const double*>(data), num_row, num_col, is_row_major);
++  }
++  Log::Fatal("Unknown data type in BlockPredictor::DenseMatrix");
++  return nullptr;
++}
++
++BlockPredictor::BlockPredictor(const Boosting* boosting) : model_(dynamic_cast<const GBDT*>(boosting)) {
++  if (model_ == nullptr || model_->MaxFeatureIdx() < 0) {
++    return;
++  }
++  for (const auto& tree : model_->models_) {
++    if (tree->is_linear()) {
++      return;
++    }
++  }
++  num_feature_ = model_->MaxFeatureIdx() + 1;
++  // the feature values of a block should fit in the L2 cache
++  max_rows_ = std::min(kMaxRows, (1 << 16) / num_feature_);
++}
++
++template <bool HAS_NAN, bool ANY_SPLIT>
++void BlockPredictor::Descend(const Tree& tree, const double* rows, int num_rows, int* nodes) const {
++  const size_t num_feature = num_feature_;
++  const int* split_feature = tree.split_feature_.data();
++  const int* children[2] = {tree.right_child_.data(), tree.left_child_.data()};
++  const double* threshold = tree.threshold_.data();
++  const int8_t* decision_type = tree.decision_type_.data();
++  // records that have not reached a leaf
++  int active[kMaxRows];
++  int num_active = num_rows;
++  for (int i = 0; i < num_rows; ++i) {
++    nodes[i] = 0;
++    active[i] = i;
++  }
++  while (num_active > 0) {
++    int num_left = 0;
++    for (int j = 0; j < num_active; ++j) {
++      const int row = active[j];
++      const int node = nodes[row];
++      const double fval = rows[num_feature * row + split_feature[node]];
++      int next;
++      if (ANY_SPLIT && (decision_type[node] & kNeedsDecision)) {
++        next = tree.Decision(fval, node);
++      } else {
++        // Tree::NumericalDecision without a branch on the data, for missing types None and NaN
++        int go_left = fval <= threshold[node];
++        if (HAS_NAN) {
++          const int is_nan_missing = Tree::GetMissingType(decision_type[node]) >> 1;
++          const int default_left = (decision_type[node] >> 1) & 1;
++          const int zero_left = 0.0 <= threshold[node];
++          go_left |= static_cast<int>(std::isnan(fval)) &
++                     ((is_nan_missing & default_left) | ((is_nan_missing ^ 1) & zero_left));
++        }
++        // an index, because compilers turn conditions and masks into branches again
++        next = children[go_left][node];
++      }
++      nodes[row] = next;
++      // keep the record if next is not a leaf
++      active[num_left] = row;
++      num_left += next >= 0;
++    }
++    num_active = num_left;
++  }
++}
++
++void BlockPredictor::GetLeaves(const Tree& tree, const double* rows, int num_rows, bool has_nan, int* leaves) const {
++  if (tree.num_leaves_ <= 1) {
++    std::fill(leaves, leaves + num_rows, 0);
++    return;
++  }
++  const int8_t* decision_type = tree.decision_type_.data();
++  int8_t all_types = 0;
++  for (int i = 0; i < tree.num_leaves_ - 1; ++i) {
++    all_types |= decision_type[i];
++  }
++  if (all_types & kNeedsDecision) {
++    if (has_nan) {
++      Descend<true, true>(tree, rows, num_rows, leaves);
++    } else {
++      Descend<false, true>(tree, rows, num_rows, leaves);
++    }
++  } else if (has_nan) {
++    Descend<true, false>(tree, rows, num_rows, leaves);
++  } else {
++    Descend<false, false>(tree, rows, num_rows, leaves);
++  }
++  for (int i = 0; i < num_rows; ++i) {
++    leaves[i] = ~leaves[i];
++  }
++}
++
++void BlockPredictor::PredictBlock(const double* rows, int num_rows, bool has_nan, bool is_raw_score,
++                                  double* output) const {
++  const int num_output = model_->num_tree_per_iteration_;
++  const int num_iteration = model_->num_iteration_for_pred_;
++  const int start_iteration = model_->start_iteration_for_pred_;
++  std::memset(output, 0, sizeof(double) * num_output * num_rows);
++  int leaves[kMaxRows];
++  // every record adds its trees in the same order as in GBDT::PredictRaw
++  for (int i = start_iteration; i < start_iteration + num_iteration; ++i) {
++    for (int k = 0; k < num_output; ++k) {
++      const Tree& tree = *model_->models_[i * num_output + k];
++      GetLeaves(tree, rows, num_rows, has_nan, leaves);
++      for (int j = 0; j < num_rows; ++j) {
++        output[j * num_output + k] += tree.LeafOutput(leaves[j]);
++      }
++    }
++  }
++  if (is_raw_score) {
++    return;
++  }
++  // as in GBDT::Predict
++  for (int j = 0; j < num_rows; ++j) {
++    double* one_output = output + j * num_output;
++    if (model_->average_output_) {
++      for (int k = 0; k < num_output; ++k) {
++        one_output[k] /= num_iteration;
++      }
++    }
++    if (model_->objective_function_ != nullptr) {
++      model_->objective_function_->ConvertOutput(one_output, one_output);
++    }
++  }
++}
++
++void BlockPredictor::PredictLeafIndexBlock(const double* rows, int num_rows, bool has_nan, double* output) const {
++  const int start_tree = model_->start_iteration_for_pred_ * model_->num_tree_per_iteration_;
++  const int num_trees = model_->num_iteration_for_pred_ * model_->num_tree_per_iteration_;
++  int leaves[kMaxRows];
++  for (int i = 0; i < num_trees; ++i) {
++    GetLeaves(*model_->models_[start_tree + i], rows, num_rows, has_nan, leaves);
++    for (int j = 0; j < num_rows; ++j) {
++      output[static_cast<size_t>(num_trees) * j + i] = leaves[j];
++    }
++  }
++}
++
++void BlockPredictor::Predict(int num_rows, bool is_raw_score, bool predict_leaf_index, const BlockFunction& get_block,
++                             const RowFunction& get_row, int64_t num_output, double* output) const {
++  const int num_shares = OMP_NUM_THREADS();
++  OMP_INIT_EX();
++  #pragma omp parallel for num_threads(num_shares) schedule(static, 1)
++  for (int share = 0; share < num_shares; ++share) {
++    OMP_LOOP_EX_BEGIN();
++    const int begin = static_cast<int>(static_cast<int64_t>(num_rows) * share / num_shares);
++    const int end = static_cast<int>(static_cast<int64_t>(num_rows) * (share + 1) / num_shares);
++    // blocks of the same size, so that none is small
++    const int num_blocks = (end - begin + max_rows_ - 1) / max_rows_;
++    const size_t num_feature = num_feature_;
++    std::vector<double> buffer(num_feature * std::min(end - begin, max_rows_), 0.0);
++    for (int block = 0; block < num_blocks; ++block) {
++      const int first = begin + static_cast<int>(static_cast<int64_t>(end - begin) * block / num_blocks);
++      const int last = begin + static_cast<int>(static_cast<int64_t>(end - begin) * (block + 1) / num_blocks);
++      const int size = last - first;
++      std::vector<std::vector<std::pair<int, double>>> rows;
++      bool has_nan = false;
++      if (get_block) {
++        get_block(first, size, num_feature_, buffer.data());
++        has_nan = HasNaN(buffer.data(), num_feature * size);
++      } else {
++        for (int j = 0; j < size; ++j) {
++          rows.push_back(get_row(first + j));
++          for (const auto& feature : rows[j]) {
++            if (feature.first < num_feature_) {
++              buffer[num_feature * j + feature.first] = feature.second;
++              has_nan |= std::isnan(feature.second);
++            }
++          }
++        }
++      }
++      double* block_output = output + static_cast<size_t>(num_output) * first;
++      if (predict_leaf_index) {
++        PredictLeafIndexBlock(buffer.data(), size, has_nan, block_output);
++      } else {
++        PredictBlock(buffer.data(), size, has_nan, is_raw_score, block_output);
++      }
++      // zeros again for the next records
++      for (size_t j = 0; j < rows.size(); ++j) {
++        for (const auto& feature : rows[j]) {
++          if (feature.first < num_feature_) {
++            buffer[num_feature * j + feature.first] = 0.0;
++          }
++        }
++      }
++    }
++    OMP_LOOP_EX_END();
++  }
++  OMP_THROW_EX();
++}
++
++}  // namespace LightGBM
+--- a/src/application/block_predictor.hpp
++++ b/src/application/block_predictor.hpp
+@@ -0,0 +1,92 @@
++/*!
++ * Copyright (c) 2026 The LightGBM developers. All rights reserved.
++ * Licensed under the MIT License. See LICENSE file in the project root for license information.
++ */
++#ifndef LIGHTGBM_SRC_APPLICATION_BLOCK_PREDICTOR_HPP_
++#define LIGHTGBM_SRC_APPLICATION_BLOCK_PREDICTOR_HPP_
++
++#include <LightGBM/utils/openmp_wrapper.h>
++
++#include <functional>
++#include <utility>
++#include <vector>
++
++namespace LightGBM {
++
++class Boosting;
++class GBDT;
++class Tree;
++
++/*!
++* \brief Prediction for many records. Every thread takes them in blocks, and the records of a block go down
++*        each tree together, one level at a time. The results are those of Predictor, bit for bit.
++*/
++class BlockPredictor {
++ public:
++  /*!
++  * \brief No block has fewer records. Each tree costs a block some time that does not depend on its records,
++  *        and with 16 of them that was more than the block saved.
++  */
++  static constexpr int kMinRows = 32;
++
++  /*!
++  * \brief If the records of a thread times the trees are fewer than this, Predictor is used. When the same few records
++  *        come again and again, the processor learns their branches, and then blocks gain little or lose.
++  */
++  static constexpr int64_t kMinWork = 4800;
++
++  /*! \brief Largest number of records in a block */
++  static constexpr int kMaxRows = 128;
++
++  /*! \brief Returns the feature values of one record */
++  using RowFunction = std::function<std::vector<std::pair<int, double>>(int row_idx)>;
++
++  /*!
++  * \brief Writes num_rows records from the record start on, num_feature values for each.
++  *        The buffer has zeros for features that the data lacks.
++  */
++  using BlockFunction = std::function<void(int start, int num_rows, int num_feature, double* buffer)>;
++
++  static bool HasEnoughRows(int num_rows) {
++    return num_rows / OMP_NUM_THREADS() >= kMinRows;
++  }
++
++  static BlockFunction DenseMatrix(const void* data, int num_row, int num_col, int data_type, int is_row_major);
++
++  explicit BlockPredictor(const Boosting* boosting);
++
++  /*!
++  * \brief false for models with linear trees or more than 1024 features, which need Predictor, and for too little work.
++  *        Records that do not fit into one block are cut into halves or larger parts.
++  * \param num_trees Number of trees that every record goes through
++  */
++  bool CanPredict(int num_rows, int num_trees) const {
++    return max_rows_ >= 2 * kMinRows && static_cast<int64_t>(num_rows / OMP_NUM_THREADS()) * num_trees >= kMinWork;
++  }
++
++  /*!
++  * \brief Predicts num_rows records with the trees that InitPredict of the model has chosen
++  * \param get_block Used if it is not empty, otherwise get_row
++  * \param output num_output values for each record
++  */
++  void Predict(int num_rows, bool is_raw_score, bool predict_leaf_index, const BlockFunction& get_block,
++               const RowFunction& get_row, int64_t num_output, double* output) const;
++
++ private:
++  void PredictBlock(const double* rows, int num_rows, bool has_nan, bool is_raw_score, double* output) const;
++
++  void PredictLeafIndexBlock(const double* rows, int num_rows, bool has_nan, double* output) const;
++
++  void GetLeaves(const Tree& tree, const double* rows, int num_rows, bool has_nan, int* leaves) const;
++
++  template <bool HAS_NAN, bool ANY_SPLIT>
++  void Descend(const Tree& tree, const double* rows, int num_rows, int* nodes) const;
++
++  const GBDT* model_;
++  int num_feature_ = 0;
++  int max_rows_ = 0;
++};
++
++}  // namespace LightGBM
++
++#endif  // LIGHTGBM_SRC_APPLICATION_BLOCK_PREDICTOR_HPP_
+--- a/src/boosting/gbdt.h
++++ b/src/boosting/gbdt.h
+@@ -471,6 +471,8 @@
+   inline std::string ParserConfigStr() const override {return parser_config_str_;}
+ 
+  protected:
++  friend class BlockPredictor;
++
+   virtual bool GetIsConstHessian(const ObjectiveFunction* objective_function) {
+     if (objective_function != nullptr && !data_sample_strategy_->IsHessianChange()) {
+       return objective_function->IsConstantHessian();
+--- a/src/c_api.cpp
++++ b/src/c_api.cpp
+@@ -33,6 +33,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "application/block_predictor.hpp"
+ #include "application/predictor.hpp"
+ #ifndef LGB_R_BUILD
+ #include "arrow/array.hpp"
+@@ -521,6 +522,36 @@
+     *out_len = num_pred_in_one_row * nrow;
+   }
+ 
++  /*!
++  * \brief Same as Predict for enough records, see BlockPredictor
++  * \param get_block_fun Used if it is not empty, otherwise get_row_fun
++  * \return false if it has done nothing and Predict is needed
++  */
++  bool PredictInBlocks(int start_iteration, int num_iteration, int predict_type, int nrow, int ncol,
++                       const BlockPredictor::BlockFunction& get_block_fun,
++                       const BlockPredictor::RowFunction& get_row_fun,
++                       const Config& config,
++                       double* out_result, int64_t* out_len) const {
++    if (config.pred_early_stop || predict_type == C_API_PREDICT_CONTRIB) {
++      return false;
++    }
++    SHARED_LOCK(mutex_);
++    const BlockPredictor block_predictor(boosting_.get());
++    // as many as there are leaf indices for one record
++    const int num_trees = boosting_->NumPredictOneRow(start_iteration, num_iteration, true, false);
++    if (!block_predictor.CanPredict(nrow, num_trees)) {
++      return false;
++    }
++    // checks ncol and chooses the trees
++    auto predictor = CreatePredictor(start_iteration, num_iteration, predict_type, ncol, config);
++    const bool is_predict_leaf = predict_type == C_API_PREDICT_LEAF_INDEX;
++    const int64_t num_pred_in_one_row = boosting_->NumPredictOneRow(start_iteration, num_iteration, is_predict_leaf, false);
++    block_predictor.Predict(nrow, predict_type == C_API_PREDICT_RAW_SCORE, is_predict_leaf, get_block_fun, get_row_fun,
++                            num_pred_in_one_row, out_result);
++    *out_len = num_pred_in_one_row * nrow;
++    return true;
++  }
++
+   void PredictSparse(int start_iteration, int num_iteration, int predict_type, int64_t nrow, int ncol,
+                      std::function<std::vector<std::pair<int, double>>(int64_t row_idx)> get_row_fun,
+                      const Config& config, int64_t* out_elements_size,
+@@ -907,6 +938,7 @@
+ #ifndef LGB_R_BUILD
+ using LightGBM::ArrowChunkedArray;
+ #endif  // LGB_R_BUILD
++using LightGBM::BlockPredictor;
+ using LightGBM::Booster;
+ using LightGBM::Common::CheckElementsIntervalClosed;
+ using LightGBM::Common::RemoveQuotationSymbol;
+@@ -2323,8 +2355,12 @@
+   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
+   auto get_row_fun = RowFunctionFromCSR<int>(indptr, indptr_type, indices, data, data_type, nindptr, nelem);
+   int nrow = static_cast<int>(nindptr - 1);
+-  ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, static_cast<int>(num_col), get_row_fun,
+-                       config, out_result, out_len);
++  if (!BlockPredictor::HasEnoughRows(nrow) ||
++      !ref_booster->PredictInBlocks(start_iteration, num_iteration, predict_type, nrow, static_cast<int>(num_col), nullptr,
++                                    get_row_fun, config, out_result, out_len)) {
++    ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, static_cast<int>(num_col), get_row_fun,
++                         config, out_result, out_len);
++  }
+   API_END();
+ }
+ 
+@@ -2529,8 +2565,12 @@
+         }
+         return one_row;
+       };
+-  ref_booster->Predict(start_iteration, num_iteration, predict_type, static_cast<int>(num_row), ncol, get_row_fun, config,
+-                       out_result, out_len);
++  if (!BlockPredictor::HasEnoughRows(static_cast<int>(num_row)) ||
++      !ref_booster->PredictInBlocks(start_iteration, num_iteration, predict_type, static_cast<int>(num_row), ncol, nullptr,
++                                    get_row_fun, config, out_result, out_len)) {
++    ref_booster->Predict(start_iteration, num_iteration, predict_type, static_cast<int>(num_row), ncol, get_row_fun, config,
++                         out_result, out_len);
++  }
+   API_END();
+ }
+ 
+@@ -2574,8 +2614,13 @@
+   OMP_SET_NUM_THREADS(config.num_threads);
+   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
+   auto get_row_fun = RowPairFunctionFromDenseMatrix(data, nrow, ncol, data_type, is_row_major);
+-  ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, ncol, get_row_fun,
+-                       config, out_result, out_len);
++  if (!BlockPredictor::HasEnoughRows(nrow) ||
++      !ref_booster->PredictInBlocks(start_iteration, num_iteration, predict_type, nrow, ncol,
++                                    BlockPredictor::DenseMatrix(data, nrow, ncol, data_type, is_row_major),
++                                    get_row_fun, config, out_result, out_len)) {
++    ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, ncol, get_row_fun,
++                         config, out_result, out_len);
++  }
+   API_END();
+ }
+ 
+@@ -2653,7 +2698,11 @@
+   OMP_SET_NUM_THREADS(config.num_threads);
+   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
+   auto get_row_fun = RowPairFunctionFromDenseRows(data, ncol, data_type);
+-  ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, ncol, get_row_fun, config, out_result, out_len);
++  if (!BlockPredictor::HasEnoughRows(nrow) ||
++      !ref_booster->PredictInBlocks(start_iteration, num_iteration, predict_type, nrow, ncol, nullptr, get_row_fun, config,
++                                    out_result, out_len)) {
++    ref_booster->Predict(start_iteration, num_iteration, predict_type, nrow, ncol, get_row_fun, config, out_result, out_len);
++  }
+   API_END();
+ }
+ 
+@@ -2697,15 +2746,20 @@
+ 
+   // Run prediction
+   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
+-  ref_booster->Predict(start_iteration,
+-                       num_iteration,
+-                       predict_type,
+-                       static_cast<int>(chunked_array.get_length()),
+-                       static_cast<int>(chunked_array.get_num_fields()),
+-                       row_fn,
+-                       config,
+-                       out_result,
+-                       out_len);
++  const int nrow = static_cast<int>(chunked_array.get_length());
++  if (!BlockPredictor::HasEnoughRows(nrow) ||
++      !ref_booster->PredictInBlocks(start_iteration, num_iteration, predict_type, nrow, static_cast<int>(num_columns), nullptr,
++                                    row_fn, config, out_result, out_len)) {
++    ref_booster->Predict(start_iteration,
++                         num_iteration,
++                         predict_type,
++                         static_cast<int>(chunked_array.get_length()),
++                         static_cast<int>(chunked_array.get_num_fields()),
++                         row_fn,
++                         config,
++                         out_result,
++                         out_len);
++  }
+ }
+ 
+ [[deprecated("Use LGBM_BoosterPredictForArrowStream instead.")]]

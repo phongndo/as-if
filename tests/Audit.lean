@@ -2309,6 +2309,17 @@ run_cmd do
 #print axioms AsIf.Optimizations.SharedCorr.cross_blocks
 #print axioms AsIf.Optimizations.SharedCorr.runMasked_eq_run
 #print axioms AsIf.Optimizations.SharedCorr.lane_eq_runMasked
+#print axioms AsIf.Optimizations.TreeBlocks.block_eq_serial
+#print axioms AsIf.Optimizations.TreeBlocks.sums_in_order
+#print axioms AsIf.Optimizations.TreeBlocks.flat_eq_stock
+#print axioms AsIf.Optimizations.TreeBlocks.no_nan
+#print axioms AsIf.Optimizations.TreeBlocks.wrong_rule_differs
+#print axioms AsIf.Optimizations.TreeBlocks.cut_ends
+#print axioms AsIf.Optimizations.TreeBlocks.cut_mono
+#print axioms AsIf.Optimizations.TreeBlocks.cut_size
+#print axioms AsIf.Optimizations.TreeBlocks.cut_large
+#print axioms AsIf.Optimizations.TreeBlocks.no_small_block
+#print axioms AsIf.Optimizations.TreeBlocks.cut_covers
 #print axioms AsIf.Optimizations.SharedCorrWords.abs_val
 #print axioms AsIf.Optimizations.SharedCorrWords.code
 #print axioms AsIf.Optimizations.SharedCorrWords.pack_self

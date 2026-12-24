@@ -1304,6 +1304,7 @@ import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LogTail
 import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.SharedCorr
+import AsIf.Optimizations.TreeBlocks
 import AsIf.Optimizations.SharedCorrWords
 import AsIf.Optimizations.GroupWindows
 import AsIf.Optimizations.LinRec

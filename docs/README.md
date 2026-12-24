@@ -91,6 +91,7 @@ extend to a whole model.
 | [Stable argsort in NumPy](stable-argsort.md) | A stable order is unique. So how fast can another algorithm find it, and what does that do for pandas, SciPy and scikit-learn? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
 | [Correlation in pandas](pandas-corr.md) | Can `DataFrame.corr` share work between pairs of columns and return the same bits? |
+| [Blocks of rows in LightGBM](lightgbm-predict.md) | Can `predict` take many rows through a tree together, without branches, and return the same bits? Yes, but the patch failed its confirming run twice |
 | [Dates that are not ISO in pandas](pandas-dates.md) | Can `to_datetime(format=...)` read such strings without a regular expression and return the same results? |
 | [Ranking metrics in scikit-learn](sklearn-ranking.md) | Can the ranking metrics work on blocks of rows and return the same bits? |
 | [Windows in each group in pandas](pandas-windows.md) | Can `groupby(...).rolling` find the bounds of all groups at once and return the same results? |
