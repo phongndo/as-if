@@ -2369,6 +2369,16 @@ run_cmd do
 #print axioms AsIf.Optimizations.TreeBlocks.cut_large
 #print axioms AsIf.Optimizations.TreeBlocks.no_small_block
 #print axioms AsIf.Optimizations.TreeBlocks.cut_covers
+#print axioms AsIf.Optimizations.TreeBlocksWhole.compact_eq_level
+#print axioms AsIf.Optimizations.TreeBlocksWhole.serial_ends
+#print axioms AsIf.Optimizations.TreeBlocksWhole.block_from_root
+#print axioms AsIf.Optimizations.TreeBlocksWhole.Tree.ends
+#print axioms AsIf.Optimizations.TreeBlocksWhole.predict_block
+#print axioms AsIf.Optimizations.TreeBlocksWhole.num_blocks_fits
+#print axioms AsIf.Optimizations.TreeBlocksWhole.enough_blocks
+#print axioms AsIf.Optimizations.TreeBlocksWhole.block_fits
+#print axioms AsIf.Optimizations.TreeBlocksWhole.num_blocks_lost
+#print axioms AsIf.Optimizations.TreeBlocksWhole.forward_order_matters
 #print axioms AsIf.Optimizations.SharedCorrWords.abs_val
 #print axioms AsIf.Optimizations.SharedCorrWords.code
 #print axioms AsIf.Optimizations.SharedCorrWords.pack_self
