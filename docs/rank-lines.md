@@ -66,7 +66,8 @@ This is an argument and a test, not a proof.
 
 `tests/rank_lines.py` makes random public calls with and without the change. It compares bytes, type, strides, errors, warnings and the
 memory around the output. `--defects` plants 18 errors, one at a time, and each must be found. SciPy's own tests of these functions
-give the same result with both. The patch adds tests that compare with the definition: they pad each line, sort each window and pick the rank.
+give the same result with both, but they never reach the new path, because their windows and inputs are too small. An independent audit found that. With the limits lowered they pass too, and also with an error planted in the new function.
+So they only show that the other calls are as before. The patch adds tests that compare with the definition: they pad each line, sort each window and pick the rank.
 
 SciPy itself is wrong in two places here, and we count them apart:
 
