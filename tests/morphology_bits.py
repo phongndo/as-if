@@ -6,7 +6,8 @@ elements as structures, and in calls with a wrong argument. Small calls are also
 reference that is written from SciPy's documentation. --defects plants an error at a time, and each must
 be found. --own runs SciPy's own tests of ndimage on the patched code. --memory measures the
 peak and --count the instructions of some calls. Both compare them with the records of the study.
---sanitize runs the patched C code under the address and undefined behavior sanitizers.
+--sanitize runs the patched C code under the address and undefined behavior sanitizers. --tool checks
+unchanged_addresses.py, which finds the controls of the benchmark, with the real llvm-objdump.
 
 documented.patch changes answers on purpose. A comparison with SciPy itself (main, or the wheel as stock)
 leaves out the calls that it may change, and counts them.
@@ -1973,6 +1974,248 @@ def sanitize(jobs, calls):
     return wrong
 
 
+# Functions that others reach only through an address or a table of pointers
+REACHED = """
+extern double apply(double (*)(double), double);
+#define APART __attribute__((noinline))
+APART static double near(double x) { return x * NEAR; }
+APART static double second(double x) { return x - 2.5; }
+APART double global(double x) { return x + GLOBAL; }
+APART double another(double x) { return x / 7; }
+#ifdef BETWEEN
+double between(double x) { return x * x * x + 11.0; }
+#endif
+double address(double x) { return apply(TARGET, x) + 1; }
+double both(double x) { return second(x) + 3; }
+static double (*const table[])(double) = {global, another};
+double pointer(int i, double x) { return table[i](x) + 2; }
+"""
+
+# What an auditor found. The numbers in the comments are bytes after the address in an instruction.
+FOUND = """
+extern int use(int, int);
+extern const int others[4];
+extern __thread int far;
+#define APART __attribute__((noinline))
+APART static int near(int x) { return use(0, x * 7 + NEAR) + 1; }
+APART __attribute__((cold)) static int rare(int x) { return use(1, x * 5 + RARE) + 1; }
+#ifdef BETWEEN
+APART __attribute__((cold)) int rarer(int x) { return use(2, x); }
+int between(int x) { return x * x + 11; }
+#endif
+int jump(int x) { return near(x + 1); }
+int cold(int x) { if (x > 5) return rare(x + 1); return use(x, x) + 3; }
+double one(double x, double a, double b) { return x < LIMIT ? a : b; }  /* 1 */
+static volatile short before = 1, two_bytes = TWO;
+static volatile int ahead = 1, four_bytes = FOUR;
+int two(void) { return two_bytes == 1000; }  /* 2 */
+int four(void) { return four_bytes == 100000; }  /* 4 */
+int other(int i) { return others[i & 3]; }
+static __thread int first = THREAD;
+int thread(void) { return first++; }
+int distant(void) { return far++; }
+static int zeros[ZEROS];
+int room(int i) { return zeros[i]++; }
+"""
+SECOND = "const int others[4] = {1, 2, 3, OTHER}; __thread int far = FAR;"
+# The auditor's own cases, each with the number that changes as @. In the last two the jump is long,
+# and the pinned tool finds the change.
+HEAD = """
+extern int use(int (*)(int), int);
+extern int put(const void *);
+extern volatile int sink;
+static __attribute__((noinline)) COLD int g(int x) { return use(0, x * 7 + @) + 1; }
+"""
+HOLES = {
+    "short jump": (HEAD + "int Entry(int x) { return g(x + 1); }", 3, 5),
+    "short jump of a static function between": (
+        HEAD
+        + "static __attribute__((noinline)) int f(int x) { return g(x + 1); }"
+        + "int Entry(int x) { return f(x) + 2; }",
+        *(3, 5),
+    ),
+    "short jump under a condition": (
+        HEAD + "int Entry(int x) { if (x > 5) return g(x + 1); return x; }",
+        *(3, 5),
+    ),
+    "short jump from a cold part": (
+        HEAD.replace("COLD", "__attribute__((cold))")
+        + "int Entry(int x) { if (x < 0) return g(x); return use(0, x) + 1; }",
+        *(3, 5),
+    ),
+    "scalar comparison": (
+        "double Entry(double x, double a, double b) { return x < @ ? a : b; }",
+        *(1.5, 2.5),
+    ),
+    "vector comparison": (
+        "#include <emmintrin.h>\n"
+        + "__m128d Entry(__m128d x) { return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
+        *(2.5, 3.5),
+    ),
+    "vector comparison with the second constant": (
+        "#include <emmintrin.h>\n"
+        + "__m128d Entry(__m128d x) { x = _mm_add_pd(x, _mm_setr_pd(4.5, 7.5));"
+        + "return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
+        *(2.5, 3.5),
+    ),
+    "variable compared with a number": (
+        HEAD.replace("@", "3")
+        + "static int flag = @, before = 3; void Set(int x) { before = flag = x; }"
+        + "int Keep(void) { return before + g(1); }"
+        + "int Entry(int x) { if (flag == 1000) return x; return use(0, x) + 1; }",
+        *(1, 1000),
+    ),
+    "table in another file": (
+        "extern int put(const void *); extern const double T[8];"
+        + "int Entry(int x) { return put(T) + x; }",
+        *(8, 9),
+        "const double T[8] = {1, 2, 3, 4, 5, 6, 7, @};",
+    ),
+    "variable of a thread": (
+        "static _Thread_local int level = @; void Set(int x) { level = x; }"
+        + "int Entry(int x) { return level + x; }",
+        *(3, 4),
+    ),
+    "long jump of a static function between": (
+        HEAD
+        + "static __attribute__((noinline)) int f(int x) {"
+        + "sink = x; " * 60
+        + "return g(x + 1); } int Entry(int x) { return f(x) + 2; }",
+        *(3, 5),
+    ),
+    "long jump": (
+        HEAD + "int Entry(int x) {" + "sink = x; " * 60 + "return g(x + 1); }",
+        *(3, 5),
+    ),
+}
+
+
+def tool():
+    """unchanged_addresses.py must find each change, and unchanged.py those that we know it finds.
+
+    CI's unit job has no LLVM. Its test reads a recorded listing, which must be the real one.
+    """
+    sys.path[:0] = map(str, (ROOT / "benchmarks", ROOT / "benchmarks/scipy_ndimage"))
+    import test_morphology_bits_evidence as unit
+    import unchanged
+    import unchanged_addresses as addresses
+
+    wrong = 0
+
+    def report(name, good):
+        nonlocal wrong
+        wrong += not good
+        print(name, "" if good else "NOT AS EXPECTED", flush=True)
+
+    def build(place, files, flags):
+        place.mkdir(parents=True)
+        for file, text in files.items():
+            (place / file).write_text(text)
+            subprocess.run(["gcc", *flags, "-c", file], check=True, cwd=place)
+        return place
+
+    def compare_both(name, old, new, methods, gone, pinned):
+        """Whether both tools call just these functions changed."""
+        table = "".join(f'{{"{n}", (PyCFunction){n},\n' for n in methods)
+        found = addresses.listed(old, new, table)
+        less = unchanged.unchanged(
+            *map(unchanged.load, (old, new)), unchanged.methods(table)
+        )
+        want = [sorted({*methods} - x) for x in (gone, pinned)]
+        report(name, [found, less] == want)
+
+    # flags of all builds, the changed ones, what must count as changed, and what the pinned tool says
+    reached = {"NEAR": "3.5", "GLOBAL": "1.25", "TARGET": "near"}
+    numbers = {"NEAR": 3, "RARE": 3, "LIMIT": 1.5, "TWO": 2, "FOUR": 4, "OTHER": 4}
+    groups = {
+        "reached": (
+            {"f.c": REACHED},
+            reached,
+            ("address", "both", "pointer"),
+            (
+                ({}, set(), set()),
+                ({"BETWEEN": 1}, set(), {"address"}),  # it only moved
+                ({"TARGET": "second"}, {"address"}, {"address"}),
+                ({"NEAR": "4.5"}, {"address"}, set()),
+                ({"NEAR": "4.5", "BETWEEN": 1}, {"address"}, {"address"}),
+                ({"GLOBAL": "2.25"}, {"pointer"}, set()),
+            ),
+        ),
+        "found by the auditor": (
+            {"f.c": FOUND, "others.c": SECOND},
+            numbers | {"THREAD": 5, "FAR": 6, "ZEROS": 100},
+            (
+                "jump",
+                "cold",
+                "one",
+                "two",
+                "four",
+                "other",
+                "thread",
+                "distant",
+                "room",
+            ),
+            (
+                ({}, set(), set()),
+                ({"BETWEEN": 1}, set(), {"jump", "cold"}),  # they only moved
+                ({"NEAR": 5}, {"jump"}, set()),
+                ({"RARE": 5}, {"cold"}, set()),
+                ({"LIMIT": 2.5}, {"one"}, set()),
+                ({"TWO": 1000}, {"two"}, set()),
+                ({"FOUR": 100000}, {"four"}, set()),
+                ({"OTHER": 7}, {"other"}, set()),
+                ({"THREAD": 7}, {"thread"}, set()),
+                ({"FAR": 7}, {"distant"}, set()),
+                ({"ZEROS": 200}, {"room"}, set()),
+            ),
+        ),
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        for group, (files, values, methods, cases) in groups.items():
+            for i, (new, gone, pinned) in enumerate([({}, (), ()), *cases]):
+                flags = ["-O2", "-fPIC", "-fno-toplevel-reorder"]
+                flags += [f"-D{k}={v}" for k, v in (values | new).items()]
+                place = build(Path(folder, group, str(i)), files, flags)
+                if i:
+                    name = f"{group}, {new or 'the same'}"
+                    old = Path(folder, group, "0")
+                    compare_both(name, old, place, methods, gone, pinned)
+        flags = "-O3 -DNDEBUG -DCOLD= -fPIC -fvisibility=hidden -mtls-dialect=gnu"
+        for name, (code, before, after, *more) in HOLES.items():
+            old, same, new = (
+                build(
+                    Path(folder, name, str(i)),
+                    {
+                        f"f{j}.c": text.replace("@", str(number))
+                        for j, text in enumerate((code, *more))
+                    },
+                    flags.split(),
+                )
+                for i, number in enumerate((before, before, after))
+            )
+            long = {"Entry"} if name.startswith("long") else set()
+            compare_both(f"{name}, the same", old, same, ["Entry"], set(), set())
+            compare_both(name, old, new, ["Entry"], {"Entry"}, long)
+        for new in ({}, {"MOVED": 16}, {"NEAR": 5}):
+            place = Path(folder, "-".join(["recorded", *new]))
+            lines = unit.assembled(place, new)
+            command = ["llvm-objdump", "-d", "-z", place / "f.o"]
+            listing = subprocess.check_output(command, text=True)
+            # Neither the names nor the instructions that only move the last function are recorded.
+            real, known = (
+                [
+                    x.split()
+                    for x in text.splitlines()
+                    if x and not re.search("file format|>:$|nop$", x)
+                ]
+                for text in (listing, lines)
+            )
+            if real != known:
+                print(listing)
+            report(f"the recorded listing, {new or 'as it is'}", real == known)
+    return wrong
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--defects", action="store_true")
@@ -1983,6 +2226,9 @@ def main():
         "--own", nargs="*", type=Path, help="other files in place of the patched ones"
     )
     p.add_argument("--sanitize", action="store_true")
+    p.add_argument(
+        "--tool", action="store_true", help="needs the llvm-objdump of the dev shell"
+    )
     p.add_argument("--library", type=Path, help="used by --sanitize")
     p.add_argument(
         "--only", help="tests of SciPy, or planted errors, with this in their name"
@@ -2002,6 +2248,8 @@ def main():
         sys.exit(count([*COUNTED], a.save) > 0)
     if a.defects:
         sys.exit(defects(a.jobs, 12000, a.only) > 0)
+    if a.tool:
+        sys.exit(tool() > 0)
     if a.library:
         sys.exit(check_library(a.library, a.calls) > 0)
     if a.sanitize:

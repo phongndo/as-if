@@ -872,194 +872,176 @@ class Shift(unittest.TestCase):
             self.assertRaises(ValueError, shift.moved, text, {"missing": 0})
 
 
-# Functions that others reach only through an address or a table of pointers
-REACHED = """
-extern double apply(double (*)(double), double);
-#define APART __attribute__((noinline))
-APART static double near(double x) { return x * NEAR; }
-APART static double second(double x) { return x - 2.5; }
-APART double global(double x) { return x + GLOBAL; }
-APART double another(double x) { return x / 7; }
-#ifdef BETWEEN
-double between(double x) { return x * x * x + 11.0; }
-#endif
-double address(double x) { return apply(TARGET, x) + 1; }
-double both(double x) { return second(x) + 3; }
-static double (*const table[])(double) = {global, another};
-double pointer(int i, double x) { return table[i](x) + 2; }
+# Assembly, because every GCC makes the same bytes of it. LISTING is what LLVM's llvm-objdump prints for
+# them, since CI's unit job has no LLVM. tests/morphology_bits.py --tool compares it with the real
+# one, and has many more cases, in C. The numbers in the comments are bytes after the address.
+ASSEMBLY = """
+.macro function name
+.type \\name, @function
+\\name:
+.endm
+.macro return name
+ret
+.size \\name, .-\\name
+.endm
+.macro variable name, size
+.type \\name, @object
+.size \\name, \\size
+\\name:
+.endm
+.globl jump
+function jump
+leal 1(%rdi), %edi
+jmp near
+.size jump, .-jump
+.globl pointer
+function pointer
+leaq table(%rip), %rax
+return pointer
+.globl one
+function one
+cmpltsd limit(%rip), %xmm0  # 1
+return one
+.globl two
+function two
+cmpw $1000, two_bytes(%rip)  # 2
+return two
+.globl four
+function four
+cmpl $100000, four_bytes(%rip)  # 4
+return four
+.globl other
+function other
+movl others(%rip), %eax
+return other
+.globl thread
+function thread
+leaq level@tlsgd(%rip), %rdi
+return thread
+.skip {MOVED}, 0x90
+function near
+imull $7, %edi, %eax
+addl ${NEAR}, %eax
+return near
+.section .rodata.cst8, "aM", @progbits, 8
+limit: .double {LIMIT}
+.section .data.rel.ro, "aw"
+variable table, 8
+.quad jump
+.data
+variable before, 8
+.quad 1
+variable two_bytes, 2
+.word {TWO}
+variable between, 6
+.skip 6
+variable four_bytes, 4
+.long {FOUR}
+.section .tdata, "awT"
+variable level, 4
+.long {THREAD}
+"""
+SECOND = """
+.data
+.globl others
+.type others, @object
+.size others, 4
+others: .long {OTHER}
+"""
+VALUES = {
+    "MOVED": 1,
+    "NEAR": 3,
+    "LIMIT": 1.5,
+    "TWO": 2,
+    "FOUR": 4,
+    "THREAD": 5,
+    "OTHER": 6,
+}
+LISTING = """
+Disassembly of section .text:
+0: 8d 7f 01  leal 0x1(%rdi), %edi
+3: eb {jump:02x}  jmp 0x{at:x} <near>
+5: 48 8d 05 00 00 00 00  leaq (%rip), %rax  # 0xc <pointer+0x7>
+c: c3  retq
+d: f2 0f c2 05 00 00 00 00 01  cmpltsd (%rip), %xmm0  # 0x16 <one+0x9>
+16: c3  retq
+17: 66 81 3d 00 00 00 00 e8 03  cmpw $0x3e8, (%rip)  # imm = 0x3E8
+  # 0x20 <two+0x9>
+20: c3  retq
+21: 81 3d 00 00 00 00 a0 86 01 00  cmpl $0x186a0, (%rip)  # imm = 0x186A0
+  # 0x2b <four+0xa>
+2b: c3  retq
+2c: 8b 05 00 00 00 00  movl (%rip), %eax  # 0x32 <other+0x6>
+32: c3  retq
+33: 48 8d 3d 00 00 00 00  leaq (%rip), %rdi  # 0x3a <thread+0x7>
+3a: c3  retq
+{at:x}: 6b c7 07  imull $0x7, %edi, %eax
+{add:x}: 83 c0 {near:02x}  addl $0x{near:x}, %eax
+{end:x}: c3  retq
 """
 
-# What an auditor found. The numbers in the comments are bytes after the address in an instruction.
-FOUND = """
-extern int use(int, int);
-extern const int others[4];
-extern __thread int far;
-#define APART __attribute__((noinline))
-APART static int near(int x) { return use(0, x * 7 + NEAR) + 1; }
-APART __attribute__((cold)) static int rare(int x) { return use(1, x * 5 + RARE) + 1; }
-#ifdef BETWEEN
-APART __attribute__((cold)) int rarer(int x) { return use(2, x); }
-int between(int x) { return x * x + 11; }
-#endif
-int jump(int x) { return near(x + 1); }
-int cold(int x) { if (x > 5) return rare(x + 1); return use(x, x) + 3; }
-double one(double x, double a, double b) { return x < LIMIT ? a : b; }  /* 1 */
-static volatile short before = 1, two_bytes = TWO;
-static volatile int ahead = 1, four_bytes = FOUR;
-int two(void) { return two_bytes == 1000; }  /* 2 */
-int four(void) { return four_bytes == 100000; }  /* 4 */
-int other(int i) { return others[i & 3]; }
-static __thread int first = THREAD;
-int thread(void) { return first++; }
-int distant(void) { return far++; }
-static int zeros[ZEROS];
-int room(int i) { return zeros[i]++; }
-"""
-SECOND = "const int others[4] = {1, 2, 3, OTHER}; __thread int far = FAR;"
-# The auditor's own cases, each with the number that changes as @. In the last two the jump is long,
-# and the pinned tool finds the change.
-HEAD = """
-extern int use(int (*)(int), int);
-extern int put(const void *);
-extern volatile int sink;
-static __attribute__((noinline)) COLD int g(int x) { return use(0, x * 7 + @) + 1; }
-"""
-HOLES = {
-    "short jump": (HEAD + "int Entry(int x) { return g(x + 1); }", 3, 5),
-    "short jump of a static function between": (
-        HEAD
-        + "static __attribute__((noinline)) int f(int x) { return g(x + 1); }"
-        + "int Entry(int x) { return f(x) + 2; }",
-        *(3, 5),
-    ),
-    "short jump under a condition": (
-        HEAD + "int Entry(int x) { if (x > 5) return g(x + 1); return x; }",
-        *(3, 5),
-    ),
-    "short jump from a cold part": (
-        HEAD.replace("COLD", "__attribute__((cold))")
-        + "int Entry(int x) { if (x < 0) return g(x); return use(0, x) + 1; }",
-        *(3, 5),
-    ),
-    "scalar comparison": (
-        "double Entry(double x, double a, double b) { return x < @ ? a : b; }",
-        *(1.5, 2.5),
-    ),
-    "vector comparison": (
-        "#include <emmintrin.h>\n"
-        + "__m128d Entry(__m128d x) { return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
-        *(2.5, 3.5),
-    ),
-    "vector comparison with the second constant": (
-        "#include <emmintrin.h>\n"
-        + "__m128d Entry(__m128d x) { x = _mm_add_pd(x, _mm_setr_pd(4.5, 7.5));"
-        + "return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
-        *(2.5, 3.5),
-    ),
-    "variable compared with a number": (
-        HEAD.replace("@", "3")
-        + "static int flag = @, before = 3; void Set(int x) { before = flag = x; }"
-        + "int Keep(void) { return before + g(1); }"
-        + "int Entry(int x) { if (flag == 1000) return x; return use(0, x) + 1; }",
-        *(1, 1000),
-    ),
-    "table in another file": (
-        "extern int put(const void *); extern const double T[8];"
-        + "int Entry(int x) { return put(T) + x; }",
-        *(8, 9),
-        "const double T[8] = {1, 2, 3, 4, 5, 6, 7, @};",
-    ),
-    "variable of a thread": (
-        "static _Thread_local int level = @; void Set(int x) { level = x; }"
-        + "int Entry(int x) { return level + x; }",
-        *(3, 4),
-    ),
-    "long jump of a static function between": (
-        HEAD
-        + "static __attribute__((noinline)) int f(int x) {"
-        + "sink = x; " * 60
-        + "return g(x + 1); } int Entry(int x) { return f(x) + 2; }",
-        *(3, 5),
-    ),
-    "long jump": (
-        HEAD + "int Entry(int x) {" + "sink = x; " * 60 + "return g(x + 1); }",
-        *(3, 5),
-    ),
-}
+
+def assembled(place, new):
+    """The objects of both files, and beside each the listing that is recorded for it."""
+    place.mkdir()
+    values = VALUES | new
+    at = 0x3B + values["MOVED"]
+    lines = LISTING.format(
+        jump=at - 5, at=at, add=at + 3, end=at + 6, near=values["NEAR"]
+    )
+    for name, text, listed in (("f", ASSEMBLY, lines), ("others", SECOND, "")):
+        (place / f"{name}.s").write_text(text.format(**values))
+        subprocess.run(["gcc", "-c", f"{name}.s"], check=True, cwd=place)
+        (place / f"{name}.o.txt").write_text(listed)
+    return lines
+
+
+def pretend(place, version):
+    """An llvm-objdump that says it has this version, and prints the listing beside the object."""
+    tool = place / "llvm-objdump"
+    tool.write_text(
+        f'#!/bin/sh\nif [ "$1" = --version ]; then echo "{version}"; else cat "$3.txt"; fi\n'
+    )
+    tool.chmod(0o755)
+    return mock.patch.dict(os.environ, PATH=f"{place}:{os.environ['PATH']}")
 
 
 class Addresses(unittest.TestCase):
     """A changed function is found behind an address too, and one that only moved is no change."""
 
-    def compare(self, files, flags, methods, cases):
+    def test_finds_changes_behind_addresses(self):
+        methods = "four", "jump", "one", "other", "pointer", "thread", "two"
         table = "".join(f'{{"{n}", (PyCFunction){n},\n' for n in methods)
         with tempfile.TemporaryDirectory() as folder:
-
-            def build(name, new):
-                place = Path(folder) / name
-                place.mkdir()
-                given = [f"-D{k}={v}" for k, v in (flags | new).items()]
-                command = ["gcc", "-O2", "-fPIC", "-fno-toplevel-reorder", *given]
-                for file, text in files.items():
-                    (place / file).write_text(text)
-                    subprocess.run([*command, "-c", file], check=True, cwd=place)
-                return place
-
-            old = build("old", {})
-            for i, (new, gone, pinned) in enumerate(cases):
-                found = build(str(i), new)
-                want = sorted(set(methods) - gone)
-                self.assertEqual(addresses.listed(old, found, table), want, new)
-                less = unchanged.unchanged(
-                    unchanged.load(old), unchanged.load(found), unchanged.methods(table)
-                )
-                self.assertEqual(less, sorted(set(methods) - pinned), new)
-
-    def test_finds_what_the_pinned_tool_misses(self):
-        self.compare(
-            {"f.c": REACHED},
-            {"NEAR": "3.5", "GLOBAL": "1.25", "TARGET": "near"},
-            ("address", "both", "pointer"),
-            (
+            place = Path(folder)
+            assembled(old := place / "old", {})
+            for (
+                new,
+                gone,
+                pinned,
+            ) in (  # what must count as changed, and what the pinned tool says
                 ({}, set(), set()),
-                ({"BETWEEN": 1}, set(), {"address"}),  # it only moved
-                ({"TARGET": "second"}, {"address"}, {"address"}),
-                ({"NEAR": "4.5"}, {"address"}, set()),
-                ({"NEAR": "4.5", "BETWEEN": 1}, {"address"}, {"address"}),
-                ({"GLOBAL": "2.25"}, {"pointer"}, set()),
-            ),
-        )
-
-    def test_finds_what_the_auditor_found(self):
-        flags = {"NEAR": 3, "RARE": 3, "LIMIT": 1.5, "TWO": 2, "FOUR": 4, "OTHER": 4}
-        self.compare(
-            {"f.c": FOUND, "others.c": SECOND},
-            flags | {"THREAD": 5, "FAR": 6, "ZEROS": 100},
-            (
-                "jump",
-                "cold",
-                "one",
-                "two",
-                "four",
-                "other",
-                "thread",
-                "distant",
-                "room",
-            ),
-            (
-                ({}, set(), set()),
-                ({"BETWEEN": 1}, set(), {"jump", "cold"}),  # they only moved
-                ({"NEAR": 5}, {"jump"}, set()),
-                ({"RARE": 5}, {"cold"}, set()),
+                ({"MOVED": 16}, set(), {"jump"}),  # it only moved
+                ({"NEAR": 5}, {"jump", "pointer"}, set()),
                 ({"LIMIT": 2.5}, {"one"}, set()),
                 ({"TWO": 1000}, {"two"}, set()),
                 ({"FOUR": 100000}, {"four"}, set()),
-                ({"OTHER": 7}, {"other"}, set()),
                 ({"THREAD": 7}, {"thread"}, set()),
-                ({"FAR": 7}, {"distant"}, set()),
-                ({"ZEROS": 200}, {"room"}, set()),
-            ),
-        )
+                ({"OTHER": 7}, {"other"}, set()),
+            ):
+                with self.subTest(new), pretend(place, "LLVM version 23.1.5"):
+                    assembled(found := place / "-".join(["new", *new]), new)
+                    one = addresses.Object(found / "f.o")
+                    code = one.data[one.names.index(".text")]
+                    for at, (end, raw, _) in one.code[".text"].items():
+                        self.assertEqual(code[at:end], raw, "listed for other bytes")
+                    self.assertEqual(
+                        addresses.listed(old, found, table), sorted({*methods} - gone)
+                    )
+                    less = unchanged.unchanged(
+                        *map(unchanged.load, (old, found)), unchanged.methods(table)
+                    )
+                    self.assertEqual(less, sorted({*methods} - pinned))
 
     def test_a_goal_that_it_cannot_read_is_an_error(self):
         call, load_ = b"\xe8\5\0\0\0", b"\x67\x8b\5\5\0\0\0"
@@ -1086,45 +1068,26 @@ class Addresses(unittest.TestCase):
                 addresses.distance(raw, text, len(raw))
 
     def test_another_objdump_is_an_error(self):
+        listed = (
+            "Disassembly of section .text:\n\n0000000000000000 <f>:\n 0: c3\tretq\n"
+        )
         with tempfile.TemporaryDirectory() as folder:
             place = Path(folder)
             (place / "f.c").write_text("int f(int x) { return x + 1; }")
             subprocess.run(["gcc", "-c", "f.c"], check=True, cwd=place)
-            self.assertEqual(list(addresses.load(place)), ["f"])
-            tool = place / "llvm-objdump"
-            path = mock.patch.dict(os.environ, PATH=f"{place}:{os.environ['PATH']}")
-            for version, why in (
-                ("GNU objdump (GNU Binutils) 2.44", "not that of LLVM"),
-                ("LLVM version 23.1.5", "no instruction"),
+            with mock.patch.dict(os.environ, PATH=folder):  # there is none
+                self.assertRaises(FileNotFoundError, addresses.load, place)
+            llvm = "LLVM version 23.1.5"
+            (place / "f.o.txt").write_text(listed)
+            with pretend(place, llvm):
+                self.assertEqual(list(addresses.load(place)), ["f"])
+            for version, text, why in (
+                ("GNU objdump (GNU Binutils) 2.44", listed, "not that of LLVM"),
+                (llvm, "", "no instruction"),
             ):
-                tool.write_text(
-                    f'#!/bin/sh\n[ "$1" = --version ] && echo "{version}"\nexit 0\n'
-                )
-                tool.chmod(0o755)
-                with path, self.assertRaisesRegex(ValueError, why):
+                (place / "f.o.txt").write_text(text)
+                with pretend(place, version), self.assertRaisesRegex(ValueError, why):
                     addresses.load(place)
-
-    def test_finds_the_auditors_own_cases(self):
-        table = '{"entry", (PyCFunction)Entry, 0},'
-        flags = "-O3 -DNDEBUG -DCOLD= -fPIC -fvisibility=hidden -mtls-dialect=gnu"
-        for name, (code, before, after, *more) in HOLES.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
-                places = []
-                for number in (before, before, after):
-                    places.append(place := Path(folder) / str(len(places)))
-                    place.mkdir()
-                    for i, text in enumerate((code, *more)):
-                        file = place / f"f{i}.c"
-                        file.write_text(text.replace("@", str(number)))
-                        command = ["gcc", *flags.split(), "-c", file.name]
-                        subprocess.run(command, check=True, cwd=place)
-                old, same, new = places
-                self.assertEqual(addresses.listed(old, same, table), ["entry"])
-                self.assertEqual(addresses.listed(old, new, table), [])
-                less = unchanged.unchanged(
-                    *map(unchanged.load, (old, new)), unchanged.methods(table)
-                )
-                self.assertEqual(less, [] if name.startswith("long") else ["entry"])
 
 
 class Driver(unittest.TestCase):
