@@ -21,6 +21,7 @@ import AsIf.Math64.DefinedLog
 import AsIf.Math64.DefinedLog10
 import AsIf.Math64.DefinedLogDd
 import AsIf.Math64.DefinedLogRound
+import AsIf.Math64.DefinedPowNear
 import AsIf.Math64.DefinedPowerRound
 import AsIf.Math64.DefinedPowfNear
 import AsIf.Math64.DefinedRound
