@@ -1,7 +1,7 @@
 /-!
 Window bounds of all groups at once, for `groupby(...).rolling`, `expanding` and `ewm` of
 pandas 3.1.2. pandas asks an indexer for the bounds of each group and moves them by the start
-of the group. `benchmarks/pandas/grouped_windows.py` of commit 409f7f5e computes them with a few
+of the group. `benchmarks/pandas/grouped_windows.py` of commit 3bec7bfc computes them with a few
 operations on whole arrays. For every list of group sizes both give the same bounds, no window
 leaves its group, and so every function of the rows in a window gives the same.
 
@@ -16,8 +16,9 @@ old one too.
 
 Not covered: `index_array`, of which the model assumes that it holds a time for every row. pandas
 takes it for each group also if the window is a number of rows, and raises an IndexError for a row
-without a time (`on` with fewer times than rows). The function of 409f7f5e does not look at it for
-such windows, and does not raise there. `expanding` and `ewm` pass none.
+without a time (`on` with fewer times than rows). The new function leaves the call to the old one
+if a row of any group is at or after the end of `index_array`, so there both run the same function,
+but this condition is not in the model. `expanding` and `ewm` pass no `index_array`.
 
 Also not covered: that pandas raises for some windows of 2^63 or more (there both run the old
 function, and nothing is claimed about its value), users' indexers, the check that times rise or
