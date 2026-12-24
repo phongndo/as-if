@@ -195,6 +195,9 @@ that this is the place of the arrays in memory: main against itself gave 0.96 th
 - From reading only: on POWER the vector maximum of -0.0 and +0.0 gives +0.0 where the scalar code keeps the first operand.
 - The patch is for NumPy main at `5515fbb2`. The sessions, the planted errors and NumPy's own tests ran only on x86-64 with AVX-512.
   On Arm there is [a screen](#a-second-processor). The list of loops with a second form must be checked again on other processors.
+- **The two link orders are one place in the cache lines.** We noticed after the study was finished that the second order moves the code only by multiples
+  of 64 bytes. All 8,430 functions with one address in both libraries begin at the same byte of a cache line, and 78 even at the same byte of a page. So the two orders
+  repeat a measurement, and the study does not show how much the gains depend on where a loop begins. The build on Arm above has other code at other places, and it gains as well.
 - One thread. NumPy's accumulate has no threads.
 - The library functions were timed in processes that keep their memory. With glibc's defaults page faults
   can hide the gain, see above.
