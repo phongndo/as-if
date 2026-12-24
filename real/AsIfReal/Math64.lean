@@ -8,6 +8,8 @@ import AsIfReal.Math64.Atan2f
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
 import AsIfReal.Math64.Cos
+import AsIfReal.Math64.DdOps
+import AsIfReal.Math64.DdRound
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
 import AsIfReal.Math64.Exp
