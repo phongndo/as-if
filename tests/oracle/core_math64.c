@@ -1,10 +1,11 @@
 /* Compare one function of kernels/math64 with CORE-MATH on pseudorandom words, with threads, and on
  * the hardest inputs that CORE-MATH lists for it, with both signs.
  *
- * core_math64.py defines NAME, HEADER and one of UNARY64 and BINARY32. A third of the inputs are
- * uniform words. The others have exponents near that of 1, where most functions have most of their
- * finite results. NaN results only have to be quiet. For a signaling NaN as an argument C leaves the
- * result open: CORE-MATH always returns a NaN, and kernels/math64 treats it like a quiet one. */
+ * core_math64.py defines NAME, HEADER and one of UNARY64, BINARY64 and BINARY32. A third of the
+ * inputs are uniform words. The others have exponents near that of 1, where most functions have most
+ * of their finite results. NaN results only have to be quiet. For a signaling NaN as an argument C
+ * leaves the result open: CORE-MATH always returns a NaN, and kernels/math64 treats it like a quiet
+ * one. */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -27,10 +28,42 @@ static uint64_t mix(uint64_t z) {
     return z ^ (z >> 31);
 }
 
-#ifdef UNARY64
-double THEIRS(NAME)(double);
-
+#ifndef BINARY32
 static int signaling(uint64_t u) { return (u << 1) > 0xffe0000000000000 && !(u >> 51 & 1); }
+
+static uint64_t number(const char *s, char **end) { return asif_m64_d2u(strtod(s, end)); }
+#define SIGNALING 0x7ff0000000000001
+#define SIGN 0x8000000000000000
+#endif
+
+#if defined BINARY64
+double THEIRS(NAME)(double, double);
+
+/* A uniform word, or one with an exponent in a window of 8 or of 128 around that of 1. */
+static uint64_t word(uint64_t i, uint64_t u) {
+    if (i % 3 == 0) return u;
+    uint64_t e = i % 3 == 1 ? 1023 - 4 + (u >> 52) % 8 : 1023 - 64 + (u >> 52) % 128;
+    return (u & 0x800fffffffffffff) | e << 52;
+}
+
+static int differ(uint64_t x, uint64_t y, uint64_t flip) {
+    uint64_t a = asif_m64_d2u(OURS(NAME)(asif_m64_u2d(x), asif_m64_u2d(y))) ^ flip;
+    uint64_t b = asif_m64_d2u(THEIRS(NAME)(asif_m64_u2d(x), asif_m64_u2d(y)));
+    if (a == b) return 0;
+    uint64_t quiet = 0x7ff8000000000000;
+    if ((b & quiet) == quiet && ((a & quiet) == quiet || signaling(x) || signaling(y))) return 0;
+    if (atomic_load(&wrong) < 5)
+        printf("%016llx %016llx: %016llx, CORE-MATH %016llx\n", (unsigned long long)x,
+               (unsigned long long)y, (unsigned long long)a, (unsigned long long)b);
+    return 1;
+}
+
+static int random_differs(uint64_t i) {
+    uint64_t u = mix(seed + i * 0x9e3779b97f4a7c15), v = mix(u + 0x9e3779b97f4a7c15);
+    return differ(word(i, u), word(i / 3, v), i == planted);
+}
+#elif defined UNARY64
+double THEIRS(NAME)(double);
 
 /* A uniform word, or one with an exponent in a window of 32 or of 128 around that of 1. */
 static uint64_t word(uint64_t i) {
@@ -54,10 +87,6 @@ static int differ(uint64_t u, uint64_t unused, uint64_t flip) {
 }
 
 static int random_differs(uint64_t i) { return differ(word(i), 0, i == planted); }
-
-static uint64_t number(const char *s, char **end) { return asif_m64_d2u(strtod(s, end)); }
-#define SIGNALING 0x7ff0000000000001
-#define SIGN 0x8000000000000000
 #else
 float THEIRS(NAME)(float, float);
 

@@ -7,8 +7,8 @@ not include it. Clone https://gitlab.inria.fr/core-math/core-math, then:
 
 Both have to give the same word, and NaN results only have to be quiet. The hard
 inputs are the files NAME.wc of CORE-MATH, where a result is very close to a
-midpoint. This is a sample: no run can cover 2^64 inputs. CORE-MATH has no fmaf
-and no fmodf.
+midpoint. This is a sample: no run can cover 2^64 inputs. CORE-MATH has no fma
+and no fmod, for neither format.
 """
 
 import argparse
@@ -20,7 +20,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-UNARY64 = ["cbrt", "rsqrt", "exp2", "exp", "log2", "log", "sinpi", "cospi", "sin", "cos"]
+UNARY64 = [
+    *["cbrt", "rsqrt", "exp2", "exp", "exp10", "expm1", "log2", "log", "log10", "log1p"],
+    *["sinpi", "cospi", "tanpi", "sin", "cos", "tan", "asinpi", "acospi", "atanpi", "asin", "acos"],
+    *["atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"],
+]
+BINARY64 = ["hypot", "atan2", "pow"]
 BINARY32 = ["hypotf", "atan2f", "powf"]
 FLAGS = ["-O3", "-march=native", "-ffp-contract=off", "-fno-fast-math"]
 SEED = 20261223
@@ -28,11 +33,11 @@ SEED = 20261223
 
 def source(name, checkout):
     folder = checkout / ("src/binary32" if name in BINARY32 else "src/binary64")
-    return folder / name.removesuffix("f") / f"{name}.c"
+    return folder / (name.removesuffix("f") if name in BINARY32 else name) / f"{name}.c"
 
 
 def build(name, checkout, work):
-    kind = "BINARY32" if name in BINARY32 else "UNARY64"
+    kind = "BINARY32" if name in BINARY32 else "BINARY64" if name in BINARY64 else "UNARY64"
     macros = [f"-DNAME={name}", f"-D{kind}", f'-DHEADER="kernels/math64/{name}.h"']
     ours, theirs = str(work / f"{name}-0.o"), str(work / f"{name}-1.o")
     # Nix's compiler wrapper drops -march=native without this.
@@ -56,7 +61,7 @@ def main():
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("-j", type=int, default=os.cpu_count(), help="threads")
     args = parser.parse_args()
-    known = [n for n in UNARY64 + BINARY32 if (ROOT / f"kernels/math64/{n}.h").exists()]
+    known = [n for n in UNARY64 + BINARY64 + BINARY32 if (ROOT / f"kernels/math64/{n}.h").exists()]
     names = args.names or known
     if set(names) - set(known):
         raise SystemExit(f"unknown: {' '.join(sorted(set(names) - set(known)))}")
