@@ -10,9 +10,12 @@ import AsIf.Math64.Source.Exp10
 import AsIf.Math64.Source.Exp2
 import AsIf.Math64.Source.ExpCore
 import AsIf.Math64.Source.Expm1Core
+import AsIf.Math64.Source.Fma
 import AsIf.Math64.Source.Fmaf
+import AsIf.Math64.Source.Fmod
 import AsIf.Math64.Source.Fmodf
 import AsIf.Math64.Source.HyperSide
+import AsIf.Math64.Source.Hypot
 import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
@@ -50,8 +53,11 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_exp_cr", "dd", fun n w => (as_if_exp_cr n w[0]!).map id),
   ("as_if_exp10_cr", "dd", fun n w => (as_if_exp10_cr n w[0]!).map id),
   ("as_if_exp2_cr", "dd", fun n w => (as_if_exp2_cr n w[0]!).map id),
+  ("as_if_fma_cr", "dddd", fun n w => some ((as_if_fma_cr w[0]! w[1]! w[2]!))),
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
+  ("as_if_fmod_cr", "ddd", fun n w => some ((as_if_fmod_cr w[0]! w[1]!))),
   ("as_if_fmodf_cr", "fff", fun n w => some ((as_if_fmodf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
+  ("as_if_hypot_cr", "ddd", fun n w => some ((as_if_hypot_cr w[0]! w[1]!))),
   ("as_if_hypotf_cr", "fff", fun n w => some ((as_if_hypotf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
   ("as_if_log_cr", "dd", fun n w => (as_if_log_cr n w[0]!).map id),
   ("as_if_log10_cr", "dd", fun n w => (as_if_log10_cr n w[0]!).map id),
