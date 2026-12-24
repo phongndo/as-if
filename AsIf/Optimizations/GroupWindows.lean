@@ -1,8 +1,8 @@
 /-!
 Window bounds of all groups at once, for `groupby(...).rolling`, `expanding` and `ewm` of
 pandas 3.1.2. pandas asks an indexer for the bounds of each group and moves them by the start
-of the group. `benchmarks/pandas/grouped_windows.py` of commit 3bec7bfc computes them with a few
-operations on whole arrays. For every list of group sizes both give the same bounds, no window
+of the group. `benchmarks/pandas/grouped_windows.py` of commit 9e28b3627a77 computes them with a
+few operations on whole arrays. For every list of group sizes both give the same bounds, no window
 leaves its group, and so every function of the rows in a window gives the same.
 
 Scope: windows of a number of rows with each `closed`, centered or not, `expanding` and `ewm`,
@@ -10,9 +10,10 @@ with int64 arithmetic, up to 2^62 rows. The window is an `int` or `int64` of zer
 new function leaves one above 2^62 to the old one. For windows of a time both programs run
 pandas' own function for each group. `time_windows` holds for all times, also if the arithmetic of
 that function wraps and it reads memory outside of its array, because the new function then leaves
-the call to the old one. `min_periods` is not used by any of these indexers. `step` is refused by
-pandas for groups. A group without rows raises in pandas, and the new function leaves it to the
-old one too.
+the call to the old one. It finds these calls after it has moved the ends by the start of their
+group, and `moved_test` proves that this finds the same ones. `min_periods` is not used by any of
+these indexers. `step` is refused by pandas for groups. A group without rows raises in pandas, and
+the new function leaves it to the old one too.
 
 Not covered: `index_array`, of which the model assumes that it holds a time for every row. pandas
 takes it for each group also if the window is a number of rows, and raises an IndexError for a row
@@ -949,6 +950,65 @@ theorem timeOwn_inside (outside other : Int → Int) (window : Int) (center : Bo
       · exact ⟨stop.1, stop.2.1⟩
       · exact c x (.inr m)
 
+/-- Whatever is in memory, the ends are at least minus the number of rows. -/
+theorem loop_low {t : List Int} (outside : Int → Int) {window sign : Int} {center li ri : Bool}
+    {k i s : Nat} {e : Int} (rows : i + k = t.length) (low : -(i : Int) ≤ e) (top : e ≤ t.length)
+    (high : center = false → e ≤ i) (pos : center = true → 0 ≤ e) :
+    ∀ x ∈ (timeLoop t outside window center li ri sign k i s e).2, -(t.length : Int) ≤ x ∧ x ≤ t.length := by
+  induction k generalizing i s e with
+  | zero => simp [timeLoop]
+  | succ k ih =>
+    simp only [timeLoop, mem_cons]
+    cases center with
+    | true =>
+      have pos := pos rfl
+      have := nextCentered_inside t ri sign (i64 (t.getD i 0 + reach window true sign))
+        (k := t.length + 1 - e.toNat) (j := e.toNat) (value := -1) (by omega) (.inl (by omega))
+      rintro x (rfl | m)
+      · exact ⟨by first | omega | (simp only [ite_true]; omega), this.2⟩
+      · exact ih (by omega) (by first | omega | (simp only [ite_true]; omega)) this.2 (by simp) (fun _ => this.1) x m
+    | false =>
+      have high := high rfl
+      have next : -((i + 1 : Nat) : Int) ≤ nextEnd t outside ri sign i e ∧
+          nextEnd t outside ri sign i e ≤ (i + 1 : Nat) := by
+        simp only [nextEnd]
+        generalize i64 _ = past
+        cases ri <;> simp only [Bool.false_eq_true, ite_true, ite_false] <;>
+          (repeat' split) <;> omega
+      rintro x (rfl | m)
+      · exact ⟨by first | omega | (simp only [Bool.false_eq_true, ite_false]; omega),
+          by first | omega | (simp only [Bool.false_eq_true, ite_false]; omega)⟩
+      · exact ih (by omega) next.1 (by first | omega | (simp only [Bool.false_eq_true, ite_false]; omega)) (fun _ => next.2)
+          (by simp) x m
+
+/-- The new function moves the ends first and then looks for one below the start of its group. That
+finds the same ends as looking for one below zero before, also if pandas read outside of its array. -/
+theorem moved_test (outside : Int → Int) (window : Int) (center : Bool) (closed : Option Closed)
+    {t : List Int} {s : Int} (low : 0 ≤ s) (high : s + t.length ≤ 2^62) :
+    ∀ x ∈ (timeOwn outside window center closed t).2, i64 (x + s) < s ↔ x < 0 := by
+  intro x m
+  have bounds : -(t.length : Int) ≤ x ∧ x ≤ t.length := by
+    cases hf : t.head? with
+    | none => simp [timeOwn, hf] at m
+    | some first =>
+      have pos : 0 < t.length := by cases t <;> simp_all
+      cases hl : t.getLast? with
+      | none => simp [getLast?_eq_none_iff.1 hl] at pos
+      | some last =>
+        simp only [timeOwn, hf, hl] at m
+        have stop := first_end t pos center (center && window.tmod 2 == 1 || !rightOut closed)
+          (if last < first then -1 else 1) (i64 (first + reach window center (if last < first then -1 else 1)))
+        rcases mem_cons.1 m with rfl | m
+        · exact ⟨by omega, stop.2.1⟩
+        · exact loop_low outside (by omega) (by omega) stop.2.1
+            (fun h => by
+              have := stop.2.2 h
+              have : (0 : Int) ≤ if (center && window.tmod 2 == 1 || !rightOut closed) = true then 0 else 1 := by
+                split <;> omega
+              omega) (fun _ => stop.1) x m
+  rw [i64_eq (by omega) (by omega)]
+  omega
+
 /-- One group: its times, and what lies around them in memory, in the array of its own that
 pandas makes and in the long array of the new function. -/
 structure Group where
@@ -963,11 +1023,12 @@ def oldTimes (window : Int) (center : Bool) (closed : Option Closed) (gs : List 
     Option (List Int × List Int) :=
   oldBounds Group.rows (fun g => timeOwn g.apart window center closed g.times) 0 gs
 
-/-- `get_window_bounds` in grouped_windows.py for windows of a time. -/
+/-- `get_window_bounds` in grouped_windows.py for windows of a time. It compares the moved ends with
+the start of their group. `moved_test` says that this is the test for an end below zero here. -/
 def newTimes (window : Int) (center : Bool) (closed : Option Closed) (gs : List Group) :
     Option (List Int × List Int) :=
   if 2^62 < window ∨ gs.length = 0 ∨ ∃ g ∈ gs, g.rows = 0 then oldTimes window center closed gs
-  else if ∃ g ∈ gs, ∃ x ∈ (timeOwn g.within window center closed g.times).2, x < 0 then  -- `end.min() < 0`
+  else if ∃ g ∈ gs, ∃ x ∈ (timeOwn g.within window center closed g.times).2, x < 0 then
     oldTimes window center closed gs
   else some (timeAll Group.rows (fun g => timeOwn g.within window center closed g.times) 0 gs)
 

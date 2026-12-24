@@ -2380,6 +2380,8 @@ run_cmd do
 #print axioms AsIf.Optimizations.GroupWindows.memory_matters
 #print axioms AsIf.Optimizations.GroupWindows.uncut_differs
 #print axioms AsIf.Optimizations.GroupWindows.uncut_end_differs
+#print axioms AsIf.Optimizations.GroupWindows.loop_low
+#print axioms AsIf.Optimizations.GroupWindows.moved_test
 #print axioms AsIf.Optimizations.LinRec.block
 #print axioms AsIf.Optimizations.LinRec.lanes
 #print axioms AsIf.Optimizations.LinRec.narrow

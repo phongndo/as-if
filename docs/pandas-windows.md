@@ -55,10 +55,11 @@ The compiled loops get the same bounds as before, so every word of the result is
 
 - `new_eq_old`: windows of a number of rows with each `closed`, centered or not, `expanding` and `ewm`, for any sizes of the groups with at most 2^62 rows in all.
 - `time_windows`: windows of a time, for all int64 times, also where pandas' arithmetic wraps and it reads outside of its array. There both run the same function, and the theorem does not say that two runs of it agree.
+- `moved_test`: the new function looks for such a table after it has moved the ends, for an end below the start of its group. That finds the same tables as an end below zero before.
 - `same_aggregates`: no window leaves its group, so every function of the rows in a window gives the same.
 - `untested_ends_differ` and `memory_matters`: without the test for an end below zero the bounds differ, and cutting the end would not repair it.
 
-Not proved: that pandas raises for windows of 2^63 rows or more, users' indexers, the test that times rise or fall, what is kept between columns, the compiled loops over the windows, and that NumPy and pandas do what the definitions in the file say.
+Not proved: that pandas raises for windows of 2^63 rows or more, users' indexers, the test that times rise or fall, what is kept between columns, the compiled loops over the windows, that `np.minimum.reduceat` gives the smallest end of each group, and that NumPy and pandas do what the definitions in the file say.
 
 ## Tests
 
