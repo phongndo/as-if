@@ -1,0 +1,133 @@
+diff --git a/doc/release/upcoming_changes/00001.performance.rst b/doc/release/upcoming_changes/00001.performance.rst
+new file mode 100644
+index 000000000..d72bff0d2
+--- /dev/null
++++ b/doc/release/upcoming_changes/00001.performance.rst
+@@ -0,0 +1,4 @@
++Faster sorts of 8-bit integers and booleans
++-------------------------------------------
++`numpy.sort` with the default kind now counts 8-bit integers and booleans instead
++of comparing them, if there are at least 192.
+diff --git a/numpy/_core/src/npysort/countingsort.hpp b/numpy/_core/src/npysort/countingsort.hpp
+new file mode 100644
+index 000000000..3d849cc90
+--- /dev/null
++++ b/numpy/_core/src/npysort/countingsort.hpp
+@@ -0,0 +1,62 @@
++#ifndef NUMPY_CORE_SRC_NPYSORT_COUNTINGSORT_HPP_
++#define NUMPY_CORE_SRC_NPYSORT_COUNTINGSORT_HPP_
++
++/*
++ * Counting sort of 8-bit integers and booleans, in place.  Equal elements have
++ * equal bits, so every correct sort gives the same array.
++ */
++
++#define NPY_NO_DEPRECATED_API NPY_API_VERSION
++
++#include "npysort_common.h"
++
++#include <type_traits>
++
++/* Comparisons are faster on shorter arrays that are sorted already. */
++constexpr npy_intp COUNTINGSORT_MIN = 192;
++
++template <typename type, bool reverse>
++static inline void
++countingsort_(type *start, npy_intp num)
++{
++    static_assert(std::is_integral_v<type> && sizeof(type) == 1);
++    constexpr int lowest = std::is_signed_v<type> ? -128 : 0;
++    const type *end = start + num;
++    npy_intp count[256] = {0};
++    npy_intp i = 0;
++    int k = 0;
++
++    /* Counting long runs of one value, as images have them, one by one is slow. */
++    for (; num - i >= 8; i += 8) {
++        npy_uint64 word;
++        memcpy(&word, start + i, 8);
++        if (word == (word << 8 | word >> 56)) {
++            count[start[i] - lowest] += 8;
++            continue;
++        }
++        for (int j = 0; j < 8; ++j) {
++            count[start[i + j] - lowest]++;
++        }
++    }
++    for (; i < num; ++i) {
++        count[start[i] - lowest]++;
++    }
++    /* Writing 16 elements for each value saves a branch on short runs. */
++    for (; end - start >= 16; ++k) {
++        const int x = reverse ? 255 - k : k;
++        const npy_intp n = count[x];
++        memset(start, x + lowest, 16);
++        if (n > 16) {
++            memset(start + 16, x + lowest, n - 16);
++        }
++        start += n;
++    }
++    for (; start < end; ++k) {
++        const int x = reverse ? 255 - k : k;
++        for (npy_intp n = count[x]; n > 0; --n) {
++            *start++ = (type)(x + lowest);
++        }
++    }
++}
++
++#endif  // NUMPY_CORE_SRC_NPYSORT_COUNTINGSORT_HPP_
+diff --git a/numpy/_core/src/npysort/quicksort.hpp b/numpy/_core/src/npysort/quicksort.hpp
+index 5728ff25a..53057f474 100644
+--- a/numpy/_core/src/npysort/quicksort.hpp
++++ b/numpy/_core/src/npysort/quicksort.hpp
+@@ -54,6 +54,7 @@
+ #include "numpy_tag.hpp"
+ #include "x86_simd_qsort.hpp"
+ #include "highway_qsort.hpp"
++#include "countingsort.hpp"
+ 
+ #include <cstdlib>
+ #include <utility>
+@@ -146,6 +147,12 @@ quicksort_(type *start, npy_intp num)
+     if (quicksort_dispatch<Tag, T, reverse>((T *)start, num)) {
+         return 0;
+     }
++    if constexpr (sizeof(type) == 1) {
++        if (num >= COUNTINGSORT_MIN) {
++            countingsort_<type, reverse>(start, num);
++            return 0;
++        }
++    }
+ 
+     type vp;
+     type *pl = start;
+diff --git a/numpy/_core/tests/test_multiarray.py b/numpy/_core/tests/test_multiarray.py
+index ad0f9fc34..af596a39e 100644
+--- a/numpy/_core/tests/test_multiarray.py
++++ b/numpy/_core/tests/test_multiarray.py
+@@ -2927,6 +2927,25 @@ def test_lexsort_stable_order(self, dtypes):
+                     a[rng.integers(n, size=20)] = -0.0
+             assert_equal(np.lexsort(keys), self._stable_order(keys[::-1]))
+ 
++    @pytest.mark.parametrize("n", [15, 16, 17, 191, 192, 300, 3000])
++    @pytest.mark.parametrize("dtype", ["?", "b", "B"])
++    def test_sort_bytes(self, dtype, n):
++        rng = np.random.default_rng(n)
++        full = rng.integers(0, 256, n, "B")
++        few = full % 3 + 126
++        inputs = [full, few, np.sort(full), np.sort(full)[::-1],
++                  np.full(n, 200, "B"), np.where(full < 2, full, 255)]
++        for a in inputs:
++            a = a.astype("B").view(dtype)  # booleans with any byte, too
++            numbers = a.view("B") if dtype == "?" else a
++            up = np.array(sorted(numbers.tolist()), numbers.dtype)
++            for want, down in (up, False), (up[::-1], True):
++                got = np.sort(a, descending=down)
++                assert got.dtype == a.dtype
++                assert_equal(got.view("B"), want.view("B"))
++                got = np.sort(np.stack([a, a[::-1]], axis=1), axis=0, descending=down)
++                assert_equal(got[:, 1].view("B"), want.view("B"))
++
+     def test_sort_unicode_kind(self):
+         d = np.arange(10)
+         k = b'\xc3\xa4'.decode("UTF8")

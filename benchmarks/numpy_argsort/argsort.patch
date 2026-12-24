@@ -1,0 +1,495 @@
+diff --git a/doc/release/upcoming_changes/00000.performance.rst b/doc/release/upcoming_changes/00000.performance.rst
+new file mode 100644
+index 000000000..108092920
+--- /dev/null
++++ b/doc/release/upcoming_changes/00000.performance.rst
+@@ -0,0 +1,9 @@
++Faster stable ``argsort`` and ``lexsort`` of 32- and 64-bit numbers
++-------------------------------------------------------------------
++``np.argsort(a, stable=True)`` and `numpy.lexsort` now use radix passes for
++integers, floats, datetimes and timedeltas of 32 and 64 bits. `numpy.unique`
++with ``return_index`` or ``return_inverse`` gains too. Short arrays and arrays
++that are almost sorted still use timsort. The results do not change. The new
++code needs 8 bytes of temporary memory for each element, and 16 for the later
++keys of ``lexsort``, where timsort needs up to 4. Keys far away from all others
++can need 16 more. It falls back to timsort if it cannot get the memory.
+diff --git a/numpy/_core/fromnumeric.py b/numpy/_core/fromnumeric.py
+index e8ee9e2ac..a56616717 100644
+--- a/numpy/_core/fromnumeric.py
++++ b/numpy/_core/fromnumeric.py
+@@ -1177,6 +1177,8 @@ def sort(a, axis=-1, kind=None, order=None, *, stable=None, descending=np._NoVal
+ 
+     .. [1] Radix sort is used for stable sorting of bools and narrow integer
+        types (up to 16 bits). For these it performs better than Timsort.
++       A stable `argsort` and `lexsort` also use it for integers, floats and
++       datetimes of 32 and 64 bits, unless the array is short or almost sorted.
+ 
+     Examples
+     --------
+diff --git a/numpy/_core/src/npysort/npysort_methods.cpp b/numpy/_core/src/npysort/npysort_methods.cpp
+index 636041d25..6af7fc10f 100644
+--- a/numpy/_core/src/npysort/npysort_methods.cpp
++++ b/numpy/_core/src/npysort/npysort_methods.cpp
+@@ -7,6 +7,7 @@
+ #include "quicksort.hpp"
+ #include "radixsort.hpp"
+ #include "timsort.hpp"
++#include "radixargsort.hpp"
+ 
+ #include <cstdlib>
+ 
+@@ -116,8 +117,8 @@ argsort_loop_(PyArrayMethod_Context *context, char *const data[],
+             return aradixsort<type>(data[0], (npy_intp *)data[1], dimensions[0]);
+         }
+         else {
+-            return atimsort_<Tag, type, false>((type *)data[0], (npy_intp *)data[1],
+-                                               dimensions[0]);
++            return stable_argsort_<Tag, type, false>(
++                    (type *)data[0], (npy_intp *)data[1], dimensions[0]);
+         }
+         case NPY_SORT_DEFAULT | NPY_SORT_DESCENDING:
+             return aquicksort_<Tag, type, true>((type *)data[0], (npy_intp *)data[1],
+@@ -128,8 +129,8 @@ argsort_loop_(PyArrayMethod_Context *context, char *const data[],
+                     data[0], (npy_intp *)data[1], dimensions[0]);
+         }
+         else {
+-            return atimsort_<Tag, type, true>((type *)data[0], (npy_intp *)data[1],
+-                                              dimensions[0]);
++            return stable_argsort_<Tag, type, true>(
++                    (type *)data[0], (npy_intp *)data[1], dimensions[0]);
+         }
+         default:
+             npy_gil_error(PyExc_RuntimeError, "unknown sort kind %d",
+@@ -224,7 +225,7 @@ make_sorts_(PyArray_DTypeMeta *dtypemeta, const char *name)
+         NPY_DT_SLOTS(dtypemeta)->f.argsort[2] = aradixsort_impl<Tag, type>;
+     }
+     else {
+-        NPY_DT_SLOTS(dtypemeta)->f.argsort[2] = atimsort_impl<Tag, type>;
++        NPY_DT_SLOTS(dtypemeta)->f.argsort[2] = stable_argsort_impl<Tag, type>;
+     }
+ 
+     NPY_ARRAYMETHOD_FLAGS meth_flags = NPY_METH_NO_FLOATINGPOINT_ERRORS;
+diff --git a/numpy/_core/src/npysort/radixargsort.hpp b/numpy/_core/src/npysort/radixargsort.hpp
+new file mode 100644
+index 000000000..50a866fb0
+--- /dev/null
++++ b/numpy/_core/src/npysort/radixargsort.hpp
+@@ -0,0 +1,334 @@
++/*
++ * Stable argsort of 4- and 8-byte numbers by radix passes.
++ *
++ * Every element becomes one 64-bit word that holds the leading bits of its
++ * key above its position.  A few passes of a least significant digit radix
++ * sort order the words by these bits and keep equal ones in the order of
++ * their positions.  If the bits of the key did not all fit, runs of words
++ * with equal bits are sorted again by the whole key.  A stable order is
++ * unique, so the result is the one of timsort.
++ *
++ * Timsort stays in use for short arrays and for input that is almost sorted
++ * or made of a few sorted parts, on which it takes about linear time, and if
++ * there is no memory for the words.
++ */
++#ifndef NUMPY_CORE_SRC_NPYSORT_RADIXARGSORT_HPP_
++#define NUMPY_CORE_SRC_NPYSORT_RADIXARGSORT_HPP_
++
++/* Include timsort.hpp first, it has no guard. */
++#include <algorithm>
++#include <cstring>
++#include <type_traits>
++
++/* Shorter arrays go to timsort. */
++constexpr npy_intp RADIX_MIN = 512;
++/* Key bits beyond the bits of a position, so that few keys share all of them. */
++constexpr int RADIX_SPARE = 12;
++
++template <typename Tag>
++constexpr bool has_radix_argsort =
++        (std::is_base_of_v<npy::integral_tag, Tag> ||
++         std::is_base_of_v<npy::floating_point_tag, Tag> ||
++         std::is_base_of_v<npy::date_tag, Tag>) &&
++        (sizeof(typename Tag::type) == 4 || sizeof(typename Tag::type) == 8) &&
++        !std::is_same_v<typename Tag::type, npy_longdouble>;
++
++/* An unsigned key whose order is that of npy::cmp<Tag, reverse>. */
++template <typename Tag, bool reverse, typename type>
++static inline auto
++radix_key(type v)
++{
++    using UT = std::conditional_t<sizeof(type) == 4, npy_uint32, npy_uint64>;
++    constexpr UT sign = UT(1) << (8 * sizeof(UT) - 1);
++    UT u;
++    memcpy(&u, &v, sizeof(u));
++    if constexpr (std::is_base_of_v<npy::floating_point_tag, Tag>) {
++        constexpr UT inf = sizeof(type) == 4 ? UT(0x7f800000u)
++                                             : UT(0x7ff0000000000000ull);
++        const UT mag = u & ~sign;
++        /* -0 and +0 have one key */
++        const UT key = (u & sign) ? sign - mag : sign + mag;
++        /* all NaN are equal and last in both directions */
++        return mag > inf ? UT(~UT(0)) : (reverse ? UT(~key) : key);
++    }
++    else if constexpr (std::is_base_of_v<npy::date_tag, Tag>) {
++        /* NaT, the smallest integer, is last in both directions */
++        u ^= sign;
++        return reverse ? UT(~u) : UT(u - 1);
++    }
++    else {
++        if constexpr (std::is_signed_v<type>) {
++            u ^= sign;
++        }
++        return reverse ? UT(~u) : u;
++    }
++}
++
++static inline int
++radix_bits(npy_uint64 v)
++{
++    int n = 0;
++    for (int s = 32; s > 0; s >>= 1) {
++        if (v >> s) {
++            v >>= s;
++            n += s;
++        }
++    }
++    return n + (v != 0);
++}
++
++/*
++ * The two functions below look for input on which timsort is faster.  Their
++ * answers have no effect on the result.
++ */
++
++/*
++ * Whether six pairs of neighbours over the whole length are in order, or
++ * all in reverse order, and so are the pairs among them but for one.  Input
++ * that is sorted, reversed, or made of two sorted parts gets no other test.
++ */
++template <typename type, bool reverse>
++static inline bool
++radix_looks_sorted_(const type *v, const npy_intp *tosort, npy_intp num)
++{
++    const npy_intp step = (num - 2) / 5;
++    type prev = v[tosort[0]];
++    bool up = true, down = true;
++    int back = 0, forth = 0;
++    for (int p = 0; p < 6; ++p) {
++        const type x = v[tosort[p * step]], y = v[tosort[p * step + 1]];
++        /* timsort takes a reversed run only without equal neighbours */
++        up &= reverse ? x < y : x <= y;
++        down &= reverse ? x >= y : x > y;
++        back += !(prev <= x);
++        forth += !(prev >= x);
++        prev = y;
++    }
++    return (up && back <= 1) || (down && forth <= 1);
++}
++
++/*
++ * Whether timsort would find long runs.  Then neighbours go one way for a while,
++ * and so does a sparse sample of the array, but for the borders of the runs.
++ */
++template <typename Tag, typename type, bool reverse>
++static bool
++radix_leave_to_timsort_(const type *v, const npy_intp *tosort, npy_intp num)
++{
++    using UT = decltype(radix_key<Tag, reverse>(type()));
++    const bool large = num >= 4096;
++
++    /* In short stretches, count the pairs that go against the others. */
++    const int points = large ? 16 : 8, near = large ? 8 : 4;
++    int mixed = 0;
++    for (int p = 0; p < points; ++p) {
++        const npy_intp *at = tosort + p * (num / points);
++        UT prev = radix_key<Tag, reverse>(v[at[0]]);
++        int down = 0;
++        for (int k = 1; k < near; ++k) {
++            const UT next = radix_key<Tag, reverse>(v[at[k]]);
++            down += next < prev;
++            prev = next;
++        }
++        mixed += std::min(down, near - 1 - down);
++    }
++    /* Random numbers have about 44 or 7 of them. */
++    if (mixed > (large ? 30 : 6)) {
++        return false;
++    }
++
++    const int size = num < 4096 ? 32 : num < 32768 ? 128 : 512;
++    UT prev = radix_key<Tag, reverse>(v[tosort[0]]);
++    int ups = 0, downs = 0, turns = 0, last = 0;
++    for (int k = 1; k < size; ++k) {
++        const UT next = radix_key<Tag, reverse>(v[tosort[k * (num / size)]]);
++        const int way = (next > prev) - (next < prev);
++        ups += way > 0;
++        downs += way < 0;
++        turns += way * last < 0;
++        last = way ? way : last;
++        prev = next;
++    }
++    if (turns <= 2) {
++        return true;
++    }
++    const int against = std::min(ups, downs);
++    if (large && mixed > 7 && against > size / 13) {
++        return false;  /* many elements are out of place, near and far */
++    }
++    return against <= size * 3 / 8;
++}
++
++template <typename Tag, typename type, bool reverse>
++static int
++radix_argsort_(type *v, npy_intp *tosort, npy_intp num)
++{
++    using UT = decltype(radix_key<Tag, reverse>(type()));
++    npy_intp i;
++
++    if (num < RADIX_MIN || (npy_uint64)num > NPY_MAX_UINT32 ||
++        num > NPY_MAX_INTP / (npy_intp)(2 * sizeof(npy_uint64)) ||
++        radix_leave_to_timsort_<Tag, type, reverse>(v, tosort, num)) {
++        return atimsort_<Tag, type, reverse>(v, tosort, num);
++    }
++
++    npy_uint64 moved = 0;
++    for (i = 0; i < num && moved == 0;) {
++        const npy_intp stop = std::min(num, i + 1024);
++        for (; i < stop; ++i) {
++            moved |= (npy_uint64)(tosort[i] ^ i);
++        }
++    }
++
++    /*
++     * Words go to and fro between `a` and `b`.  If the positions are still
++     * in order, `tosort` holds nothing of use and serves as one of the two.
++     * If not, the keys are read through it once and kept in `b` at first.
++     */
++    const bool fresh = moved == 0 && sizeof(npy_intp) == sizeof(npy_uint64);
++    npy_uint64 *aux = (npy_uint64 *)PyMem_RawMalloc(
++            (fresh ? 1 : 2) * num * sizeof(npy_uint64));
++    if (aux == NULL) {
++        /* timsort needs half of it at most, and nothing for sorted input */
++        return atimsort_<Tag, type, reverse>(v, tosort, num);
++    }
++    npy_uint64 *a = aux, *b = fresh ? (npy_uint64 *)tosort : aux + num;
++    UT lo = ~UT(0), hi = 0;
++    if (fresh) {
++        for (i = 0; i < num; ++i) {
++            const UT key = radix_key<Tag, reverse>(v[i]);
++            lo = std::min(lo, key);
++            hi = std::max(hi, key);
++        }
++    }
++    else {
++        for (i = 0; i < num; ++i) {
++            const UT key = radix_key<Tag, reverse>(v[tosort[i]]);
++            b[i] = key;
++            lo = std::min(lo, key);
++            hi = std::max(hi, key);
++        }
++    }
++    if (lo == hi) {
++        PyMem_RawFree(aux);
++        return 0;
++    }
++
++    /*
++     * Take the leading bits of the range, enough to tell most of `num`
++     * evenly spread keys apart.
++     */
++    const int pbits = radix_bits((npy_uint64)num - 1);  /* of a position */
++    const int range = radix_bits(hi - lo);
++    const int passes =
++            (std::min({range, 64 - pbits, pbits + RADIX_SPARE}) + 7) / 8;
++    const int kbits = std::min({range, 64 - pbits, 8 * passes});
++    const int shift = range - kbits;
++    const npy_uint64 pmask = ((npy_uint64)1 << pbits) - 1;
++
++    /* The last pass must write to `tosort`, or the copy below costs time. */
++    if (fresh && passes % 2 == 1) {
++        std::swap(a, b);
++    }
++
++    npy_uint32 count[8][256];
++    memset(count, 0, passes * sizeof(count[0]));
++    for (i = 0; i < num; ++i) {
++        const UT key = fresh ? radix_key<Tag, reverse>(v[i]) : (UT)b[i];
++        const npy_uint64 bits = (npy_uint64)(UT)(key - lo) >> shift;
++        a[i] = bits << pbits | (npy_uint64)i;
++        for (int p = 0; p < passes; ++p) {
++            count[p][(bits >> (8 * p)) & 255]++;
++        }
++    }
++    for (int p = 0; p < passes; ++p) {
++        const int at = pbits + 8 * p;
++        npy_uint32 *start = count[p], sum = 0;
++        for (int d = 0; d < 256; ++d) {
++            const npy_uint32 c = start[d];
++            start[d] = sum;
++            sum += c;
++        }
++        for (i = 0; i < num; ++i) {
++            const npy_uint64 word = a[i];
++            b[start[(word >> at) & 255]++] = word;
++        }
++        std::swap(a, b);
++    }
++
++    npy_intp *out = (npy_intp *)b;
++    if (fresh) {
++        for (i = 0; i < num; ++i) {
++            out[i] = (npy_intp)(a[i] & pmask);
++        }
++    }
++    else {
++        for (i = 0; i < num; ++i) {
++            out[i] = tosort[a[i] & pmask];
++        }
++    }
++
++    int ret = 0;
++    if (shift > 0) {
++        /* Sort the runs with equal bits by the whole key. */
++        for (i = 1; i < num; ++i) {
++            if ((a[i] ^ a[i - 1]) >> pbits) {
++                continue;
++            }
++            const npy_intp s = i - 1;
++            while (i < num && (a[i] ^ a[s]) >> pbits == 0) {
++                ++i;
++            }
++            const npy_intp len = i - s;
++            npy_intp *run = out + s;
++            if (len > 16) {
++                ret = radix_argsort_<Tag, type, reverse>(v, run, len);
++                if (ret < 0) {
++                    break;
++                }
++                continue;
++            }
++            UT keys[16];
++            for (npy_intp j = 0; j < len; ++j) {
++                const npy_intp idx = run[j];
++                const UT key = radix_key<Tag, reverse>(v[idx]);
++                npy_intp k = j;
++                for (; k > 0 && key < keys[k - 1]; --k) {
++                    keys[k] = keys[k - 1];
++                    run[k] = run[k - 1];
++                }
++                keys[k] = key;
++                run[k] = idx;
++            }
++        }
++    }
++    if (out != tosort) {
++        memcpy(tosort, out, num * sizeof(npy_intp));
++    }
++    PyMem_RawFree(aux);
++    return ret;
++}
++
++/* The stable argsort of a type: by radix passes if there are any for it. */
++template <typename Tag, typename type, bool reverse = false>
++static int
++stable_argsort_(type *v, npy_intp *tosort, npy_intp num)
++{
++    if constexpr (has_radix_argsort<Tag>) {
++        if (num >= RADIX_MIN &&
++            !radix_looks_sorted_<type, reverse>(v, tosort, num)) {
++            return radix_argsort_<Tag, type, reverse>(v, tosort, num);
++        }
++    }
++    return atimsort_<Tag, type, reverse>(v, tosort, num);
++}
++
++template <typename Tag, typename type, bool reverse = false>
++static int
++stable_argsort_impl(void *v, npy_intp *tosort, npy_intp num,
++                    void *NPY_UNUSED(varr))
++{
++    return stable_argsort_<Tag, type, reverse>((type *)v, tosort, num);
++}
++
++#endif /* NUMPY_CORE_SRC_NPYSORT_RADIXARGSORT_HPP_ */
+diff --git a/numpy/_core/tests/test_multiarray.py b/numpy/_core/tests/test_multiarray.py
+index ebc074e51..ad0f9fc34 100644
+--- a/numpy/_core/tests/test_multiarray.py
++++ b/numpy/_core/tests/test_multiarray.py
+@@ -2854,6 +2854,79 @@ def test_argsort(self):
+         ):
+             np.argsort(a, kind="stable", stable=True)
+ 
++    @staticmethod
++    def _stable_order(keys, descending=False):
++        # The only stable order: by value, nan and NaT last, then by position
++        columns = []
++        for a in keys:
++            last = np.isnat(a) if a.dtype.kind in "mM" else a != a
++            values = a.view("i8") if a.dtype.kind in "mM" else a
++            columns.append([
++                (e, 0 if e else -x if descending else x)
++                for e, x in zip(last.tolist(), values.tolist())])
++        rows = list(zip(*columns))
++        return sorted(range(len(rows)), key=rows.__getitem__)
++
++    @staticmethod
++    def _stable_inputs(dtype, n):
++        rng = np.random.default_rng(n)
++        dtype = np.dtype(dtype)
++        word = f"u{dtype.itemsize}"
++        top = 8 * dtype.itemsize - 1
++        raw = np.frombuffer(rng.bytes(n * dtype.itemsize), word)
++        small = (raw % 1000).astype(word)
++        yield raw.view(dtype)  # any bits, with many kinds of nan
++        yield raw.view(dtype)[::-1]
++        yield small.astype(dtype)
++        yield (small % 3).astype(dtype)
++        a = small.astype(dtype)  # numbers that are far from the others
++        a[rng.integers(n, size=4)] = np.array(
++            [0, 1, 1 << top, (1 << top) - 1], word).view(dtype)
++        if dtype.kind == "f":
++            a[rng.integers(n, size=n // 8)] = np.nan
++            a[rng.integers(n, size=n // 8)] = -0.0
++        yield a
++        # equal leading bits, few and many times
++        yield ((raw >> 1) % 5 | small % 7 << (top - 4)).astype(word).view(dtype)
++        yield ((raw >> 9) % 200 | small % 9 << (top - 4)).astype(word).view(dtype)
++        up = np.sort(raw.view(dtype))
++        yield up
++        yield up[::-1]
++        yield np.concatenate([up[::2], up[1::2]])  # two and more sorted parts
++        yield np.concatenate([up[n // 2:], up[:n // 2]])
++        yield np.concatenate([up[i::20] for i in range(20)])
++        yield np.concatenate([up[i:i + n // 9] for i in
++                              rng.permutation(np.arange(0, n, n // 9))])
++        few = up.copy()
++        few[n // 3] = few[5]
++        yield few
++
++    # Radix passes start at 512 elements, and the sample grows at 4096
++    @pytest.mark.parametrize("n", [511, 512, 700, 5000])
++    @pytest.mark.parametrize("dtype", [
++        "i4", "u4", "i8", "u8", "f4", "f8", "M8[s]", "m8[s]", "f2", "g"])
++    def test_argsort_stable_order(self, dtype, n):
++        for a in self._stable_inputs("i2" if dtype == "f2" else
++                                     "f8" if dtype == "g" else dtype, n):
++            with np.errstate(invalid="ignore"):  # signalling nan
++                a = a.view(dtype) if dtype == "f2" else a.astype(dtype)
++            assert_equal(np.argsort(a, stable=True), self._stable_order([a]))
++            assert_equal(np.argsort(a, stable=True, descending=True),
++                         self._stable_order([a], descending=True))
++
++    @pytest.mark.parametrize("dtypes", [
++        ("i4", "f8"), ("f4", "u8", "M8[s]"), ("i2", "i8"), ("f8", "i1", "u4")])
++    def test_lexsort_stable_order(self, dtypes):
++        rng = np.random.default_rng(3)
++        n = 1500
++        for spread in 2, 40, 30000:
++            keys = [rng.integers(spread, size=n).astype(t) for t in dtypes]
++            for a in keys:
++                if a.dtype.kind == "f":
++                    a[rng.integers(n, size=20)] = np.nan
++                    a[rng.integers(n, size=20)] = -0.0
++            assert_equal(np.lexsort(keys), self._stable_order(keys[::-1]))
++
+     def test_sort_unicode_kind(self):
+         d = np.arange(10)
+         k = b'\xc3\xa4'.decode("UTF8")

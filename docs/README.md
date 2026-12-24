@@ -88,6 +88,7 @@ extend to a whole model.
 | [Rows side by side](row-nest.md) | How can a compiler speed up strict sums in a loop nest without changing a bit? |
 | [Vector `fmod`](fmod.md) | When does one division give the exact remainder, so that no library call is needed? |
 | [Running sums over rows](accumulate.md) | How can NumPy's `cumsum` along the first axis read memory in order and keep every bit, apart from which of two NaNs survives? |
+| [Stable argsort in NumPy](stable-argsort.md) | A stable order is unique. So how fast can another algorithm find it, and what does that do for pandas, SciPy and scikit-learn? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
 | [Correlation in pandas](pandas-corr.md) | Can `DataFrame.corr` share work between pairs of columns and return the same bits? |
 | [Windows in each group in pandas](pandas-windows.md) | Can `groupby(...).rolling` find the bounds of all groups at once and return the same results? |
