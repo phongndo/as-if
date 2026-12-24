@@ -9,7 +9,8 @@ The hypotheses of the contracts for the line filters and for the shared correlat
 `exists_start` gives a state right before a call, with any arguments and any heap that has nothing
 below `2^41`: these are all hypotheses of `Transforms` before the precondition. The theorems
 `..._met` give a heap and arguments with the precondition, for all sizes up to a bound. In `ones`
-each word is 1, so that the rows of `lanes_met` are all there and its counts grow.
+each word is 1, so that the rows of `lanes_met` are all there and its counts grow. `block_met` has
+any numbers, and gives the hypotheses of `Corr.Lanes.held_next` too.
 -/
 
 namespace AsIf.Machine.Lines.Witness
@@ -416,5 +417,265 @@ theorem lanes_met (step rows n : W64) (hs : step.toNat ≤ 2^20) (hr : rows.toNa
       have lt : i < rows.toNat := lt
       rw [grow y ly (i+1) lt, small (n := i+1+1) (by omega)]
       omega⟩ }
+
+/-! ## A block of rows with any numbers
+
+`lanes_met` has the hypotheses of the code. `Corr.Lanes.held_next` has more: the block holds the
+next rows of two columns, and the memory holds what the loop over all rows has before them. -/
+
+section
+open Corr.Lanes
+open SharedCorrWords (codeLane)
+
+/-- Word `k` from `b` on is `W k`, in `L` bytes. -/
+def words (b L : Nat) (W : Nat → W64) : Heap where
+  mem := fun a => cond (span b L a) (BitVec.ofNat 8 ((W ((a-b)/8)).toNat / 256^((a-b)%8))) 0#8
+  rd := span b L
+  wr := span b L
+  live := fun _ => none
+  out := fun a e => by
+    show cond (span b L a) _ _ = _
+    rw [e]; rfl
+  sub := fun _ h => h
+
+variable {b L p : Nat} {W : Nat → W64}
+
+theorem words_in {k n : Nat} {w : Bool} (lo : b ≤ p) (hi : p + k*n ≤ b + L) (top : b + L ≤ 2^64) :
+    (words b L W).Array k p n w :=
+  ⟨by omega, fun a s => by
+    have := span_iff.1 s
+    cases w <;> exact span_iff.2 (by omega)⟩
+
+theorem words_at {i j : Nat} (e : p + 8*j = b + 8*i) (hi : 8*i + 8 ≤ L) :
+    view (words b L W) p (j : Nat) = W i := by
+  have r : (words b L W).mem.read (p + 8*j) 8 = (W i).toNat % 256^8 := by
+    refine Mem.read_eq fun k lt => ?_
+    have s : span b L (p + 8*j + k) = true := span_iff.2 (by omega)
+    have d : (p + 8*j + k - b) / 8 = i := by omega
+    have m : (p + 8*j + k - b) % 8 = k := by omega
+    show (cond (span b L (p + 8*j + k)) (BitVec.ofNat 8 ((W ((p + 8*j + k - b)/8)).toNat /
+      256^((p + 8*j + k - b)%8))) 0#8 : Byte).toNat = _
+    rw [s, d, m]
+    exact BitVec.toNat_ofNat _ 8
+  have g : BitVec.ofNat 64 ((words b L W).mem.read (p + 8*j) 8) =
+      view (words b L W) p (j : Nat) := view_at (by omega)
+  rw [← g, r, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq (W i).isLt (pow256 8).symm), ofNat_same]
+
+/-- The struct, five panels with `S` words each, the table with `R` words, the five sums with 32
+words each, and the counts. -/
+def data (S R : Nat) (head : List W64) (x xone vy ok one table : Nat → W64)
+    (sums : Nat → Nat → W64) (count : Nat → W64) (t : Nat) : W64 :=
+  if t < 9 then head.getD t 0#64 else
+  if t < 9 + S then x (t - 9) else
+  if t < 9 + 2*S then xone (t - (9 + S)) else
+  if t < 9 + 3*S then vy (t - (9 + 2*S)) else
+  if t < 9 + 4*S then ok (t - (9 + 3*S)) else
+  if t < 9 + 5*S then one (t - (9 + 4*S)) else
+  if t < 9 + 5*S + R then table (t - (9 + 5*S)) else
+  if t < 9 + 5*S + R + 160 then sums ((t - (9 + 5*S + R)) / 32) ((t - (9 + 5*S + R)) % 32) else
+    count (t - (9 + 5*S + R + 160))
+
+section
+variable {S R r : Nat} {head : List W64} {x xone vy ok one table count : Nat → W64}
+  {sums : Nat → Nat → W64}
+
+local macro "pick " f:term : tactic => `(tactic| (
+  unfold data
+  (repeat' split) <;> first | omega | exact congrArg $f (by omega)))
+
+theorem data_head (lt : r < 9) :
+    data S R head x xone vy ok one table sums count r = head.getD r 0#64 := ite_eq_left lt
+theorem data_x (lt : r < S) :
+    data S R head x xone vy ok one table sums count (9 + r) = x r := by pick x
+theorem data_xone (lt : r < S) :
+    data S R head x xone vy ok one table sums count (9 + S + r) = xone r := by pick xone
+theorem data_vy (lt : r < S) :
+    data S R head x xone vy ok one table sums count (9 + 2*S + r) = vy r := by pick vy
+theorem data_ok (lt : r < S) :
+    data S R head x xone vy ok one table sums count (9 + 3*S + r) = ok r := by pick ok
+theorem data_one (lt : r < S) :
+    data S R head x xone vy ok one table sums count (9 + 4*S + r) = one r := by pick one
+theorem data_table (lt : r < R) :
+    data S R head x xone vy ok one table sums count (9 + 5*S + r) = table r := by pick table
+theorem data_count :
+    data S R head x xone vy ok one table sums count (9 + 5*S + R + 160 + r) = count r := by
+  pick count
+theorem data_sums {c : Nat} (lc : c < 5) (lr : r < 32) :
+    data S R head x xone vy ok one table sums count (9 + 5*S + R + (32*c + r)) = sums c r := by
+  have d : (9 + 5*S + R + (32*c + r) - (9 + 5*S + R)) / 32 = c := by omega
+  have m : (9 + 5*S + R + (32*c + r) - (9 + 5*S + R)) % 32 = r := by omega
+  unfold data
+  (repeat' split) <;> first | omega | rw [d, m]
+
+end
+
+theorem cell {k s y : Nat} (lt : y < s) : (k*s + y) / s = k ∧ (k*s + y) % s = y := by
+  have pos : 0 < s := by omega
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ pos, Nat.add_mul_mod_self_right,
+    Nat.div_eq_of_lt lt, Nat.mod_eq_of_lt lt]
+  exact ⟨Nat.zero_add k, rfl⟩
+
+/-- The five sums by their places. -/
+def nth (s : SharedCorr.Pair W64) : Nat → W64
+  | 0 => s.mx
+  | 1 => s.my
+  | 2 => s.sx
+  | 3 => s.sy
+  | _ => s.c
+
+/-- **The hypotheses of `held_next` hold together with those of the code**, for any numbers, any
+missing ones and any table, after any number `a` of rows up to `2^40`. The block has up to `2^20`
+rows that are up to `2^20` words apart, and up to 32 lanes, but no more than a row has words. -/
+theorem block_met (step rows n : W64) (a : Nat) (inv : Nat → W64) (unit : W64) (mx : Nat → Bool)
+    (my : Nat → Nat → Bool) (u : Nat → W64) (v : Nat → Nat → W64) (s0 : 0 < step.toNat)
+    (hs : step.toNat ≤ 2^20) (hr : rows.toNat ≤ 2^20) (hn : n.toNat ≤ 32)
+    (ns : n.toNat ≤ step.toNat) (ha : a ≤ 2^40) :
+    ∃ (h : Heap) (p state count : W64), pre [p, state, count] h ∧ (args h p).step = step ∧
+      (args h p).rows = rows ∧ (args h p).n = n ∧
+      (∀ k ≤ a + rows.toNat, view h (args h p).table.toNat (k : Nat) = inv k) ∧
+      (∀ y < n.toNat, Block h (args h p) y unit mx (my y) u (v y) a rows.toNat ∧
+        Near (pair (held h state count y)) (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).2 ∧
+        held h state count y 5 =
+          BitVec.ofNat 64 (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).1) ∧
+      ∀ a, h.rd a = true → 2^41 ≤ a := by
+  obtain ⟨b, hb⟩ : ∃ b : Nat, b = 2^41 := ⟨_, rfl⟩
+  obtain ⟨S, hS⟩ : ∃ S, S = rows.toNat*step.toNat := ⟨_, rfl⟩
+  obtain ⟨R, hR⟩ : ∃ R, R = a + rows.toNat + 1 := ⟨_, rfl⟩
+  obtain ⟨T, hT⟩ : ∃ T, T = 9 + 5*S + R := ⟨_, rfl⟩
+  have s1 : S ≤ 2^20*2^20 := by rw [hS]; exact Nat.mul_le_mul hr hs
+  have row {i : Nat} (lt : i < rows.toNat) : i*step.toNat + step.toNat ≤ S := by
+    have := Nat.mul_le_mul_right step.toNat (show i + 1 ≤ rows.toNat from lt)
+    rw [Nat.succ_mul] at this
+    exact Nat.le_trans this (Nat.le_of_eq hS.symm)
+  obtain ⟨p, hp⟩ := word (n := b) (by omega)
+  obtain ⟨x, hx⟩ := word (n := b + 8*9) (by omega)
+  obtain ⟨xone, hxone⟩ := word (n := b + 8*(9 + S)) (by omega)
+  obtain ⟨vy, hvy⟩ := word (n := b + 8*(9 + 2*S)) (by omega)
+  obtain ⟨ok, hok⟩ := word (n := b + 8*(9 + 3*S)) (by omega)
+  obtain ⟨one, hone⟩ := word (n := b + 8*(9 + 4*S)) (by omega)
+  obtain ⟨table, htable⟩ := word (n := b + 8*(9 + 5*S)) (by omega)
+  obtain ⟨state, hstate⟩ := word (n := b + 8*T) (by omega)
+  obtain ⟨count, hcount⟩ := word (n := b + 8*(T + 160)) (by omega)
+  obtain ⟨W, hW⟩ : ∃ W, W = data S R [x, xone, vy, ok, one, step, table, rows, n]
+      (fun t => u (a + t/step.toNat)) (fun t => if mx (a + t/step.toNat) then 1#64 else 0#64)
+      (fun t => if my (t%step.toNat) (a + t/step.toNat) then
+        v (t%step.toNat) (a + t/step.toNat) else 0#64)
+      (fun t => if my (t%step.toNat) (a + t/step.toNat) then unit else 0#64)
+      (fun t => if my (t%step.toNat) (a + t/step.toNat) then 1#64 else 0#64) inv
+      (fun c y => nth (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).2 c)
+      (fun y => BitVec.ofNat 64 (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).1) := ⟨_, rfl⟩
+  have top : b + 8*(T + 192) ≤ 2^64 := by omega
+  obtain ⟨h, hh⟩ : ∃ h, h = words b (8*(T + 192)) W := ⟨_, rfl⟩
+  have up : ∀ a, h.rd a = true → 2^41 ≤ a := fun a r => by
+    rw [hh] at r
+    exact Nat.le_trans (Nat.le_of_eq hb.symm) ((span_iff (p := b) (n := 8*(T + 192))).1 r).1
+  have ar {q m : Nat} {w : Bool} (lo : b ≤ q) (hi : q + 8*m ≤ b + 8*(T + 192)) :
+      h.Array 8 q m w := by rw [hh]; exact words_in lo hi top
+  have is {q j : Nat} (i : Nat) (e : q + 8*j = b + 8*i) (lt : i < T + 192) :
+      view h q (j : Nat) = W i := by rw [hh]; exact words_at e (by omega)
+  have fd (j : Nat) (lt : j < 9) :
+      view h p.toNat (j : Nat) = [x, xone, vy, ok, one, step, table, rows, n].getD j 0#64 := by
+    rw [is j (by omega) (by omega), hW]; exact data_head lt
+  have get : args h p = ⟨x, xone, vy, ok, one, step, table, rows, n⟩ := by
+    unfold args
+    rw [fd 0 (by decide), fd 1 (by decide), fd 2 (by decide), fd 3 (by decide), fd 4 (by decide),
+      fd 5 (by decide), fd 6 (by decide), fd 7 (by decide), fd 8 (by decide)]
+    rfl
+  have tab : ∀ k ≤ a + rows.toNat, view h table.toNat (k : Nat) = inv k := fun k le => by
+    rw [is (9 + 5*S + k) (by omega) (by omega), hW]; exact data_table (by omega)
+  have sum (c y : Nat) (lc : c < 5) (ly : y < n.toNat) : view h (state.toNat + 256*c) (y : Nat) =
+      nth (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).2 c := by
+    rw [is (9 + 5*S + R + (32*c + y)) (by omega) (by omega), hW]
+    exact data_sums lc (by omega)
+  have num (y : Nat) (ly : y < n.toNat) : view h count.toNat (y : Nat) =
+      BitVec.ofNat 64 (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).1 := by
+    rw [is (9 + 5*S + R + 160 + y) (by omega) (by omega), hW]; exact data_count
+  have same (y : Nat) (ly : y < n.toNat) : pair (held h state count y) =
+      (codeLane (Corr.ops inv) unit mx (my y) u (v y) a).2 := by
+    show SharedCorr.Pair.mk (view h (state.toNat + 256*0) (y : Nat))
+      (view h (state.toNat + 256*1) (y : Nat)) (view h (state.toNat + 256*2) (y : Nat))
+      (view h (state.toNat + 256*3) (y : Nat)) (view h (state.toNat + 256*4) (y : Nat)) = _
+    rw [sum 0 y (by decide) ly, sum 1 y (by decide) ly, sum 2 y (by decide) ly,
+      sum 3 y (by decide) ly, sum 4 y (by decide) ly]
+    rfl
+  have B (y : Nat) (ly : y < n.toNat) : Block h ⟨x, xone, vy, ok, one, step, table, rows, n⟩ y
+      unit mx (my y) u (v y) a rows.toNat := by
+    have at0 (k : Nat) : k*step.toNat / step.toNat = k := Nat.mul_div_cancel k s0
+    have ys : y < step.toNat := by omega
+    constructor
+    · intro k lt
+      have := row lt
+      show (view h xone.toNat (k*step.toNat : Nat) == 0#64) = _
+      rw [is (9 + S + k*step.toNat) (by omega) (by omega), hW, data_xone (by omega), at0]
+      cases mx (a + k) <;> rfl
+    · intro k lt _
+      have := row lt
+      show view h x.toNat (k*step.toNat : Nat) = _
+      rw [is (9 + k*step.toNat) (by omega) (by omega), hW, data_x (by omega), at0]
+    · intro k lt
+      have := row lt
+      obtain ⟨d, m⟩ := cell (k := k) ys
+      show view h vy.toNat (k*step.toNat + y : Nat) = _
+      rw [is (9 + 2*S + (k*step.toNat + y)) (by omega) (by omega), hW, data_vy (by omega), d, m]
+    · intro k lt
+      have := row lt
+      obtain ⟨d, m⟩ := cell (k := k) ys
+      show view h ok.toNat (k*step.toNat + y : Nat) = _
+      rw [is (9 + 3*S + (k*step.toNat + y)) (by omega) (by omega), hW, data_ok (by omega), d, m]
+    · intro k lt
+      have := row lt
+      obtain ⟨d, m⟩ := cell (k := k) ys
+      show view h one.toNat (k*step.toNat + y : Nat) = _
+      rw [is (9 + 4*S + (k*step.toNat + y)) (by omega) (by omega), hW, data_one (by omega), d, m]
+  have pl : ∀ c < 6, place state count c = b + 8*T + 256*c
+    | 0, _ => by show state.toNat + _ = _; rw [hstate]
+    | 1, _ => by show state.toNat + _ = _; rw [hstate]
+    | 2, _ => by show state.toNat + _ = _; rw [hstate]
+    | 3, _ => by show state.toNat + _ = _; rw [hstate]
+    | 4, _ => by show state.toNat + _ = _; rw [hstate]
+    | 5, _ => by show count.toNat = _; rw [hcount]; omega
+    | _+6, lt => by omega
+  have reads {q M : Nat} (lo : b ≤ q) (hi : q + 8*M ≤ b + 8*T) : Reads h state count n q M :=
+    ⟨ar lo (by omega), fun c lc => .inl (by rw [pl c lc]; omega)⟩
+  have panel {w : W64} {M : Nat} (lo : b ≤ w.toNat) (hi : w.toNat + 8*S ≤ b + 8*T)
+      (le : M ≤ step.toNat) (i : Nat) (lt : i < rows.toNat) :
+      Reads h state count n (w.toNat + 8*(i*step.toNat)) M := by
+    have := row lt
+    exact reads (by omega) (by omega)
+  refine ⟨h, p, state, count, ⟨⟨x, xone, vy, ok, one, step, table, rows, n⟩, ?_⟩, by rw [get],
+    by rw [get], by rw [get], by rw [get]; exact tab, fun y ly => ⟨by rw [get]; exact B y ly,
+      by rw [same y ly]; exact ⟨.inl rfl, .inl rfl, .inl rfl, .inl rfl, .inl rfl⟩, num y ly⟩, up⟩
+  exact {
+    args := get.symm
+    fields := by rw [hp]; exact ar (Nat.le_refl _) (by omega)
+    small := hn
+    rows := show rows.toNat < 2^63 by omega
+    out := ⟨fun c lc => by
+        show h.Array 8 _ n.toNat true
+        rw [pl c lc]; exact ar (by omega) (by omega),
+      fun c lc d ld ne => by
+        show Apart _ (8*n.toNat) _ (8*n.toNat)
+        rw [pl c lc, pl d ld]
+        rcases Nat.lt_or_gt_of_ne ne with g | g
+        · exact .inl (by omega)
+        · exact .inr (by omega)⟩
+    xone := panel (w := xone) (by omega) (by omega) s0
+    x := panel (w := x) (by omega) (by omega) s0
+    vy := panel (w := vy) (M := n.toNat) (by omega) (by omega) ns
+    ok := panel (w := ok) (M := n.toNat) (by omega) (by omega) ns
+    one := panel (w := one) (M := n.toNat) (by omega) (by omega) ns
+    table := ⟨R, reads (q := table.toNat) (by omega) (by omega), fun i lt y ly => by
+      have lt : i < rows.toNat := lt
+      have B := B y ly
+      have le := codeLane_le (Corr.ops inv) unit mx (my y) u (v y) (a + (i+1))
+      have r := (lane_rel (R := Eq) (h := h) (l := ⟨x, xone, vy, ok, one, step, table, rows, n⟩)
+        (state := state) (count := count) (y := y) (fun _ _ _ _ _ _ e => e ▸ rfl) (same y ly)
+        (num y ly) (i+1) (by omega) (fun k le => tab k (by omega))
+        ⟨fun k g => B.xone k (by omega), fun k g => B.x k (by omega), fun k g => B.vy k (by omega),
+          fun k g => B.ok k (by omega), fun k g => B.one k (by omega)⟩).2
+      rw [r, small (by omega)]
+      omega⟩ }
+
+end
 
 end AsIf.Machine.Lines.Witness

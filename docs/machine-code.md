@@ -538,12 +538,24 @@ The same two directories have a theorem `right` for the three functions of the s
 each double is the one of that loop, or both are a NaN, and all other memory that the caller has is as
 before.
 
-For `as_if_corr_lanes` they give one row: for each row that x has, a lane takes the step `laneStep`, and
-the count is equal as an integer. A row where x misses is left out. The loop `lane` in SharedCorr.lean
-takes a step with the factor 0 there, and the two differ as soon as a mean is infinite. The loop that
-leaves such rows out is `codeLane` in
-[SharedCorrWords.lean](../AsIf/Optimizations/SharedCorrWords.lean). That all rows together are this loop
-is not proved, and neither is that a block goes on where the one before it ended.
+`as_if_corr_lanes` computes `codeLane` of
+[SharedCorrWords.lean](../AsIf/Optimizations/SharedCorrWords.lean), block after block, up to which NaN.
+`held_next` says it for one call: if the memory has the five sums and the count of that loop after `a`
+rows, and the block has the next `b` rows, the memory has them after `a + b` rows when the code returns.
+Before and after, each sum is the same double or both are a NaN, so the next block can start from there.
+The count is equal as an integer. `codeLane` leaves out a row where x misses. The loop `lane` in
+SharedCorr.lean takes a step with the factor 0 there, and the two differ as soon as a mean is infinite.
+
+`held_words` is about such a lane whose five sums are finite in the end: they and the count are those of
+`runMasked`, the loop over one pair of columns that takes the rows where both have a number. The words
+are equal. Both theorems hold for any table in place of the reciprocals.
+
+`held_next` asks that the block has its rows as `corr_masked` in the `.pyx` source writes them: 0 for a
+missing number in the columns beside x, and 1 for each number that is there and 0 for one that is not, as
+an integer and as a double. It says what the state is after one call. The rest is Cython and not proved:
+that `corr_masked` starts with zeros, calls the code for block after block, writes these buffers before
+each call and leaves state and count alone between two calls for the same lanes, and that a lane that does
+not end finite goes to the old loop.
 
 The hypotheses, besides those of every theorem on this page:
 
@@ -553,10 +565,14 @@ The hypotheses, besides those of every theorem on this page:
 - `as_if_corr_cross` has fewer than 2^63 columns and fewer than 2^63 - 4 rows, because it compares
   `i + 4 <= rows` with a sign.
 - `as_if_corr_lanes` has at most 32 lanes and fewer than 2^63 rows, and each count is a place of the
-  table of reciprocals.
+  table of reciprocals. `held_next` also asks for fewer than 2^64 rows in all blocks together, and for a
+  table that has the same entries from 0 to the number of these rows in every block.
 
-They can hold together: `Witness.lean` gives arrays for up to 2^20 rows that are up to 2^20 words apart,
-with 2^40 columns or 32 lanes, and a state right before each call.
+The hypotheses of the contracts can hold together: `Witness.lean` gives arrays for up to 2^20 rows that
+are up to 2^20 words apart, with 2^40 columns or 32 lanes, and a state right before each call. Those of
+`held_next` can hold with them: `block_met` in [Witness.lean](../AsIf/Machine/Lines/Witness.lean) gives
+such arrays for any numbers, any missing ones and any table, with the sums and counts of `codeLane` after
+up to 2^40 rows, if a row has a word for each lane.
 
 [lines.py](../tests/machine/lines.py) has 3 changes of one instruction for each function and machine, 18 in
 all. The run [above](#line-filters) found all 18, refused none, and the 6 runs without a change passed. A

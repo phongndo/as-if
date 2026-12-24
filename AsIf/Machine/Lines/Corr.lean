@@ -1,5 +1,6 @@
 import AsIf.Machine.Lines.Columns
 import AsIf.Optimizations.SharedCorr
+import AsIf.Optimizations.SharedCorrWords
 
 /-!
 The loops of the shared correlation as contracts of machine code.
@@ -535,6 +536,163 @@ def pair (s : Nat → W64) : SharedCorr.Pair W64 := ⟨s 0, s 1, s 2, s 3, s 4�
 theorem next_eq (inv : Nat → W64) (x y ok k : W64) (s : Nat → W64) :
     pair (next x y ok (inv k.toNat) k s) = SharedCorr.laneStep (ops inv) k.toNat (pair s) x y ok ∧
       next x y ok (inv k.toNat) k s 5 = k := ⟨rfl, rfl⟩
+
+/-! ### Block after block
+
+`corr_masked` cuts the rows into blocks and calls the code for each of them. `codeLane` is the loop
+over all rows. The memory has its state up to which NaN, and the next block starts from there. -/
+
+open SharedCorrWords (codeLane)
+
+/-- A lane counts at most one for each row. -/
+theorem codeLane_le {α : Type} (o : SharedCorr.Ops α) (one : α) (mx my : Nat → Bool)
+    (x y : Nat → α) :
+    ∀ n, (codeLane o one mx my x y n).1 ≤ n
+  | 0 => Nat.le_refl 0
+  | n+1 => by
+    have := codeLane_le o one mx my x y n
+    unfold codeLane
+    cases mx n <;> cases my n <;> simp <;> omega
+
+/-- The block has the `b` rows from row `a` on, as `corr_masked` writes them for lane `y`: `vy` has
+0 for a missing number, `ok` is the word `unit` or 0, and `one` is 1 or 0. Nothing is said about
+the number of `x` in a row where it misses. -/
+structure Block (h : Heap) (l : Args) (y : Nat) (unit : W64) (mx my : Nat → Bool) (u v : Nat → W64)
+    (a b : Nat) : Prop where
+  xone : ∀ k < b, (view h l.xone.toNat (k*l.step.toNat : Nat) == 0#64) = !mx (a+k)
+  x : ∀ k < b, mx (a+k) = true → view h l.x.toNat (k*l.step.toNat : Nat) = u (a+k)
+  vy : ∀ k < b, view h l.vy.toNat (k*l.step.toNat + y : Nat) = if my (a+k) then v (a+k) else 0#64
+  ok : ∀ k < b, view h l.ok.toNat (k*l.step.toNat + y : Nat) = if my (a+k) then unit else 0#64
+  one : ∀ k < b, view h l.one.toNat (k*l.step.toNat + y : Nat) = if my (a+k) then 1#64 else 0#64
+
+/-- A relation that `laneStep` keeps holds after the block if it holds before. -/
+theorem lane_rel {R : SharedCorr.Pair W64 → SharedCorr.Pair W64 → Prop} {h : Heap} {l : Args}
+    {state count : W64} {y : Nat} {inv : Nat → W64} {unit : W64} {mx my : Nat → Bool}
+    {u v : Nat → W64} {a : Nat} (keep : ∀ k s t x z ok, R s t →
+      R (SharedCorr.laneStep (ops inv) k s x z ok) (SharedCorr.laneStep (ops inv) k t x z ok))
+    (first : R (pair (lane h l state count y 0)) (codeLane (ops inv) unit mx my u v a).2)
+    (count0 : lane h l state count y 0 5 =
+      BitVec.ofNat 64 (codeLane (ops inv) unit mx my u v a).1) :
+    ∀ b, a + b < 2^64 → (∀ k ≤ a + b, view h l.table.toNat (k : Nat) = inv k) →
+      Block h l y unit mx my u v a b →
+      R (pair (lane h l state count y b)) (codeLane (ops inv) unit mx my u v (a+b)).2 ∧
+        lane h l state count y b 5 = BitVec.ofNat 64 (codeLane (ops inv) unit mx my u v (a+b)).1
+  | 0, _, _, _ => ⟨first, count0⟩
+  | b+1, small, table, B => by
+    obtain ⟨p, c⟩ := lane_rel keep first count0 b (by omega) (fun k le => table k (by omega))
+      ⟨fun k lt => B.xone k (by omega), fun k lt => B.x k (by omega), fun k lt => B.vy k (by omega),
+        fun k lt => B.ok k (by omega), fun k lt => B.one k (by omega)⟩
+    have le := codeLane_le (ops inv) unit mx my u v (a+b)
+    rw [← Nat.add_assoc, lane, codeLane, B.xone b (by omega)]
+    cases ex : mx (a+b)
+    · exact ⟨p, c⟩
+    · have k : lane h l state count y b 5 + view h l.one.toNat (b*l.step.toNat + y : Nat) =
+          BitVec.ofNat 64 (if my (a+b) then (codeLane (ops inv) unit mx my u v (a+b)).1 + 1
+            else (codeLane (ops inv) unit mx my u v (a+b)).1) := by
+        rw [c, B.one b (by omega)]
+        cases my (a+b)
+        · exact BitVec.add_zero _
+        · exact (BitVec.ofNat_add _ 1).symm
+      have t : (BitVec.ofNat 64 (if my (a+b) then (codeLane (ops inv) unit mx my u v (a+b)).1 + 1
+            else (codeLane (ops inv) unit mx my u v (a+b)).1)).toNat =
+          if my (a+b) then (codeLane (ops inv) unit mx my u v (a+b)).1 + 1
+            else (codeLane (ops inv) unit mx my u v (a+b)).1 := by
+        rw [BitVec.toNat_ofNat]; refine Nat.mod_eq_of_lt ?_; split <;> omega
+      have r := table (if my (a+b) then (codeLane (ops inv) unit mx my u v (a+b)).1 + 1
+            else (codeLane (ops inv) unit mx my u v (a+b)).1) (by split <;> omega)
+      have e := next_eq inv (u (a+b)) (if my (a+b) then v (a+b) else 0#64)
+        (if my (a+b) then unit else 0#64) (BitVec.ofNat 64 (if my (a+b) then
+          (codeLane (ops inv) unit mx my u v (a+b)).1 + 1
+            else (codeLane (ops inv) unit mx my u v (a+b)).1)) (lane h l state count y b)
+      rw [k, t, r, B.x b (by omega) ex, B.vy b (by omega), B.ok b (by omega)]
+      rw [t] at e
+      exact ⟨e.1 ▸ keep _ _ _ _ _ _ p, e.2⟩
+
+/-- Each of the five sums is the same double, or both are a NaN. -/
+def Near (s t : SharedCorr.Pair W64) : Prop :=
+  Tag.d.Same s.mx t.mx ∧ Tag.d.Same s.my t.my ∧ Tag.d.Same s.sx t.sx ∧ Tag.d.Same s.sy t.sy ∧
+    Tag.d.Same s.c t.c
+
+theorem Near.trans {r s t : SharedCorr.Pair W64} (p : Near r s) (q : Near s t) : Near r t :=
+  ⟨p.1.trans q.1, p.2.1.trans q.2.1, p.2.2.1.trans q.2.2.1, p.2.2.2.1.trans q.2.2.2.1,
+    p.2.2.2.2.trans q.2.2.2.2⟩
+
+/-- No result depends on which NaN an operand is. -/
+theorem laneStep_near {s t : SharedCorr.Pair W64} (inv : Nat → W64) (k : Nat) (x y ok : W64)
+    (h : Near s t) : SharedCorr.laneStep (ops inv) k s x y ok =
+      SharedCorr.laneStep (ops inv) k t x y ok := by
+  obtain ⟨h1, h2, h3, h4, h5⟩ := h
+  have number {a b : W64} (e : Tag.d.Same a b) : see a = see b := by
+    rcases e with rfl | ⟨p, q⟩
+    · rfl
+    · rw [Math64.Exact.see_nan p, Math64.Exact.see_nan q]
+  have sub {a b : W64} (z : W64) (e : Tag.d.Same a b) : dsub z a = dsub z b :=
+    (dadd_see z ((see_neg a).trans ((congrArg _ (number e)).trans (see_neg b).symm))).2
+  simp only [SharedCorr.laneStep, ops, sub _ h1, sub _ h2, (dadd_see _ (number h1)).1,
+    (dadd_see _ (number h2)).1, (dadd_see _ (number h3)).1, (dadd_see _ (number h4)).1,
+    (dadd_see _ (number h5)).1]
+
+/-- What the memory has for lane `y`: the five sums, and at 5 the count. -/
+def held (h : Heap) (state count : W64) (y : Nat) (c : Nat) : W64 :=
+  view h (place state count c) (y : Nat)
+
+section
+variable {h K : Heap} {p state count : W64} {vs : List W64} {y : Nat} {inv : Nat → W64} {unit : W64}
+  {mx my : Nat → Bool} {u v : Nat → W64} {a : Nat}
+
+/-- **The code computes `codeLane`, block after block.** If the memory has state and count of
+`codeLane` after `a` rows and the block has the next ones, it has them after all these rows when the
+code returns. The doubles are up to which NaN, before and after. -/
+theorem held_next (o : post [p, state, count] h vs K) (lt : y < (args h p).n.toNat)
+    (small : a + (args h p).rows.toNat < 2^64)
+    (table : ∀ k ≤ a + (args h p).rows.toNat, view h (args h p).table.toNat (k : Nat) = inv k)
+    (B : Block h (args h p) y unit mx my u v a (args h p).rows.toNat)
+    (first : Near (pair (held h state count y)) (codeLane (ops inv) unit mx my u v a).2)
+    (count0 : held h state count y 5 = BitVec.ofNat 64 (codeLane (ops inv) unit mx my u v a).1) :
+    Near (pair (held K state count y))
+        (codeLane (ops inv) unit mx my u v (a + (args h p).rows.toNat)).2 ∧
+      held K state count y 5 =
+        BitVec.ofNat 64 (codeLane (ops inv) unit mx my u v (a + (args h p).rows.toNat)).1 := by
+  obtain ⟨-, o⟩ := o
+  generalize args h p = l at *
+  have r := lane_rel (l := l) (R := Near) (fun k _ _ x z ok n => by
+    rw [laneStep_near inv k x z ok n]
+    exact ⟨.inl rfl, .inl rfl, .inl rfl, .inl rfl, .inl rfl⟩) first count0 _ small table B
+  have g c (lc : c < 6 := by decide) := o.same c lc y lt
+  exact ⟨Near.trans (s := pair (lane h l state count y l.rows.toNat)) ⟨g 0, g 1, g 2, g 3, g 4⟩ r.1,
+    (g 5).trans r.2⟩
+
+/-- **A lane that ends finite has the words and the count of the loop over one pair**, whatever the
+table has. The pair loop takes the rows in which both columns have a number. -/
+theorem held_words {n : Nat}
+    (e : Near (pair (held K state count y)) (codeLane (ops inv) SharedCorrWords.one mx my u v n).2)
+    (c : held K state count y 5 =
+      BitVec.ofNat 64 (codeLane (ops inv) SharedCorrWords.one mx my u v n).1)
+    (f : SharedCorr.All Float64.finite (pair (held K state count y))) :
+    pair (held K state count y) =
+        (SharedCorr.runMasked (ops inv) u v (fun i => mx i && my i) n).2 ∧
+      held K state count y 5 =
+        BitVec.ofNat 64 (SharedCorr.runMasked (ops inv) u v (fun i => mx i && my i) n).1 := by
+  have word {x v : W64} (e : Tag.d.Same x v) (f : Float64.finite x) : x = v := by
+    rcases e with e | ⟨e, -⟩
+    · exact e
+    · have e : 0x7ff0000000000000 < x.toNat % 2^63 := of_decide_eq_true e
+      have f : x.toNat % 2^63 < 0x7ff0000000000000 := f
+      omega
+  have s : pair (held K state count y) =
+      (codeLane (ops inv) SharedCorrWords.one mx my u v n).2 := by
+    obtain ⟨e1, e2, e3, e4, e5⟩ := e
+    obtain ⟨f1, f2, f3, f4, f5⟩ := f
+    generalize (codeLane (ops inv) SharedCorrWords.one mx my u v n).2 = t at *
+    cases t
+    simp only at e1 e2 e3 e4 e5
+    rw [← word e1 f1, ← word e2 f2, ← word e3 f3, ← word e4 f4, ← word e5 f5]
+  have w : codeLane (ops inv) SharedCorrWords.one mx my u v n =
+      SharedCorr.runMasked (ops inv) u v (fun i => mx i && my i) n :=
+    SharedCorrWords.lane_words inv mx my u v n (s ▸ f)
+  exact ⟨s.trans (congrArg Prod.snd w), c.trans (congrArg (fun q => BitVec.ofNat 64 q.1) w)⟩
+
+end
 
 end Lanes
 
