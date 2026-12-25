@@ -186,8 +186,8 @@ proposal for these filters among SciPy's issues and pull requests. That does not
 
 ## Limits
 
-- [SciPy PR 27355](https://github.com/scipy/scipy/pull/27355) (open) would change the results of `uniform_filter1d` with a compensated sum. If it is merged, "the same
-  bits" refers to another function there. Lines side by side would still apply, and the gain would have to be measured again. The gaussian and the spline filter do not depend on it.
+- [SciPy PR 27355](https://github.com/scipy/scipy/pull/27355) proposed compensated summation for `uniform_filter1d`. It closed without a merge.
+  A change to the recurrence would require new proofs and timings. Gaussian and spline filters are independent of it.
 - One machine (Zen 5), one compiler (GCC 14, SSE2) and one thread. Other caches, MSVC and wider vectors are not measured. On Arm there is only the screen below.
 - **On Apple silicon, one screen.** An Apple M5 with Apple's Clang 21.0.0, the same source with and without the patch, five rounds with three seeds, two link orders, in the same output. The images of 1080 x 1920 and larger ran 1.6 to 4.7 times as fast, `gaussian_filter` 1.6 to 4.0,
   `uniform_filter` 1.6 to 4.7 and `spline_filter` 2.7 to 3.9 times. Arrays with fewer than 16 lines along every axis stayed the same. **The machine was not quiet**: its load rose from 1.6 to 8.3 during the three minutes, from other processes.

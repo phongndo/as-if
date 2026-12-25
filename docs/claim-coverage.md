@@ -135,6 +135,8 @@ exploratory observation to an established result.
 
 | Pages | Why they are separate |
 | --- | --- |
+| [Research questions](research.md) | Synthesis of CLM-063 through CLM-068, CLM-115 and CLM-120. Check each original study before citing it. |
+| [Ordered reduction](upstream/ordered-reduction.md), [filtering lines](upstream/ndimage-lines.md), [IQ3 files](upstream/gguf-iq.md) | Draft discussions for CLM-066, CLM-068, CLM-115, CLM-118 and CLM-120i. No upstream acceptance or release is implied. |
 | [Activation gates](actgate.md) | Conditional arithmetic and counterexamples. No archived timing. |
 | [Exp2](exp2-rounding.md), [normal CDF](gaussian-rounding.md), [tails](math-tails.md), [small sine](tiny-sinpi.md) | Boundary cases and supporting arguments. Check the stated domain and reference for each witness. |
 | [Greedy decoding](greedy-data.md), [multicore](team-data.md) | Measurement appendices. The reports define the baselines. |

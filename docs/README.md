@@ -8,6 +8,11 @@ which gives its status, its limits and the command that checks it.
 Each study states its own assumptions. A result about one kernel does not
 extend to a whole model.
 
+For independent review, start with [three research questions](research.md).
+The proposed changes for [LLVM](upstream/ordered-reduction.md),
+[SciPy](upstream/ndimage-lines.md) and [llama.cpp](upstream/gguf-iq.md)
+include the remaining tests for each recipient.
+
 ## Using this directory
 
 | Page | Contents |

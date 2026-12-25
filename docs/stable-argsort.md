@@ -34,12 +34,10 @@ for (p = 0; p < passes; ++p)                                  /* 8 bits at a tim
 One million numbers need 32 bits of the key and four passes. No pass reads the keys again. If two keys
 agree in all leading bits that fitted, the patch sorts that run of words again by the whole key.
 
-<!-- TODO(lead): the results from the archived sessions: the calls, each library function, the default argsort
-as the price of a stable order, and Polars. The next paragraph belongs to the result. Its three numbers are
-from an exploratory run and must come from the archived sessions too. -->
-
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/argsort-plan.md) fixes the comparisons and limits. Numbers of speed on this page are from exploratory runs until then. The tables of the
-sessions will follow here and [below](#what-gets-slower).
+**Exploratory only.** No accepted timing session supports a speed claim.
+The [plan](../benchmarks/argsort-plan.md) gives the comparisons and limits.
+The [slow cases](#what-gets-slower) remain relevant even when a faster case
+looks promising.
 
 **Nearly sorted arrays of 512 to 5,000 numbers get slower.** In NumPy the worst of them took 14% longer (0.88 of the speed, for 512 numbers
 that go up and then down). In a small C library with the same code 5,000 numbers in 32 sorted parts took 1.4 times as long (0.70), and in 64 parts 1.2 times (0.83). One million numbers in sixteen sorted chunks gain nothing (0.99). The patch
@@ -51,9 +49,6 @@ Sorted chunks put together are what many people use a stable sort for, and array
 numbers of this kind lose. So do others of that length that are nearly sorted. Timsort finds the sorted runs
 and merges them quickly. The patch needs time to see that it should leave the array to timsort. It rarely
 takes the radix passes by mistake: of all arrays that the plan lists for this class, for 2 of 600 with small shifts.
-
-<!-- TODO(lead): the table that `python3 -B benchmarks/argsort_evidence.py` prints for this class, with the
-time of one array, and its worst ratio. The plan fixed the class and its limit of 0.70 before the sessions. -->
 
 **Large arrays of sorted chunks can lose too, by the place of the code.** Timsort's merge has the same
 instructions with and without the patch. NumPy's own build puts it at byte 48 of a cache line without the
@@ -142,11 +137,8 @@ the heap, at any multiple of 16. In a test, the distance between the input and t
 bytes, moved the time of stock NumPy by 0 to 3%, and the ratio of the two builds hardly.
 
 **New memory costs time.** A program that sorts once gets its memory from the system, page by page, and the
-patch needs more of it than timsort. The sessions let the process keep its memory. Seven calls will run again
-in processes that give it back after each call.
-
-<!-- TODO(lead): the second table that `python3 -B benchmarks/argsort_evidence.py` prints. The plan fixed the
-limit of 0.85 for these calls before we had timed any of them. -->
+patch needs more of it than timsort. The [plan](../benchmarks/argsort-plan.md) separates memory reuse from calls
+in processes that give memory back after each call. There is no accepted comparison here.
 
 ## On Arm, a screen
 

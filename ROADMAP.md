@@ -12,8 +12,12 @@ holds the current status of every result mentioned here.
    functions](docs/math64-lean.md) with at least 2⁶⁴ inputs, which no run can cover: five of
    two or three binary32 arguments, 28 of one binary64 argument and five of two or three
    binary64 arguments. For these 38 it also proves that C defines every operation.
-   *Next step:* the translation from C to Lean, the compiler and the vector versions
-   are not part of these proofs, and no theorem bounds the work of a slow path.
+   The [linked CPU images](docs/machine-code.md) have separate proofs for the
+   38 larger-domain functions and the 101 binary32 entry points on x86-64 and
+   AArch64. The proof starts from those bytes and assumes the machine model.
+   *Next step:* test the binary32 proofs with changed instructions, keeping
+   decoded changes separate from unsupported instructions. The translation
+   from C, other builds and the time spent on slow paths remain open.
 
 2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
    CUDA build return the scalar words on [every
