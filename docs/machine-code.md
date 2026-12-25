@@ -906,6 +906,32 @@ at its limit of heartbeats. They are **unknown**, not found:
 The last column is about the runs of [LinesConcrete.lean](../tests/machine/LinesConcrete.lean), as for the
 [line filters](#line-filters): the theorem is false for the changed code.
 
-So **no run shows that these proofs refuse a swap of an addition and a subtraction**. The changes of one
-bit each are not run yet on either machine.
+So **no run shows that these proofs refuse a swap of an addition and a subtraction**.
 Because of the unknown ones `python3 -B tests/machine/lines.py UniformGroups` ends with status 2.
+
+[bits.py](../tests/machine/bits.py) with `x86 arm64` changes each bit of the code, one at a time. It runs
+no proof. The executor computes the programs that the theorem is about, from the start and from the head
+of each loop, for the right code and for the changed one:
+
+| Machine | Changes | Other programs, or a stop | The same programs |
+|---|---:|---:|---:|
+| x86-64 | 6,800 | 6,612 | 188 |
+| AArch64 | 4,192 | 4,112 | 80 |
+
+The test has a list of the 268 changes with the same programs, each with its reason, and fails if a run
+finds another set. In all of them the changed code does the same for the caller, or nothing reaches it:
+
+| Machine | Changes | Reason |
+|---|---:|---|
+| x86-64 | 120 | Two paddings behind a jump, at `0x106e` and `0x1123` |
+| x86-64 | 50 | The operand of the `nop` in front of a loop, at `0x10bc` and `0x11e8` |
+| x86-64 | 11 | The bit R of the prefix, which these instructions ignore |
+| x86-64 | 5 | Another form of the `xor` of a register with itself |
+| x86-64 | 2 | A jump to the `nop` in front of the loop, and not behind it |
+| AArch64 | 32 | A shift by 0 of another kind |
+| AArch64 | 30 | Another way to clear a vector register |
+| AArch64 | 14 | The same step or the same constant in another form |
+| AArch64 | 4 | A register changes too whose value nothing reads |
+
+The four swaps above are changes of one bit as well, and each gives other programs. This shows that the
+executor sees a change. It does not show that the proof fails.

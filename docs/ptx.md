@@ -119,6 +119,13 @@ also did not look at the type of a register in `.reg` or at the word after `.pra
 tracked files found none of these spellings, so no theorem changed. Changes of single bits in the text of
 four functions had shown the first and the last of the five.
 
+[bits.py](../tests/machine/bits.py) now changes each bit of these four texts, one at a time. Of 95,712
+changes 11,524 give the same programs in Lean. Of these `ptx_rules.py` refuses 205, such as a missing
+`cvta`, and accepts those in comments and 39 others. These are in a list with their reasons: more
+registers are declared than used, or the line of a `.pragma` becomes a comment. The test runs no proof, so
+it does not show that a proof fails for the other changes. It says nothing about other functions or about
+`ptxas`.
+
 **One step beyond the manual.** `asif_m64_ln_term` takes the addresses of two parameters with `mov`,
 chooses one with `selp` and reads it with `ld.param`. The manual puts such an address into the `.local`
 space (5.1.6.4, 9.7.10) and calls an access through another space undefined (6.4.1). `Insn.lean` says
