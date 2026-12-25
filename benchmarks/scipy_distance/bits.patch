@@ -1,0 +1,414 @@
+Count rows of zeros and ones in bits in pdist and cdist of scipy.spatial.distance.
+For SciPy 1.18.1 and its main branch at 7c9d9f73b1fc774b38c97dd396bbbb2a85b1aed0.
+On main these files are in scipy/spatial/distance/src: patch -p4 -d scipy/spatial/distance/src
+SciPy's license is in notices/scipy.txt.
+
+--- a/scipy/spatial/src/distance_bits.h
++++ b/scipy/spatial/src/distance_bits.h
+@@ -0,0 +1,176 @@
++#pragma once
++
++#include <algorithm>
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++#include "distance_metrics.h"
++#include "function_ref.h"
++#include "views.h"
++
++// Distances between rows of zeros and ones, 64 columns at a time.
++//
++// Rows are packed into words of 64 bits. For each pair, the ones that both rows have in
++// common are counted. Together with the number of ones in each row this gives the
++// PairCounts, from which a metric computes the distance with its formula for weights.
++
++// Rows are stored in groups of this many, so that the loops over a group can use vectors
++constexpr intptr_t bit_lanes = 8;
++
++// Counts the ones in each byte
++inline uint64_t count_bytes(uint64_t v) {
++    v -= (v >> 1) & 0x5555555555555555u;
++    v = (v & 0x3333333333333333u) + ((v >> 2) & 0x3333333333333333u);
++    return (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0fu;
++}
++
++inline uint64_t sum_bytes(uint64_t v) {
++    v = (v & 0x00ff00ff00ff00ffu) + ((v >> 8) & 0x00ff00ff00ff00ffu);
++    v += v >> 16;
++    v += v >> 32;
++    return v & 0xffff;
++}
++
++template <typename T>
++bool is_zero_or_one(T value) {
++    return (value == 0) | (value == 1);
++}
++
++// NumPy takes every byte of a boolean array that is not zero for true
++inline bool is_zero_or_one(unsigned char) {
++    return true;
++}
++
++class BitMatrix {
++public:
++    intptr_t num_rows = 0, num_cols = 0, num_words = 0;
++    std::vector<intptr_t> ones;  // in each row
++
++    // Returns false if there are other values than zero and one
++    template <typename T>
++    bool pack(StridedView2D<const T> x) {
++        num_rows = x.shape[0];
++        num_cols = x.shape[1];
++        num_words = (num_cols + 63) / 64;
++        words_.assign((num_rows + bit_lanes - 1) / bit_lanes * bit_lanes * num_words, 0);
++        ones.assign(num_rows, 0);
++        for (intptr_t i = 0; i < num_rows; ++i) {
++            uint64_t* row = words_.data() + offset(i);
++            for (intptr_t j = 0; j < num_words; ++j) {
++                const intptr_t begin = 64 * j;
++                const intptr_t count = std::min<intptr_t>(num_cols - begin, 64);
++                uint64_t word;
++                if (!pack_word(&x(i, begin), x.strides[1], count, word)) {
++                    return false;
++                }
++                row[j * bit_lanes] = word;
++                ones[i] += sum_bytes(count_bytes(word));
++            }
++        }
++        return true;
++    }
++
++    void copy_row(intptr_t i, uint64_t* out) const {
++        const uint64_t* row = words_.data() + offset(i);
++        for (intptr_t j = 0; j < num_words; ++j) {
++            out[j] = row[j * bit_lanes];
++        }
++    }
++
++    // Counts the columns with a one in x and in each row of the group that begins at row i
++    void count_common(const uint64_t* x, intptr_t i, uint64_t* common) const {
++        const uint64_t* y = words_.data() + offset(i);
++        uint64_t sums[bit_lanes] = {};
++        for (intptr_t begin = 0; begin < num_words; begin += 31) {
++            // A byte has room for the ones of 31 words, at most 8 in each
++            const intptr_t end = std::min<intptr_t>(begin + 31, num_words);
++            uint64_t bytes[bit_lanes] = {};
++            for (intptr_t j = begin; j < end; ++j) {
++                for (intptr_t k = 0; k < bit_lanes; ++k) {
++                    bytes[k] += count_bytes(x[j] & y[j * bit_lanes + k]);
++                }
++            }
++            for (intptr_t k = 0; k < bit_lanes; ++k) {
++                sums[k] += sum_bytes(bytes[k]);
++            }
++        }
++        std::copy(sums, sums + bit_lanes, common);
++    }
++
++private:
++    std::vector<uint64_t> words_;
++
++    // Of the first word of row i. The next words follow at distances of bit_lanes.
++    intptr_t offset(intptr_t i) const {
++        return i / bit_lanes * bit_lanes * num_words + i % bit_lanes;
++    }
++
++    // Packs up to 64 columns. Which bit a column gets does not matter, as it is the same in
++    // all rows.
++    template <typename T>
++    static bool pack_word(const T* x, intptr_t stride, intptr_t count, uint64_t& word) {
++        unsigned char ones[64] = {}, other = 0;
++        if (stride == 1) {
++            for (intptr_t j = 0; j < count; ++j) {
++                ones[j] = x[j] != 0;
++                other |= !is_zero_or_one(x[j]);
++            }
++        } else {
++            for (intptr_t j = 0; j < count; ++j) {
++                ones[j] = x[j * stride] != 0;
++                other |= !is_zero_or_one(x[j * stride]);
++            }
++        }
++        word = 0;
++        for (int k = 0; k < 8; ++k) {
++            uint64_t eight;
++            std::memcpy(&eight, ones + 8 * k, 8);
++            word |= eight << k;
++        }
++        return !other;
++    }
++};
++
++template <typename T>
++using CountsDistanceFunc = FunctionRef<
++    void(StridedView2D<T>, StridedView2D<const T>, StridedView2D<const T>,
++         PairCounts<T>)>;
++
++template <typename T>
++class BitDistances {
++public:
++    BitDistances(const BitMatrix& x, const BitMatrix& y):
++        x_(x), y_(y), row_(x.num_words), common_(y.num_rows + bit_lanes),
++        counts_(4 * y.num_rows) {
++    }
++
++    // Distances of row i of x to the rows begin, begin + 1, ... of y
++    void compute(T* out, intptr_t i, intptr_t begin, CountsDistanceFunc<T> f) {
++        x_.copy_row(i, row_.data());
++        for (intptr_t j = begin / bit_lanes * bit_lanes; j < y_.num_rows; j += bit_lanes) {
++            y_.count_common(row_.data(), j, &common_[j]);
++        }
++
++        const intptr_t num_pairs = y_.num_rows - begin;
++        T* both = counts_.data();
++        T* only_x = both + num_pairs;
++        T* only_y = only_x + num_pairs;
++        T* neither = only_y + num_pairs;
++        const intptr_t x_ones = x_.ones[i];
++        for (intptr_t j = 0; j < num_pairs; ++j) {
++            const intptr_t common = common_[begin + j];
++            const intptr_t y_ones = y_.ones[begin + j];
++            both[j] = static_cast<T>(common);
++            only_x[j] = static_cast<T>(x_ones - common);
++            only_y[j] = static_cast<T>(y_ones - common);
++            neither[j] = static_cast<T>(y_.num_cols - x_ones - y_ones + common);
++        }
++        f({{{num_pairs, 1}}, {{1, 0}}, out}, {}, {}, {both, only_x, only_y, neither});
++    }
++
++private:
++    const BitMatrix &x_, &y_;
++    std::vector<uint64_t> row_, common_;
++    std::vector<T> counts_;
++};
+--- a/scipy/spatial/src/distance_metrics.h
++++ b/scipy/spatial/src/distance_metrics.h
+@@ -170,4 +170,31 @@ void transform_reduce_2d_(
+ }
+ 
++// For pairs of rows of zeros and ones: the number of columns with a one in both rows, only
++// in the row of x, only in the row of y, and in neither
++template <typename T>
++struct PairCounts {
++    const T *both, *only_x, *only_y, *neither;
++};
++
++// The columns of such a pair are of four kinds. The distance is that of four columns, each
++// with the number of its kind as weight. This needs finite terms, as a kind may have no
++// column, and it is exact as long as the terms are whole numbers. out is contiguous.
++template <int ilp_factor=2, typename T,
++          typename TransformFunc,
++          typename ProjectFunc,
++          typename ReduceFunc>
++void transform_reduce_2d_(
++    StridedView2D<T> out, StridedView2D<const T>, StridedView2D<const T>,
++    PairCounts<T> count, const TransformFunc& map,
++    const ProjectFunc& project, const ReduceFunc& reduce) {
++    for (intptr_t i = 0; i < out.shape[0]; ++i) {
++        auto acc = map(T(1), T(1), count.both[i]);
++        acc = reduce(acc, map(T(1), T(0), count.only_x[i]));
++        acc = reduce(acc, map(T(0), T(1), count.only_y[i]));
++        acc = reduce(acc, map(T(0), T(0), count.neither[i]));
++        out.data[i] = project(acc);
++    }
++}
++
+ struct MinkowskiDistance {
+     double p_;
+@@ -373,6 +400,6 @@ struct HammingDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -419,6 +446,6 @@ struct DiceDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -465,6 +492,6 @@ struct JaccardDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -511,6 +538,6 @@ struct RogerstanimotoDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -558,6 +585,6 @@ struct RussellRaoDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -604,6 +631,6 @@ struct SokalsneathDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+@@ -655,6 +682,6 @@ struct YuleDistance {
+     }
+ 
+-    template <typename T>
+-    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, StridedView2D<const T> w) const {
++    template <typename T, typename Weights>  // Weights may be PairCounts<T>
++    void operator()(StridedView2D<T> out, StridedView2D<const T> x, StridedView2D<const T> y, Weights w) const {
+         transform_reduce_2d_<2>(out, x, y, w, [](T x, T y, T w) INLINE_LAMBDA {
+             Acc<T> acc;
+--- a/scipy/spatial/src/distance_pybind.cpp
++++ b/scipy/spatial/src/distance_pybind.cpp
+@@ -8,4 +8,5 @@
+ #include "views.h"
+ #include "distance_metrics.h"
++#include "distance_bits.h"
+ 
+ #include <sstream>
+@@ -481,4 +482,104 @@ py::dtype promote_type_real(const py::dt
+     } while (0)
+ 
++// Whether a metric can compute distances from the counts of rows of zeros and ones
++template <typename Func, typename T>
++constexpr bool accepts_counts = std::is_invocable_v<
++    Func&, StridedView2D<T>, StridedView2D<const T>, StridedView2D<const T>,
++    PairCounts<T>>;
++
++bool is_bool(const py::array& x) {
++    return dtype_num(x.dtype()) == NPY_BOOL;
++}
++
++// With few columns the other loops are faster
++constexpr intptr_t bits_least_cols = 48, bits_least_pairs = 100;
++
++// Whether to read the rows. Types other than bool may turn out to hold other values than
++// zero and one, and then the packing was in vain. So it is done only if there are many
++// pairs for each row.
++bool bits_pay(intptr_t num_pairs, intptr_t num_rows, bool all_bool) {
++    return all_bool || num_pairs >= num_rows * bits_least_pairs;
++}
++
++// Whether the memory of two arrays may overlap, from its bounds
++bool may_share_memory(const py::array& a, const py::array& b) {
++    const auto bounds = [](const py::array& x) {
++        auto begin = reinterpret_cast<uintptr_t>(x.data());
++        auto end = begin + x.itemsize();
++        for (intptr_t i = 0; i < x.ndim(); ++i) {
++            const intptr_t extent = (x.shape(i) - 1) * x.strides(i);
++            (extent < 0 ? begin : end) += extent;
++        }
++        return std::make_pair(begin, end);
++    };
++    const auto a_bounds = bounds(a), b_bounds = bounds(b);
++    return a_bounds.first < b_bounds.second && b_bounds.first < a_bounds.second;
++}
++
++template <typename T>
++bool pack_view(BitMatrix& bits, const py::array& x) {
++    const auto desc = get_descriptor(x);
++    const StridedView2D<const T> view{{{desc.shape[0], desc.shape[1]}},
++                                      {{desc.strides[0], desc.strides[1]}},
++                                      static_cast<const T*>(x.data())};
++    py::gil_scoped_release guard;
++    return bits.pack(view);
++}
++
++// Packs x if all values are zero or one. Otherwise returns false, with x converted to
++// scalar_t. Also returns false if x would change while the distances are written to out,
++// because this shows in the result.
++template <typename scalar_t>
++bool pack_rows(BitMatrix& bits, py::array& x, const py::array& out) {
++    if (is_bool(x)) {
++        return pack_view<npy_bool>(bits, x);
++    }
++    x = npy_asarray<scalar_t>(x, NPY_ARRAY_ALIGNED | NPY_ARRAY_NOTSWAPPED);
++    return !may_share_memory(x, out) && pack_view<scalar_t>(bits, x);
++}
++
++// Computes the distances from bits if this pays and is possible
++template <typename scalar_t>
++bool pdist_bits(py::array& out, py::array& x, CountsDistanceFunc<scalar_t> f) {
++    const intptr_t num_rows = x.shape(0);
++    if (!bits_pay(out.shape(0), num_rows, is_bool(x))) {
++        return false;
++    }
++    BitMatrix bits;
++    if (!pack_rows<scalar_t>(bits, x, out)) {
++        return false;
++    }
++    auto out_data = static_cast<scalar_t*>(out.mutable_data());
++    py::gil_scoped_release guard;
++    BitDistances<scalar_t> distances(bits, bits);
++    for (intptr_t i = 0; i < num_rows - 1; ++i) {
++        distances.compute(out_data, i, i + 1, f);
++        out_data += num_rows - 1 - i;
++    }
++    return true;
++}
++
++template <typename scalar_t>
++bool cdist_bits(py::array& out, py::array& x, py::array& y,
++                CountsDistanceFunc<scalar_t> f) {
++    const intptr_t num_rowsX = x.shape(0), num_rowsY = y.shape(0);
++    if (!bits_pay(num_rowsX * num_rowsY, num_rowsX + num_rowsY,
++                  is_bool(x) && is_bool(y))) {
++        return false;
++    }
++    BitMatrix x_bits, y_bits;
++    if (!pack_rows<scalar_t>(x_bits, x, out) || !pack_rows<scalar_t>(y_bits, y, out)) {
++        return false;
++    }
++    auto out_data = static_cast<scalar_t*>(out.mutable_data());
++    py::gil_scoped_release guard;
++    BitDistances<scalar_t> distances(x_bits, y_bits);
++    for (intptr_t i = 0; i < num_rowsX; ++i) {
++        distances.compute(out_data, i, 0, f);
++        out_data += num_rowsY;
++    }
++    return true;
++}
++
+ template <typename Func>
+ py::array pdist(const py::object& out_obj, const py::object& x_obj,
+@@ -496,4 +597,9 @@ py::array pdist(const py::object& out_ob
+         auto out = prepare_out_argument(out_obj, dtype, out_shape);
+         DISPATCH_DTYPE(dtype, [&]{
++            if constexpr (accepts_counts<Func, scalar_t>) {
++                if (m >= bits_least_cols && pdist_bits<scalar_t>(out, x, f)) {
++                    return;
++                }
++            }
+             pdist_unweighted<scalar_t>(out, x, f);
+         });
+@@ -533,4 +639,9 @@ py::array cdist(const py::object& out_ob
+         auto out = prepare_out_argument(out_obj, dtype, out_shape);
+         DISPATCH_DTYPE(dtype, [&]{
++            if constexpr (accepts_counts<Func, scalar_t>) {
++                if (m >= bits_least_cols && cdist_bits<scalar_t>(out, x, y, f)) {
++                    return;
++                }
++            }
+             cdist_unweighted<scalar_t>(out, x, y, f);
+         });

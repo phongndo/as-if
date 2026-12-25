@@ -102,6 +102,7 @@ extend to a whole model.
 | [Windows along one axis](rank-lines.md) | Can SciPy's median filter use its own 1-D filter for the rows and columns of an image? |
 | [Lines side by side in SciPy](ndimage-lines.md) | Can the 1-D filters of `scipy.ndimage` take 16 lines at a time and return the same bits on x86-64, apart from which of two NaNs survives? |
 | [Images packed into bits in SciPy](morphology-bits.md) | How much faster are the binary functions of `scipy.ndimage`, such as erosion and filling holes, on 64 elements at a time, with the same bytes as the result? |
+| [Boolean distances in SciPy](boolean-distances.md) | Can `pdist` and `cdist` count rows of zeros and ones 64 columns at a time and return the same bytes? Yes in every comparison, but the patch failed its confirming run twice, because tiny calls got slower |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors and on several threads, number for number? |

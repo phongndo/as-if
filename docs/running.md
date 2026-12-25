@@ -153,6 +153,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Windows along one axis](rank-lines.md) | `benchmarks/rank_lines/build.sh`, then `tests/rank_lines.py` and `tests/rank_lines.py --defects`, run by the Python of that build |
 | [Lines side by side in SciPy](ndimage-lines.md) | `benchmarks/scipy_ndimage/build.sh`, or `build.sh main` to test SciPy's main branch too. Then `tests/ndimage_lines.py`, with `--defects` and with `--own` for SciPy's own tests, run by the Python of that build |
 | [Images packed into bits in SciPy](morphology-bits.md) | `benchmarks/scipy_ndimage/morphology.sh`. Then `tests/morphology_bits.py`, with `--defects`, with `--sanitize`, with `--own` for SciPy's own tests, with `--tool` and with `--memory`, run by the Python in `build/ndimage/venv` |
+| [Boolean distances in SciPy](boolean-distances.md) | `python3 -B benchmarks/boolean_distances_screens.py` reads the exploratory record. No session ran, so there is no driver |
 | [Distances in R](r-dist.md) | `python3 -B tests/kernels/r_dist_bits.py`, in part without R. `benchmarks/r_dist/build.sh` builds R for the rest |
 | [Vector distances](array-tile.md) | `python3 -B tests/kernels/array_tile.py kernel SRC` with DuckDB's sources, and `defects` and `duck` |
 | [PyTorch's random fills](torch-rng.md) | `benchmarks/pytorch/build-rng.sh`, then `tests/kernels/torch_rng.py` with `calls`, `inputs`, `forced` and `defects`, run by the Python of that build |
