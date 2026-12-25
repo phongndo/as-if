@@ -972,6 +972,11 @@ check: machine-order
 machine-order: proof
 	python3 -B tests/machine/order.py
 
+.PHONY: machine-stops
+check: machine-stops
+machine-stops: proof
+	python3 -B tests/machine/stops.py
+
 .PHONY: quant-tile
 check: quant-tile
 # The hypotheses about the Q4 tiles can be met, and changed instructions are refused.

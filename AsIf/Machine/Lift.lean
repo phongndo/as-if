@@ -338,42 +338,54 @@ def step (C : Cfg) (off : Nat) (body : List Micro) (st : St) (k : St → Prog) :
       mark n off (info st (((body.drop n).take 1).flatMap microRegs))
   else micros C body st k
 
-def finish (off : Nat) (st : St) (pc : Val) (rs : List Nat) : Prog :=
-  match collect st rs with
-  | some l => .stop ⟨pc, l, st.mem⟩
-  | none => mark 5000 off (info st (rs.filter fun r => (st.regs.get r).isNone))
+/-- `p`, or the mark `m` if `p` fails on a path. -/
+def orMark (p m : Prog) : Prog := cond (bad p) m p
 
-/-- `run`, with a mark at each failure. -/
+def finish (off : Nat) (st : St) (pc : Val) (rs : List Nat) : Prog :=
+  orMark (Sym.finish st pc rs)
+    (mark 5000 off (info st (rs.filter fun r => (st.regs.get r).isNone)))
+
+/-- `run`, with a mark at each failure. It has the same cases, and tests/machine/stops.py compares
+the two. -/
 def run (C : Cfg) : Nat → Nat → St → Prog
   | 0, off, _ => mark 4000 off []
   | n+1, off, st =>
+    let after (off' : Nat) (st : St) : Prog :=
+      match C.cut off' with
+      | some rs => finish off st (.image off') rs
+      | none => run C n off' st
+    let enter (c : Call) (st : St) : Prog :=
+      if bad (call C c st fun _ _ => dummy) then
+        mark 2000 off (info st (C.sp :: c.args.map (·.1)))
+      else call C c st after
     let go (off' : Nat) (st : St) : Prog :=
       match C.cut off' with
       | some rs => finish off st (.image off') rs
       | none => match C.calls off' with
-        | some c =>
-          if bad (call C c st fun _ _ => dummy) then
-            mark 2000 off (info st (C.sp :: c.args.map (·.1)))
-          else call C c st fun off' st => match C.cut off' with
-            | some rs => finish off st (.image off') rs
-            | none => run C n off' st
+        | some c => enter c st
         | none => run C n off' st
-    match C.insn off with
+    let split (c : Exp) (st : St) (yes no : Nat) : Prog :=
+      if bad (fork off c st (fun _ => dummy) fun _ => dummy) then
+        mark 1000 off (info st (expRegs c))
+      else fork off c st (go yes) (go no)
+    loosen C off st fun st => match C.insn off with
     | none => mark 3000 off []
     | some i => step C off i.body st fun st =>
-      let flow (e : Exp) (k : SV → St → Prog) : Prog :=
-        if bad (exp e st fun _ _ => dummy) then mark 1000 off (info st (expRegs e)) else exp e st k
       match i.flow with
       | .next => go (off + i.size) st
       | .jump t => go t st
-      | .branch c t => flow c fun v st => match v.tag, v.val with
-        | .word, .const n => cond (Nat.beq (n % 2^64) 0) (go (off + i.size) st) (go t st)
-        | .word, x => .test x (go t st) (go (off + i.size) st)
-        | _, _ => mark 1000 off (info st (expRegs c))
-      | .goto e => flow e fun v st => match v.tag, v.val with
-        | .word, .image t => go t st
-        | .word, x => words C.whole st fun st => finish off st x C.obs
-        | _, _ => mark 1000 off (info st (expRegs e))
+      | .branch c t => split c st t (off + i.size)
+      | .goto a => match Exp.choice a with
+        | some (c, t, e) => split c st t e
+        | none => settle a st fun st =>
+          if bad (exp a st fun _ _ => dummy) then mark 1000 off (info st (expRegs a))
+          else exp a st fun v st => match v.tag, v.val with
+            | .word, .image t => go t st
+            | .word, .node i => match C.import? i with
+              | some p => enter p.2.2 st
+              | none => words C.whole st fun st => finish off st (.node i) C.obs
+            | .word, x => finish off st x C.obs
+            | _, _ => mark 1000 off (info st (expRegs a))
 
 def fails : Prog → List (Nat × Nat × List Val)
   | .need (.pre c l) (.fail off) => [(off, c, l)]
@@ -435,11 +447,18 @@ def reason (C : Cfg) : Nat × Nat × List Val → String
         else "?"
     s!"{hex off}: {what}" ++ (if l.isEmpty then "" else s!"\n    where {showInfo l}")
 
-def report (C : Cfg) (tags : List (Nat × Tag)) (fuel : Nat) : String :=
-  let p := run C fuel C.entry ⟨start tags 112, match C.link with
+/-- `Cfg.prog`, with a mark at each failure. -/
+def prog (C : Cfg) (tags : List (Nat × Tag)) (fuel : Nat) : Prog :=
+  run C fuel C.entry ⟨startOf C.depth tags 112, match C.link with
     | some _ => []
     | none => [⟨.node C.sp, 8, some ⟨.word, 64, .node 127⟩⟩], 128⟩
+
+/-- The reasons for the failures in a program with marks. -/
+def reasons (C : Cfg) (p : Prog) : String :=
   "\n".intercalate (((fails p).map (reason C)).eraseDups)
+
+def report (C : Cfg) (tags : List (Nat × Tag)) (fuel : Nat) : String :=
+  reasons C (prog C tags fuel)
 
 /-- The conditions of `Cfg.checks` that fail. -/
 def why (C : Cfg) (c : Call) (p : Prog) : String :=

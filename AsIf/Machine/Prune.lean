@@ -346,6 +346,10 @@ end
 /-- What `short_program` evaluates. -/
 def shortRun (C : Cfg) (c : Call) (fuel : Nat) : Prog := prune Seen.start (C.prog c.args fuel)
 
+/-- Why the executor stops on the paths that `prune` leaves. -/
+def shortWhy (C : Cfg) (c : Call) (fuel : Nat) : String :=
+  Diag.reasons C (prune Seen.start (Diag.prog C c.args fuel))
+
 open Lean Meta Elab Command Term in
 /-- `short_program F cfg call fuel` is `lift_program F cfg call fuel` for the program that `prune`
 makes. -/
@@ -373,8 +377,11 @@ elab "short_program " id:ident ppSpace cfg:term:max ppSpace call:term:max ppSpac
   let c ← term (← mkArrow callT (Lean.mkConst ``Cfg)) cfg
   let c := (mkApp c d).headBeta
   let n := mkRawNatLit fuel.getNat
-  let p ← evalAs Prog progT (mkApp3 (Lean.mkConst ``shortRun) (← plainCallees c) d n)
-  if Diag.bad p then throwError "the executor stops: use `lift_program` to see where"
+  let plain ← plainCallees c
+  let p ← evalAs Prog progT (mkApp3 (Lean.mkConst ``shortRun) plain d n)
+  if Diag.bad p then
+    let s ← evalAs String (Lean.mkConst ``String) (mkApp3 (Lean.mkConst ``shortWhy) plain d n)
+    throwError "the executor stops{indentD s}"
   let q ← define `prog progT (literal p) false
   let run := mkApp3 (Lean.mkConst ``Cfg.prog) c (mkApp (Lean.mkConst ``Call.args) d) n
   addRfl (base ++ `prog_eq) (mkApp2 (Lean.mkConst ``prune) (Lean.mkConst ``Seen.start) run) q

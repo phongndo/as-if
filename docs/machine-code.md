@@ -110,6 +110,15 @@ proof only names something that is gone with the change, which shows less. The s
 not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
 proof: only its definition, the examples beside it and a reader guard it.
 
+If the executor stops, `lift_program` and `short_program` say at which instruction and why. This message
+comes from a second copy of the executor in Lift.lean, `Diag.run`, which no proof uses.
+[stops.py](../tests/machine/stops.py) runs both copies on ten small functions that need its cases,
+and requires the same ends and the right place in the message. Then it takes five cases out of the
+second copy, one at a time, and requires that the function for that case fails.
+`stops.py --library`, which is run by hand, compares the two for the programs of `lift_program`,
+`short_program` and `ptx_lift` in the library, each with three amounts of fuel: its own, 7 and 60.
+It does not compare the functions with `lift_loops`.
+
 ### Limits
 
 - Not modeled: timing, interrupts, sticky exception flags, writes of other threads.
