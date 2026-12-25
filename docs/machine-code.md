@@ -576,7 +576,8 @@ above says. The image is built without fused products and without vectorizing. C
 SciPy for a Mac, and there a line in a group and a single line can differ
 [in the last bits](ndimage-lines.md#findings). The copies between the array and the buffers have no
 theorem from bytes.
-The loop over groups of the uniform filter is also proved from SciPy's own C code, [below](#the-uniform-filter-of-scipy).
+The loop over groups of the uniform filter is also proved from the C code of our patch for SciPy,
+[below](#the-uniform-filter-of-scipy).
 
 The hypotheses can hold together. For [each of the four functions above](../AsIf/X86/Lines/Witness.lean) there
 is a state right before the call, with the arrays and the filter in memory, in which all of them hold.
@@ -871,8 +872,9 @@ lengths to 2^40 and up to 2^20 doubles on each side of a line of the input buffe
 - **Which NaN comes out is open.** On x86-64 and AArch64 it depends on the order of the operands, and
   the patch can keep another NaN than SciPy.
 - The four functions of the [line filters](#line-filters) above are a stand-in with scalar code. This
-  function is SciPy's own C code, with two doubles in each instruction. The correlation and the spline
-  filter of the patch have no theorem about SciPy's own code.
+  function is the C code of [our patch](../benchmarks/scipy_ndimage/lines.patch) for SciPy, word for
+  word, with two doubles in each instruction. The correlation and the spline filter of the patch have
+  no theorem about their own C code.
 
 #### The same bytes as in SciPy's file
 
