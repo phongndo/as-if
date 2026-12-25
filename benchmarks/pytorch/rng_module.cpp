@@ -1,5 +1,6 @@
-// A Python module that switches the CPU kernels of an unmodified PyTorch wheel between its own and the
-// block kernels, by writing the pointers that DispatchStub caches. So both arms run in one process
+// A Python module that switches the CPU kernels of an unmodified PyTorch wheel between its own (stock), the
+// same source compiled here (unpatched) and the block kernels, by writing the pointers that DispatchStub
+// caches. So all arms run in one process
 // behind the same dispatcher, and PyTorch need not be built.
 #include <Python.h>
 #include <bits/stdc++.h>
@@ -40,7 +41,9 @@ PyObject* use(PyObject*, PyObject* name) {
   const std::map<std::string, RngKernels> sets = {{"stock-DEFAULT", STOCK(DEFAULT)}, {"stock-AVX2", STOCK(AVX2)},
                                                   {"stock-AVX512", STOCK(AVX2)}, {"trap", {trap, trap, trap, trap, trap}},
                                                   {"block-DEFAULT", rng_kernels_DEFAULT}, {"block-AVX2", rng_kernels_AVX2},
-                                                  {"block-AVX512", rng_kernels_AVX512}};
+                                                  {"block-AVX512", rng_kernels_AVX512},
+                                                  {"unpatched-DEFAULT", rng_own_DEFAULT}, {"unpatched-AVX2", rng_own_AVX2},
+                                                  {"unpatched-AVX512", rng_own_AVX2}};
   const char* s = PyUnicode_AsUTF8(name);
   const auto found = s ? sets.find(s) : sets.end();
   if (found == sets.end()) {

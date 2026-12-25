@@ -162,7 +162,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Boolean distances in SciPy](boolean-distances.md) | `python3 -B benchmarks/boolean_distances_screens.py` reads the exploratory record. No session ran, so there is no driver |
 | [Distances in R](r-dist.md) | `python3 -B tests/kernels/r_dist_bits.py`, in part without R. `benchmarks/r_dist/build.sh` builds R for the rest |
 | [Vector distances](array-tile.md) | `python3 -B tests/kernels/array_tile.py kernel SRC` with DuckDB's sources, and `defects` and `duck` |
-| [PyTorch's random fills](torch-rng.md) | `benchmarks/pytorch/build-rng.sh`, then `tests/kernels/torch_rng.py` with `calls`, `inputs`, `forced` and `defects`, run by the Python of that build |
+| [PyTorch's random fills](torch-rng.md) | `benchmarks/pytorch/build-rng.sh`, then `tests/kernels/torch_rng.py` with `calls`, `inputs`, `refused`, `fork`, `flush`, `threads`, `own`, `macro`, `sanitize` and `defects`, run by the Python of that build |
 | [Sorts on XLA's GPU backend](xla-sorts.md#repeat-it) | `benchmarks/xla_sorts/build.sh`, then `benchmarks/xla_sorts/inputs.py` and `check.py`, run by the Python of a JAX nightly build. No GPU needed |
 | [Sorts in cuDF](cudf-sorts.md#repeat-it) | `benchmarks/cudf_sorts/batch.py`, run by Python 3.12 with cuDF 26.12.0. Needs an NVIDIA GPU |
 | [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |

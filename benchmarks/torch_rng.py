@@ -1,4 +1,4 @@
-"""Time PyTorch's CPU random fills with the wheel's kernels and with the block kernels.
+"""Time PyTorch's CPU random fills with the wheel's kernels, with its source compiled here, and with the block kernels.
 
 See torch-rng-plan.md. --check compares every output without timing. The kernels come from
 benchmarks/pytorch/build-rng.sh, and its Python runs this file:
@@ -7,8 +7,10 @@ benchmarks/pytorch/build-rng.sh, and its Python runs this file:
 
 import argparse
 import ctypes as ct
+import functools
 import hashlib
 import importlib.util
+import math
 import os
 import sys
 import time
@@ -29,10 +31,12 @@ except ModuleNotFoundError:  # torch_rng_evidence.py needs only the names
 BUILD = Path(os.environ.get("OUT", "build/torch-rng"))
 SOURCES = Path(__file__).with_name("pytorch")
 FILES = (
-    *("BlockRandom.h", "block_random.patch", "build-rng.sh"),
+    *("BlockRandom.h", "block_random.patch", "build-rng.sh", "plain.py"),
     *("rng_kernels.cpp", "rng_kernels.h", "rng_module.cpp"),
 )
 SEEDS = (11, 29, 47)
+# The wheel, and PyTorch's own source with the compiler and the flags of the patched kernels
+BASELINES = ("stock", "unpatched")
 LAYOUTS = ("rng", "rng-alt")
 F32, F64, BF16 = "float32", "float64", "bfloat16"
 FILLS = {
@@ -146,6 +150,7 @@ def built():
     return {"compiler": compiler.removeprefix("# "), "sha256": want}
 
 
+@functools.cache
 def load(path):
     spec = importlib.util.spec_from_file_location("rng", Path(path).resolve())
     if spec is None or spec.loader is None:
@@ -228,18 +233,27 @@ def same(a, b):
     )
 
 
-def pair(session, label, seed, name, source, out, measure, units):
-    measure("stock", 1)
+def pair(session, label, seed, name, source, baseline, out, measure, units):
+    measure(baseline, 1)
     want = bytes(out.view)
     if session:
         session.pair(
-            label, seed, name, source, want, out, "stock", "block", measure, units=units
+            label,
+            seed,
+            name,
+            source,
+            want,
+            out,
+            baseline,
+            "block",
+            measure,
+            units=units,
         )
         return
     out.view[:] = bytes(255 - b for b in want)
     measure("block", 1)
     if out.view != want:
-        raise ValueError(f"{label} {name} seed {seed}: outputs differ")
+        raise ValueError(f"{label} {name} seed {seed}: other output than {baseline}")
 
 
 def controls(module, work):
@@ -263,17 +277,22 @@ def controls(module, work):
     return found
 
 
+def identity(kind, shape, seed):
+    """What an archive keeps of a workload: a hash of its fill or program, size and seed, and the units of one time."""
+    return digest(f"{kind} {shape} {seed}".encode()), math.prod(shape)
+
+
 def drive(session, todo, copies):
-    for layout, work in todo:
+    for layout, baseline, work in todo:
         label = layout.replace("rng", "bench-rng")
         for seed in SEEDS:
             module = load(copies.path(layout, seed))
             if module.avx512():
                 raise ValueError("the wheel has AVX-512 kernels of its own")
             for name, capability, kind, *shape in work:
-                source = digest(f"{kind} {shape} {seed}".encode())
+                source, _ = identity(kind, shape, seed)
                 make = fill if shape else program
-                pair(session, label, seed, name, source,
+                pair(session, label, seed, name, source, baseline,
                      *make(module, capability, kind, *shape, seed))  # fmt: skip
 
 
@@ -287,15 +306,12 @@ def groups():
     return [*pieces, [p for p in rest if p[0] in long]]
 
 
-PARTS = 18
+def plan(baselines=BASELINES):
+    """The parts of a session: link order, baseline and workloads."""
+    return [(x, b, g) for x in LAYOUTS for b in baselines for g in groups()]
 
 
-def plan(part=None):
-    """Link orders with their workloads: those of one part, or all."""
-    if part is None:
-        return [(layout, [w for g in groups() for w in g]) for layout in LAYOUTS]
-    layout, group = divmod(part, PARTS // 2)
-    return [(LAYOUTS[layout], groups()[group])]
+PARTS = len(plan())
 
 
 def main():
@@ -314,15 +330,17 @@ def main():
     if a.part is not None and not 0 <= a.part < PARTS:
         p.error("no such part")
     torch.set_num_threads(1)
-    todo = plan(a.part)
+    todo = plan() if a.part is None else [plan()[a.part]]
     if a.only:
-        todo = [(x, [w for w in work if w[0] in a.only]) for x, work in todo]
+        todo = [(*x, [w for w in work if w[0] in a.only]) for *x, work in todo]
     stamp = built()
-    libs = [BUILD / f"{layout}.so" for layout, _ in todo]
+    layouts = list(dict.fromkeys(layout for layout, *_ in todo))
+    libs = [BUILD / f"{layout}.so" for layout in layouts]
     copies = fresh_libraries(libs, SEEDS, directory=BUILD / "fresh")
-    if any(copies.digests[x] != stamp["sha256"][f"{x}.so"] for x, _ in todo):
+    if any(copies.digests[x] != stamp["sha256"][f"{x}.so"] for x in layouts):
         raise ValueError("a module changed while it was copied")
-    untouched = controls(load(copies.path(todo[0][0], SEEDS[0])), todo[0][1])
+    work = {w[0]: w for *_, work in todo for w in work}
+    untouched = controls(load(copies.path(layouts[0], SEEDS[0])), work.values())
     session = None
     if a.out:
         session = Session(a.out, a.cpu, copies.paths, a.exploratory)
@@ -339,7 +357,7 @@ def main():
     if session:
         session.finish()
     else:
-        print("every workload returns the bytes and the state of the wheel's kernels")
+        print("every workload returns the bytes and the state of both baselines")
         print(f"controls, which never reach them: {untouched}")
 
 

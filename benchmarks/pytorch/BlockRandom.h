@@ -4,32 +4,22 @@
 //
 // The serial kernels call CPUGeneratorImpl::random() once per number. Here a contiguous row takes
 // whole runs of MT19937 state words, and plain loops temper, convert and scale them, so that the
-// compiler can use vectors. For large rows each thread first moves its own copy of the engine to
-// its exact place in the one serial stream.
+// compiler can use vectors. All of it runs on the calling thread, as before.
 //
 // Contract: every number and the generator state afterwards equal those of the serial kernels.
 // So the arithmetic below repeats the expressions of core/TransformationHelper.h.
 
 #include <ATen/CPUGeneratorImpl.h>
-#include <ATen/Parallel.h>
 #include <ATen/core/DistributionsHelper.h>
 #include <ATen/cpu/vec/vec.h>
 #include <ATen/native/TensorIterator.h>
+#include <ATen/native/cpu/Loops.h>
 #include <c10/util/bit_cast.h>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
-#include <memory>
-#include <vector>
-
-#ifndef ATEN_RANDOM_GRAIN
-#define ATEN_RANDOM_GRAIN (1 << 17) // fewest numbers for one thread
-#endif
-#ifndef ATEN_RANDOM_JUMP
-#define ATEN_RANDOM_JUMP 12000 // refreshes of the state that cost as much as one jump
-#endif
+#include <type_traits>
 
 namespace at::native::templates::cpu {
 namespace {
@@ -142,207 +132,40 @@ void runs64(mt19937_data_pod& d, int64_t n, const F& f) {
   }
 }
 
-// ---- jump ahead ----
-//
-// The refresh is linear over GF(2). So x[i + J] is the xor of x[i + k] over the terms t^k of
-// t^J mod p, where p is the characteristic polynomial, of degree 19937 (Haramoto, Matsumoto,
-// Nishimura, Panneton and L'Ecuyer 2008).
-
-constexpr int kDegree = 19937;
-constexpr int kPolyWords = kDegree / 64 + 1;
-using Poly = std::array<uint64_t, 2 * kPolyWords + 2>;
-
-// Exponents of p below 19937, from the formula of Matsumoto and Nishimura (1998), with a = MATRIX_A:
-// p = ((t^623 + t^396)^31 + sum of a_i (t^623 + t^396)^(30 - i)) (t^624 + t^397) + a_31.
-inline const std::vector<int>& characteristic_terms() {
-  static const std::vector<int> terms = [] {
-    std::vector<char> p{1};
-    const auto times = [&p](int high, int low) { // p *= t^high + t^low
-      std::vector<char> r(p.size() + high, 0);
-      for (size_t i = 0; i < p.size(); ++i) {
-        r[i + high] ^= p[i];
-        r[i + low] ^= p[i];
-      }
-      p = std::move(r);
-    };
-    for (int i = 0; i < 31; ++i) {
-      times(MERSENNE_STATE_N - 1, MERSENNE_STATE_M - 1);
-      p[0] ^= (MATRIX_A >> i) & 1;
-    }
-    times(MERSENNE_STATE_N, MERSENNE_STATE_M);
-    p[0] ^= MATRIX_A >> 31;
-    std::vector<int> e;
-    for (int i = 0; i < kDegree; ++i) {
-      if (p[i]) {
-        e.push_back(i);
-      }
-    }
-    return e;
-  }();
-  return terms;
-}
-
-inline void xor_at(Poly& a, int bit, uint64_t v) {
-  a[bit >> 6] ^= v << (bit & 63);
-  if (bit & 63) {
-    a[(bit >> 6) + 1] ^= v >> (64 - (bit & 63));
-  }
-}
-
-// a mod p. The second term of p is t^19314, so no word changes itself.
-inline void reduce(Poly& a) {
-  const auto& terms = characteristic_terms();
-  for (int w = 2 * kPolyWords; w >= kPolyWords; --w) {
-    const uint64_t v = std::exchange(a[w], 0);
-    for (const int e : terms) {
-      xor_at(a, 64 * w - kDegree + e, v);
-    }
-  }
-  constexpr int top = kDegree & 63;
-  const uint64_t v = a[kPolyWords - 1] >> top;
-  a[kPolyWords - 1] &= (uint64_t(1) << top) - 1;
-  for (const int e : terms) {
-    xor_at(a, e, v);
-  }
-}
-
-inline uint64_t spread_bits(uint32_t x) { // bit i moves to bit 2 i, which squares a polynomial
-  uint64_t v = x;
-  v = (v | (v << 16)) & 0x0000ffff0000ffffULL;
-  v = (v | (v << 8)) & 0x00ff00ff00ff00ffULL;
-  v = (v | (v << 4)) & 0x0f0f0f0f0f0f0f0fULL;
-  v = (v | (v << 2)) & 0x3333333333333333ULL;
-  return (v | (v << 1)) & 0x5555555555555555ULL;
-}
-
-inline Poly power_of_t(uint64_t j) { // t^j mod p
-  int s = 0;
-  while ((j >> s) >= kDegree) {
-    ++s;
-  }
-  Poly g{};
-  g[(j >> s) >> 6] = uint64_t(1) << ((j >> s) & 63);
-  while (s-- > 0) {
-    Poly q{};
-    for (int i = 0; i < kPolyWords; ++i) {
-      q[2 * i] = spread_bits(static_cast<uint32_t>(g[i]));
-      q[2 * i + 1] = spread_bits(static_cast<uint32_t>(g[i] >> 32));
-    }
-    if ((j >> s) & 1) {
-      for (int i = 2 * kPolyWords; i > 0; --i) {
-        q[i] = (q[i] << 1) | (q[i - 1] >> 63);
-      }
-      q[0] <<= 1;
-    }
-    reduce(q);
-    g = q;
-  }
-  return g;
-}
-
-// The state after `count` > 0 refreshes. The low 31 bits of its first word are right only after one more.
-inline void jump(mt19937_data_pod& d, uint64_t count) {
-  const Poly g = power_of_t(count * MERSENNE_STATE_N);
-  constexpr int blocks = kDegree / MERSENNE_STATE_N + 2;
-  std::vector<uint32_t> x(blocks * MERSENNE_STATE_N);
-  for (int b = 0; b < blocks; ++b) {
-    std::copy(d.state_.begin(), d.state_.end(), x.begin() + b * MERSENNE_STATE_N);
-    refresh(d);
-  }
-  alignas(64) uint32_t sum[MERSENNE_STATE_N] = {};
-  const uint32_t* at[8];
-  int n = 0;
-  for (int w = 0; w < kPolyWords; ++w) {
-    for (uint64_t v = g[w]; v; v &= v - 1) {
-      at[n++] = x.data() + 64 * w + std::countr_zero(v);
-      if (n == 8) {
-        for (int i = 0; i < MERSENNE_STATE_N; ++i) {
-          sum[i] ^= at[0][i] ^ at[1][i] ^ at[2][i] ^ at[3][i] ^ at[4][i] ^ at[5][i] ^ at[6][i] ^ at[7][i];
-        }
-        n = 0;
-      }
-    }
-  }
-  while (n-- > 0) {
-    for (int i = 0; i < MERSENNE_STATE_N; ++i) {
-      sum[i] ^= at[n][i];
-    }
-  }
-  std::copy(sum, sum + MERSENNE_STATE_N, d.state_.begin());
-}
-
-// The state after `words` more outputs.
-inline void discard(mt19937_data_pod& d, int64_t words) {
-  if (words <= 0) {
-    return;
-  }
-  const int64_t last = MERSENNE_STATE_N - d.left_ + words; // place of the last word, counted from the first word of this block
-  int64_t refreshes = last / MERSENNE_STATE_N;
-  if (refreshes == 0) { // next_ may differ from the place that left_ gives, in a state from set_state
-    take(d, words);
-    return;
-  }
-  if (refreshes > ATEN_RANDOM_JUMP) {
-    jump(d, refreshes - 1);
-    refreshes = 1;
-  }
-  for (; refreshes > 0; --refreshes) {
-    refresh(d);
-  }
-  d.next_ = static_cast<uint32_t>(last % MERSENNE_STATE_N) + 1;
-  d.left_ = MERSENNE_STATE_N + 1 - static_cast<int>(d.next_);
-}
-
 // ---- rows ----
 
-// Calls row(state, out, n), on several threads if that pays. `per` words belong to one number, and
-// every part but the last is a multiple of `unit`.
-template <typename T, typename Row>
-void split_row(mt19937_data_pod& d, T* out, int64_t n, int64_t per, int64_t unit, int64_t grain, const Row& row) {
-  const int64_t threads = at::in_parallel_region() ? 1 : std::min<int64_t>(at::get_num_threads(), n / grain);
-  if (threads <= 1) {
-    row(d, out, n);
+// Smaller fills and rows keep the serial loop. For a few numbers it is faster than the blocks.
+constexpr int64_t kSmallestFill = 16;
+constexpr int64_t kSmallestNormalFill = 16;
+
+// cpu_serial_kernel with a second form for contiguous rows. `one` is the serial kernel's function and
+// makes the next number. `row(state, out, n)` stores the same n numbers and leaves the same state.
+template <typename T, typename Op, typename Row>
+void block_serial_kernel(TensorIteratorBase& iter, CPUGeneratorImpl* generator, Op&& one, const Row& row) {
+  if (iter.numel() < kSmallestFill) {
+    cpu_serial_kernel(iter, std::forward<Op>(one));
     return;
   }
-  const int64_t step = at::divup(at::divup(n, threads), unit) * unit;
-  const mt19937_data_pod start = d;
-  at::parallel_for(0, threads, 1, [&](int64_t first, int64_t end) {
-    for (int64_t t = first; t < end; ++t) {
-      const int64_t from = t * step;
-      const int64_t to = std::min(n, from + step);
-      if (from >= to) {
-        continue;
-      }
-      mt19937_data_pod part = start;
-      discard(part, from * per);
-      row(part, out + from, to - from);
-      if (to == n) {
-        d = part;
-      }
-    }
-  });
-}
-
-// Fills iter in the order of cpu_serial_kernel: contiguous rows by row(state, out, n), others by one(state).
-template <typename T, typename Row, typename One>
-void fill_random(TensorIteratorBase& iter, mt19937_data_pod& d, int64_t per, const Row& row, const One& one) {
-  constexpr int64_t smallest = 16;
+  TORCH_INTERNAL_ASSERT(iter.ninputs() == 0 && iter.noutputs() == 1);
+  TORCH_INTERNAL_ASSERT(!needs_dynamic_casting<Op>::check(iter));
+  mt19937_data_pod& state = generator->mutable_engine().mutable_data();
   iter.serial_for_each(
       [&](char** data, const int64_t* strides, int64_t n) {
-        char* p = data[0];
-        if (strides[0] == static_cast<int64_t>(sizeof(T)) && n >= smallest) {
-          split_row(d, reinterpret_cast<T*>(p), n, per, 1, ATEN_RANDOM_GRAIN, row);
-          return;
-        }
-        for (int64_t i = 0; i < n; ++i, p += strides[0]) {
-          *reinterpret_cast<T*>(p) = one(d);
+        if (strides[0] == static_cast<int64_t>(sizeof(T)) && n >= kSmallestFill) {
+          row(state, reinterpret_cast<T*>(data[0]), n);
+        } else {
+          basic_loop(data, strides, 0, n, one);
         }
       },
       {0, iter.numel()});
+  iter.cast_outputs();
 }
 
-template <typename T>
-constexpr bool wide = std::is_same_v<T, double> || std::is_same_v<T, int64_t>;
+// Other generators draw one number at a time.
+template <typename T, typename RNG, typename Op, typename Row>
+void block_serial_kernel(TensorIteratorBase& iter, RNG /* generator */, Op&& one, const Row& /* row */) {
+  cpu_serial_kernel(iter, std::forward<Op>(one));
+}
 
 // ---- uniform ----
 
@@ -365,15 +188,7 @@ struct BlockUniform {
     return value == to_scalar ? from_scalar : value;
   }
 
-  T one(mt19937_data_pod& d) const {
-    if constexpr (std::is_same_v<T, double>) {
-      return clamp(transformation::uniform_real<op_t>(next64(d), from, to));
-    } else {
-      return clamp(transformation::uniform_real<op_t>(next32(d), from, to));
-    }
-  }
-
-  void row(mt19937_data_pod& d, T* out, int64_t n) const {
+  void operator()(mt19937_data_pod& d, T* out, int64_t n) const {
     const BlockUniform u = *this;
     if constexpr (std::is_same_v<T, double>) {
       runs64(d, n, [&](const uint64_t* v, int64_t k) {
@@ -434,109 +249,121 @@ struct BlockMod {
   }
 };
 
+// Stands in for a generator and notes how many words a distribution takes for a number.
+struct WordCount {
+  int words = 0;
+  uint32_t random() {
+    words = 1;
+    return 0;
+  }
+  uint64_t random64() {
+    words = 2;
+    return 0;
+  }
+};
+
 template <typename T>
-void block_random_from_to(TensorIteratorBase& iter, uint64_t range, int64_t base, CPUGeneratorImpl* generator) {
-  const bool pairs = range >= 1ULL << 28; // as in uniform_int_from_to_distribution
-  fill_random<T>(
-      iter, generator->mutable_engine().mutable_data(), pairs ? 2 : 1,
-      [&](mt19937_data_pod& d, T* out, int64_t n) {
-        if (pairs) {
-          runs64(d, n, [&](const uint64_t* v, int64_t k) {
-            for (int64_t i = 0; i < k; ++i) {
-              out[i] = transformation::uniform_int_from_to<T>(v[i], range, base);
-            }
-            out += k;
-          });
-          return;
+struct BlockRandomFromTo {
+  uint64_t range;
+  int64_t base;
+
+  void operator()(mt19937_data_pod& d, T* out, int64_t n) const {
+    const uint64_t range_ = range;
+    const int64_t base_ = base;
+    // The range from which a number takes two words depends on the build and T. The distribution knows it.
+    WordCount count;
+    static_cast<void>(uniform_int_from_to_distribution<T>(range_, base_)(&count));
+    if (count.words == 2) {
+      runs64(d, n, [&](const uint64_t* v, int64_t k) {
+        for (int64_t i = 0; i < k; ++i) {
+          out[i] = transformation::uniform_int_from_to<T>(v[i], range_, base_);
         }
-        alignas(64) uint32_t r[kStateWords];
-        const BlockMod mod(static_cast<uint32_t>(range));
-        runs32(d, n, [&](const uint32_t* w, int64_t k) {
-          const BlockMod m = mod;
+        out += k;
+      });
+      return;
+    }
+    if (range_ >> 32 != 0) { // one word for such a range: only with FBCODE_CAFFE2
+      runs32(d, n, [&](const uint32_t* w, int64_t k) {
+        for (int64_t i = 0; i < k; ++i) {
+          out[i] = transformation::uniform_int_from_to<T>(temper(w[i]), range_, base_);
+        }
+        out += k;
+      });
+      return;
+    }
+    alignas(64) uint32_t r[kStateWords];
+    const BlockMod mod(static_cast<uint32_t>(range_));
+    runs32(d, n, [&](const uint32_t* w, int64_t k) {
+      const BlockMod m = mod;
+      for (int64_t i = 0; i < k; ++i) {
+        r[i] = m(temper(w[i]));
+      }
+      for (int64_t i = 0; i < k; ++i) {
+        out[i] = static_cast<T>(static_cast<int64_t>(static_cast<uint64_t>(r[i]) + base_));
+      }
+      out += k;
+    });
+  }
+};
+
+template <typename T>
+struct BlockRandom {
+  void operator()(mt19937_data_pod& d, T* out, int64_t n) const {
+    if constexpr (std::is_same_v<T, double> || std::is_same_v<T, int64_t>) {
+      runs64(d, n, [&](const uint64_t* v, int64_t k) {
+        for (int64_t i = 0; i < k; ++i) {
+          out[i] = transformation::uniform_int<T>(v[i]);
+        }
+        out += k;
+      });
+    } else {
+      alignas(64) uint32_t r[kStateWords];
+      runs32(d, n, [&](const uint32_t* w, int64_t k) {
+        if constexpr (std::is_integral_v<T>) { // a power of two
+          for (int64_t i = 0; i < k; ++i) {
+            r[i] = temper(w[i]);
+          }
+          for (int64_t i = 0; i < k; ++i) {
+            out[i] = transformation::uniform_int<T>(r[i]);
+          }
+        } else {
+          const BlockMod m((1u << std::numeric_limits<T>::digits) + 1);
           for (int64_t i = 0; i < k; ++i) {
             r[i] = m(temper(w[i]));
           }
           for (int64_t i = 0; i < k; ++i) {
-            out[i] = static_cast<T>(static_cast<int64_t>(static_cast<uint64_t>(r[i]) + base));
+            out[i] = static_cast<T>(r[i]);
           }
-          out += k;
-        });
-      },
-      [&](mt19937_data_pod& d) -> T {
-        return pairs ? transformation::uniform_int_from_to<T>(next64(d), range, base)
-                     : transformation::uniform_int_from_to<T>(next32(d), range, base);
-      });
-}
-
-template <typename T>
-void block_random(TensorIteratorBase& iter, CPUGeneratorImpl* generator) {
-  fill_random<T>(
-      iter, generator->mutable_engine().mutable_data(), wide<T> ? 2 : 1,
-      [](mt19937_data_pod& d, T* out, int64_t n) {
-        if constexpr (wide<T>) {
-          runs64(d, n, [&](const uint64_t* v, int64_t k) {
-            for (int64_t i = 0; i < k; ++i) {
-              out[i] = transformation::uniform_int<T>(v[i]);
-            }
-            out += k;
-          });
-        } else {
-          alignas(64) uint32_t r[kStateWords];
-          runs32(d, n, [&](const uint32_t* w, int64_t k) {
-            if constexpr (std::is_integral_v<T>) { // a power of two
-              for (int64_t i = 0; i < k; ++i) {
-                r[i] = temper(w[i]);
-              }
-              for (int64_t i = 0; i < k; ++i) {
-                out[i] = transformation::uniform_int<T>(r[i]);
-              }
-            } else {
-              const BlockMod m((1u << std::numeric_limits<T>::digits) + 1);
-              for (int64_t i = 0; i < k; ++i) {
-                r[i] = m(temper(w[i]));
-              }
-              for (int64_t i = 0; i < k; ++i) {
-                out[i] = static_cast<T>(r[i]);
-              }
-            }
-            out += k;
-          });
         }
-      },
-      [](mt19937_data_pod& d) -> T {
-        if constexpr (wide<T>) {
-          return transformation::uniform_int<T>(next64(d));
-        } else {
-          return transformation::uniform_int<T>(next32(d));
-        }
+        out += k;
       });
-}
+    }
+  }
+};
 
 // ---- bernoulli ----
 
 template <typename T>
-void block_bernoulli(TensorIteratorBase& iter, double p, CPUGeneratorImpl* generator) {
-  // m * 2^-53 < p for an integer m is m < ceil(p * 2^53), and that product is exact
-  const int64_t limit = static_cast<int64_t>(std::ceil(p * 0x1p53));
-  constexpr uint64_t mask = (1ULL << 53) - 1;
-  fill_random<T>(
-      iter, generator->mutable_engine().mutable_data(), 2,
-      [&](mt19937_data_pod& d, T* out, int64_t n) {
-        alignas(64) int32_t r[kStateWords / 2];
-        runs64(d, n, [&](const uint64_t* v, int64_t k) {
-          const int64_t top = limit;
-          for (int64_t i = 0; i < k; ++i) {
-            r[i] = static_cast<int64_t>(v[i] & mask) < top;
-          }
-          for (int64_t i = 0; i < k; ++i) {
-            out[i] = static_cast<T>(static_cast<float>(r[i]));
-          }
-          out += k;
-        });
-      },
-      [&](mt19937_data_pod& d) -> T {
-        return static_cast<T>(static_cast<float>(static_cast<int64_t>(next64(d) & mask) < limit));
-      });
-}
+struct BlockBernoulli {
+  double p;
+
+  void operator()(mt19937_data_pod& d, T* out, int64_t n) const {
+    static_cast<void>(at::bernoulli_distribution<double>(p)); // refuses a p outside of [0, 1]
+    // m * 2^-53 < p for an integer m is m < ceil(p * 2^53), and that product is exact
+    const int64_t limit = static_cast<int64_t>(std::ceil(p * 0x1p53));
+    constexpr uint64_t mask = (1ULL << 53) - 1;
+    alignas(64) int32_t r[kStateWords / 2];
+    runs64(d, n, [&](const uint64_t* v, int64_t k) {
+      const int64_t top = limit;
+      for (int64_t i = 0; i < k; ++i) {
+        r[i] = static_cast<int64_t>(v[i] & mask) < top;
+      }
+      for (int64_t i = 0; i < k; ++i) {
+        out[i] = static_cast<T>(static_cast<float>(r[i]));
+      }
+      out += k;
+    });
+  }
+};
 
 }} // namespace at::native::templates::cpu

@@ -24,17 +24,20 @@ for (i = 0; i < 624; ++i)
   out[i] = scale(convert(temper(state[i])));  // plain loops, in vectors
 ```
 
-Every number and the generator state after the call **stay the same** in all our tests, for each type, size and stride, and for
-any order of calls, on one thread. There is no flag, and a seed gives the results that it gave before.
+The tests compare the output bits and generator state after each call. We found
+no differences in either for the tested sequences. Error checks have a separate
+scope. With a NaN mean, NumPy can see a change to a floating-point exception flag
+and raise an exception around `normal_`. See [correctness](#correctness).
 
-**Do not use the patch in this form.** An independent audit ran it after the sessions and found [three faults](#three-faults), one of them a
-program that hangs. None of them touches the times below, which are for one thread and usual ranges.
+**This is version 2.** An independent audit found [three faults](#three-faults-of-version-1) in version 1, one of them a program that
+hangs. Version 2 fills on the calling thread, as PyTorch does today, and keeps all its checks. The times below are still those of version 1. Version 2 has no
+sessions yet.
 
-Results that are NaN keep their bits too, and so do states that `set_state` restored. One case has no defined result:
+The tested release build preserved the NaN bits and states restored by `set_state`. The sanitizer build can change NaN signs, as described below. One case has no defined result:
 PyTorch accepts a state whose counters point past the end of its 624 words, and then reads past them. That is
 from its source, and we did not run it.
 
-**Result.** On one thread `LlamaForCausalLM(config)` with 35.4 million parameters takes 77–81 ms instead of 210–219: **2.63–2.80 times as fast** with AVX2, and 3.53–3.68 with the new AVX-512 kernels.
+**Result of version 1.** On one thread `LlamaForCausalLM(config)` with 35.4 million parameters takes 77–81 ms instead of 210–219: **2.63–2.80 times as fast** with AVX2, and 3.53–3.68 with the new AVX-512 kernels.
 Four layers in BF16 gain 3.13–3.20 times, twelve encoder layers of `torch.nn` 2.48–2.61, and the loop of [issue 22414](https://github.com/pytorch/pytorch/issues/22414) 1.93–1.96. In none of the 840 runs is the speed below 0.95 times
 PyTorch's, the limit of the plan. Calls for 1 to 16 numbers gain nothing, and some kinds are up to 4% slower: `normal_` of 16 numbers is slower in every run.
 
@@ -47,69 +50,96 @@ PyTorch's, the limit of the plan. Calls for 1 to 16 numbers gain nothing, and so
   instead of doubles.
 - **`normal_`** fills 2,048 uniforms at a time and transforms them while they are in the first cache. The
   transform is PyTorch's own. For AVX-512 the patch adds the same operations on 16 lanes.
-- **Threads.** Each thread takes the generator to its own place in the one stream. A jump ahead by
-  `J` words multiplies by `t^J` modulo the characteristic polynomial. Its 135 terms come from a formula,
-  so there is no table. The patch counts a jump as 12,000 refreshes (`ATEN_RANDOM_JUMP`) and refreshes on shorter
-  ways.
-- **Small fills.** Rows below 16 numbers and rows with a stride keep the scalar code.
+- **Short and strided rows** run PyTorch's own serial function, which each patched kernel keeps. So does a whole fill of fewer
+  than 16 numbers.
 - **Arguments that are not finite.** `normal_` then takes PyTorch's own path. With a finite mean and standard deviation no
   result is NaN: `1 - u` lies between 2^-24 and 1 (2^-53 in binary64), so its logarithm is finite and not positive, and a product
-  that overflows stays infinite when a finite mean is added. In binary32 the tests confirm it for most of the 2^24 values of `u`.
+  that overflows stays infinite when a finite mean is added. In binary32 the tests confirm it for all 2^24 values of `u`.
 
 PyTorch registers no AVX-512 kernels for these functions, so a CPU with AVX-512 runs the AVX2 ones. The
-new AVX-512 kernels return the AVX2 results. They need a registration that PyTorch does not have today.
+new AVX-512 kernels return the AVX2 results. They need a registration that PyTorch does not have today. Their gain comes from
+the wider vectors as well as from the blocks. The AVX2 times alone show what the blocks give.
 
 ## Correctness
 
 The [Lean proof](../AsIf/Optimizations/Twist.lean) covers three steps. A vector step of the refresh equals its serial
 steps, at any width in the first loop and up to 227 in the second (`twist_low`, `twist_high`), and 228 fails
-(`sharp`). The multiplication gives the remainder for all 32-bit words and all divisors (`mod_correct`), and its
-multiplier fits into 32 bits (`magic_fits`). If a polynomial maps the top bit of the first word and all later words to zero, then
-`t^J` modulo that polynomial jumps `J` words: all later words come out whole, and the first one in its top bit (`jump_state`). The C++ lets
-one more refresh follow each jump, which sets the other 31 bits of that word.
+(`sharp`). The multiplication gives the remainder for all 32-bit words (`mod_correct`), and for every divisor from 1 to 2^32 - 1 its
+multiplier fits into 32 bits, as the C++ stores it (`magic_fits`). For a larger divisor it can be exactly 2^32, as an example in the file shows. The file also has lemmas on a jump ahead in the stream (`jump`, `jump_state`), for the
+threads of version 1. **The patch no longer jumps and does not use them.**
 
-Not proved: that the characteristic polynomial does this for the Mersenne Twister, the C++, and the
-conversions to floating point. All of this is tested against the wheel's own kernels, in one process:
+Not proved: the C++ and the conversions to floating point. Both are tested against the wheel's own kernels, in one process:
 
 | Check, for SSE2, AVX2 and AVX-512 | Covers | Does not cover |
 |---|---|---|
-| `torch_rng.py calls` | 3,000 drawn sequences of calls: ten types, sizes up to 10^7, offsets, strides, transposes, ranges with subnormals and clamps. Then 1,500 generator states whose next numbers lie at a limit | It is a sample |
-| `inputs` | All 2^24 values of a 24-bit draw for `uniform_` in four ranges, and most of them for `normal_`, each in binary32, BF16 and binary16. No result is NaN | `normal_` takes two draws. Not every value comes as the first or as the second one, because the two halves of the test overlap, and not all pairs are run. Doubles are sampled |
-| `calls`, last steps | `normal_` with 12 pairs of NaN, infinite and huge arguments, in four types. Then 2,000 restored states whose two counters do not fit together | Other pairs. States that point past the end |
-| `forced` | The same calls with two threads and a jump on almost every call | The real thresholds. `calls --threads 3 --large 25` runs those, on 10^6 to 10^7 numbers |
-| `defects` | 20 planted errors, all caught | Other errors may pass |
+| `torch_rng.py calls` | 3,000 drawn sequences of calls: ten types, three more for `random_(from, to)`, sizes up to 10^7, offsets, strides, transposes, ranges with subnormals and clamps. Then 1,500 generator states whose next numbers lie at a limit, each in blocks and with a stride | It is a sample |
+| `calls`, last steps | `normal_` with 13 pairs of NaN, infinite and huge arguments, in four types, also from states whose words are zero in many places: 7,800 calls. 2,000 restored states, with and without a cached second normal, whose two counters do not fit together. Tensors at odd addresses. `random_(from, to)` with narrow and wide ranges at both ends, in the middle and around zero of 13 types | Other pairs. States that point past the end |
+| `inputs` | All 2^24 values of a 24-bit draw for `uniform_` in four ranges, and all of them both as first and as second uniform of `normal_`, in binary32, BF16 and binary16. The test counts them. No result is NaN | Not all pairs of two draws. Doubles are sampled |
+| `refused` | Error type, message, generator state and memory for arguments at and past each limit, in 14 types, also for empty tensors | Warnings are not compared |
+| `fork` | Children of a process that used its threads draw 10 to 10^6 numbers in five ways and must return | Other libraries' threads |
+| `flush` | `torch.set_flush_denormal` on and off, set before and after the threads start. One expected difference: an exception flag that NumPy reports after `normal_` with a NaN mean | Other exception flags |
+| `threads` | Two Python threads draw from one generator, 6,000 calls in five ways. Each call gets numbers that lie side by side in the stream, none comes twice or is left out | More threads |
+| `macro` | `calls` and `refused` in builds with `FBCODE_CAFFE2`, where `random_(from, to)` takes two words for other ranges, against PyTorch's own source built the same way | The macro is set in one header only |
+| `own` | `calls` against PyTorch's unpatched source, compiled the same way into a module of its own. Where the linker keeps one copy of a function for several kernels, its name must be on a list in the test. A build without inlining has others, and the test must find them | The list is made by hand |
+| `sanitize` | `calls` on a build with ASan and UBSan, bit for bit against a module of PyTorch's unpatched source with the same options. A planted overflow and a planted read past the end, which change no result, are both reported | The wheel itself has no sanitizer |
+| `defects` | 8 planted errors in the serial functions and 29 in the blocks or the choice between them, each caught by the suite named with it | Other errors may pass |
 
 These tests need the wheel, so CI does not run them. CI checks the proof and the archived sessions.
 
+**The bits of a NaN.** In our build `normal_` gives the wheel's NaNs bit for bit for the pairs of arguments that we tried. The function `infinite` of the [test](../tests/kernels/torch_rng.py)
+lists them. Another build may give others. With the options of the sanitizers and SSE2, `normal_` with a NaN mean and an infinite `std` gives some NaNs the other sign, and PyTorch's unpatched source,
+in a module of its own, gives them the same sign as the patch.
+
 **A gap that the defects found.** A limit of `bernoulli_` rounded down instead of up passed every random
-call, because only one draw in 2^53 shows it. The crafted states are there for that reason.
+call, because only one draw in 2^53 shows it. The crafted states are there for that reason. A missing check of `std` in `normal_` also passed until
+the test had states with many zeros: with an infinite `std` only a uniform of exactly 0 gives a NaN, and a seeded draw of 24 bits is 0 once in 2^24.
 
 **A trap for the patch.** A first form had the vector refresh as a member of the generator's class. The linker
 then keeps one copy for all CPU capabilities. The AVX2 kernels ran the SSE2 copy, and only the timing showed it. In
 another link order the SSE2 kernels would have run AVX2 code. The header keeps everything in a namespace per
 capability.
 
-### Three faults
+### Three faults of version 1
 
-The audit ran these against the wheel. Its logs are not archived here.
+Version 1 split large fills over PyTorch's threads. The audit ran it against the wheel. Its logs are not archived here.
 
-1. **A child process can hang.** If a program has used PyTorch's threads and then calls `fork()`, a child that fills a large tensor with
-   random numbers waits forever. With the wheel it returns, because the fill is serial. The wheel's parallel operations, such as an
-   addition of large tensors, hang in such a child too. The patch makes the fills one of them. A child that first calls `torch.set_num_threads(1)` returns.
-2. **Other numbers with threads and flushed subnormals.** `torch.set_flush_denormal` belongs to one thread. If it differs between the
-   threads, a range with subnormal numbers, such as `uniform_(0, 1e-309)`, gives other numbers than the serial fill.
-3. **A lost error.** `uniform_` raises an error if `to - from` does not fit into the type. For ranges just above that limit the patch
-   returns numbers and moves the generator.
+1. **A child process could hang.** If a program had used PyTorch's threads and then called `fork()`, a child that filled a large tensor with
+   random numbers waited forever. With the wheel it returns, because the fill is serial.
+2. **Other numbers with threads and flushed subnormals.** `torch.set_flush_denormal` belongs to one thread. If it differed between the
+   threads, a range with subnormal numbers, such as `uniform_(0, 1e-309)`, gave other numbers than the serial fill.
+3. **A lost error.** `uniform_` in binary32 raises an error if `to - from` does not fit into the type. For ranges just above that limit
+   version 1 returned numbers and moved the generator.
 
-The next version fills on one thread, which removes the first two, and keeps the check. It is not built yet and gets tests for all three and sessions of its own.
+The audit found two more points that do not touch the public wheel. In builds with the macro `FBCODE_CAFFE2` version 1 would have given other numbers for `random_(from, to)`
+with a range of 2^28 or more, because its header had that limit as a constant of its own. And its tests had gaps: `inputs` gave `normal_` only three
+quarters of the 2^24 values as first uniform, and three of five errors that the audit planted in the serial functions passed `calls`.
+They also drew no `uint16`, `uint32` or `uint64`, and reached the ends of the other integer types only by chance. The new step for
+these ranges finds no difference in version 1's timed module either.
+
+Version 2 has no threads, which removes the first two faults, and asks PyTorch's own distribution for the limit. All of these points now have tests. A program that wants large fills on several threads gets
+none from this patch.
+
+### Checks of the old path
+
+What else could a faster path skip? We read each step of PyTorch 2.16.0 between the operator and the last number:
+
+| Step of the serial path | In version 2 |
+|---|---|
+| The operator checks bounds, order, NaN, `std >= 0` and `0 <= p <= 1`, warns, and returns at once for an empty tensor | Runs before the kernel, unchanged |
+| `uniform_real_distribution` checks the range again, in the type of the sums | Kept, before the first draw. Version 1 had lost it. It can fire only in binary32 and complex64. For an empty tensor the wheel does not check either |
+| `bernoulli_distribution` checks `p` for each number | Checked once for each row. The operator refuses the same values first |
+| `normal_distribution` checks `std` and keeps every second normal in the generator | Only for fewer than 16 numbers or a stride, where the code is the old one. From 16 numbers on, PyTorch neither reads nor clears that number, and neither does the patch |
+| The integer distributions | Have no check |
+| `cpu_serial_kernel` asserts one output and no casts | The same assertions |
+| The generator's lock, its seed and the order of these steps | Unchanged |
 
 **Fused products.** The wheel's AVX2 kernels fuse `x * (to - from) + from` and its SSE2 kernels do not, so the two
 already differ in the last bits. Each patched kernel follows the wheel's kernel of the same capability.
-That depends on the compiler. The tests used GCC 14 against a wheel from GCC 13.3.
+That depends on the compiler. The tests used GCC 13.5 against a wheel from GCC 13.3, with the flags that the wheel names for itself.
 
 ## Speed
 
-The baseline is the unmodified wheel of PyTorch 2.16.0, which runs its AVX2 kernels on every CPU with AVX2. Two sessions on two CPUs of one Zen 5 machine, one thread, 12 runs for each workload. The ranges go over the medians of these runs.
+All times are of version 1, on one thread. The baseline is the unmodified wheel of PyTorch 2.16.0, which runs its AVX2 kernels on every CPU with AVX2. Two sessions on two CPUs of one Zen 5 machine, 12 runs for each workload. The ranges go over the medians of these runs.
 
 | 10^6 numbers | PyTorch, ns a number | AVX2, times as fast | AVX-512, times as fast |
 |---|---:|---:|---:|
@@ -137,19 +167,22 @@ The second table is for AVX2. With AVX-512 the same calls gain 9.60–9.90, 5.38
 1.80–1.86 times (`random_`).
 
 - **A loop that is not steady.** The loop of an augmentation (`avx2-batches`) gains 1.33–1.74 times. Its times differ by more than 1.25 times between the runs, in both arms. So do those of the control without random numbers, whose ratio is 0.999 to 1.002.
-- **The builds differ.** The new kernels were compiled with Nix's GCC 14, which here adds checks of the stack, frame pointers and cleared registers to many functions. A release build would not. The wheel's kernels were taken as they are, from GCC 13.3. We did not time a build of ours without these options.
+- **The builds differ.** The new kernels were compiled with Nix's GCC 14, which here adds checks of the stack, frame pointers and cleared registers to many functions. A release build would not. The wheel's kernels were taken as they are, from GCC 13.3. The module of version 1 also took `log` in its version of glibc 2.29, and the wheel takes the older one, which goes through a wrapper. A later [screen](../benchmarks/evidence/torch-rng2-limits.json), which is no evidence, found hardly any difference between the two. Version 2 takes the wheel's `log`, is compiled without these options, and [`plain.py`](../benchmarks/pytorch/plain.py) compares the finished modules with the wheel's kernels.
+- **The path to the wheel is part of a module.** Eight strings in each of version 2's modules, five file names and three messages of PyTorch's assertions, name the wheel's
+  headers. The build script shortens their paths, but not if the wheel is reached through a symbolic link, as for our modules. So the documented command
+  gives other hashes, with equal code in every function. With the wheel behind the same link it gives our modules byte for byte.
 - **Repeated parts.** The driver rejected 25 parts because other work ran on the machine, before anyone looked at a time. They were repeated.
 
 `python3 -B benchmarks/torch_rng_evidence.py --show` prints every workload from the [CPU 11](../benchmarks/evidence/torch-rng-11.tar.gz) and [CPU 14](../benchmarks/evidence/torch-rng-14.tar.gz) archives.
 
-**Threads** were not measured in a session, so this page gives no numbers for them. A fill that was serial can now wait for
-a late thread, as other parallel operations of PyTorch can. In a screen with 12 to 16 threads the median call was many times faster, but
-one call in ten or more took several times as long as the serial fill of today. PyTorch's own `add_` had the same delays there.
-
 ## Limits
 
 - One machine. Nothing was timed on Intel, Arm or Apple CPUs, and PyTorch itself was not rebuilt.
-- PyTorch has a second limit for ranges, 2^32 in place of 2^28, in builds with the macro `FBCODE_CAFFE2`. The patch knows only the limit of the public wheels.
+- Fills run on one thread, so a large fill on a machine with many cores leaves the others idle, as today.
+- The floating-point exception flags after a call can differ from the wheel's. For example, `normal_` with a mean that is NaN also raises the flag for an invalid operation. PyTorch promises nothing about these flags
+  and is itself compiled with `-fno-trapping-math`. The numbers do not depend on them.
+  But a program that reads the flags can notice: under `numpy.errstate(all='raise')` a function of `numpy.vectorize` that calls `normal_` with a NaN mean raises an
+  error with the patch and none without.
 - `normal_` in binary64 gains little. Most of its time is in scalar `log`, `sin` and `cos`. The timed module was linked here and takes `log` in its version of
   glibc 2.29, the wheel takes the older one, which goes through a wrapper. A later screen, which is not archived, found hardly any difference between the two. The functions for binary32 have equal versions in both.
 - `normal_` with fewer than 16 numbers or with a stride, `random_` over all 64-bit integers, `exponential_`, `randperm`, dropout with a tensor of
@@ -160,7 +193,7 @@ one call in ten or more took several times as long as the serial fill of today. 
 
 The method is known. SFMT and dSFMT are twisters made for vectors, with other streams. VMT19937
 ([arXiv 2309.16682](https://arxiv.org/abs/2309.16682)) includes a vector form of the original with equal numbers. Haramoto,
-Matsumoto, Nishimura, Panneton and L'Ecuyer describe the jump (2008).
+Matsumoto, Nishimura, Panneton and L'Ecuyer describe the jump of version 1 (2008).
 
 In PyTorch, issues [22414](https://github.com/pytorch/pytorch/issues/22414) and
 [125223](https://github.com/pytorch/pytorch/issues/125223) ask for faster random numbers and were open on 2026-12-22.
@@ -174,9 +207,8 @@ The same blocks would fit `RandomState` best. Nothing was built for them.
 
 ## Path to PyTorch
 
-1. The patch adds one header of about 540 lines and changes three files. A smaller first step is one thread without
-   the jump, about 170 lines less.
-2. The version to propose is that first step, with the check of the range. Threads would need an answer to the hang after `fork()`.
+1. The patch adds one header of 369 lines and changes three files.
+2. Threads could come later, but need an answer to the hang after `fork()`.
 3. PyTorch must decide whether to register AVX-512 kernels that equal AVX2.
 
 Contacting PyTorch needs the maintainer's approval. Nothing has been sent.

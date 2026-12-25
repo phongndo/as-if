@@ -12,3 +12,5 @@ struct RngKernels {
   void (*bernoulli)(const at::TensorBase&, double, std::optional<at::Generator>);
 };
 extern const RngKernels rng_kernels_DEFAULT, rng_kernels_AVX2, rng_kernels_AVX512;
+// PyTorch's own source with the same compiler and flags
+extern const RngKernels rng_own_DEFAULT, rng_own_AVX2;

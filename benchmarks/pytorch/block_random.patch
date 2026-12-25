@@ -35,55 +35,33 @@
  #include <ATen/native/cpu/Loops.h>
  #include <mutex>
  
-@@ -22,16 +23,24 @@
- namespace at::native::templates::cpu {
- namespace {
- 
-+// CPUGeneratorImpl has block forms of these kernels. Other generators draw one number at a time.
-+template <typename RNG>
-+constexpr bool has_blocks = std::is_same_v<RNG, CPUGeneratorImpl*>;
-+
- // ==================================================== Random ========================================================
- 
- template<typename RNG>
+@@ -28,10 +29,10 @@
  void random_from_to_kernel(TensorIteratorBase& iter, uint64_t range, int64_t base, RNG generator) {
    AT_DISPATCH_V2(iter.dtype(), "random_from_to_kernel_cpu", AT_WRAP([&] {
      std::lock_guard<std::mutex> lock(generator->mutex_);
 -    cpu_serial_kernel(iter, [range, base, generator]() -> scalar_t {
--      uniform_int_from_to_distribution<scalar_t> random(range, base);
--      return random(generator);
++    block_serial_kernel<scalar_t>(iter, generator, [range, base, generator]() -> scalar_t {
+       uniform_int_from_to_distribution<scalar_t> random(range, base);
+       return random(generator);
 -    });
-+    if constexpr (has_blocks<RNG>) {
-+      block_random_from_to<scalar_t>(iter, range, base, generator);
-+    } else {
-+      cpu_serial_kernel(iter, [range, base, generator]() -> scalar_t {
-+        uniform_int_from_to_distribution<scalar_t> random(range, base);
-+        return random(generator);
-+      });
-+    }
++    }, BlockRandomFromTo<scalar_t>{range, base});
    }), kBool, kHalf, kBFloat16, AT_EXPAND(AT_ALL_TYPES), AT_EXPAND(AT_BAREBONES_UNSIGNED_TYPES));
  }
  
-@@ -70,10 +79,14 @@
+@@ -70,10 +71,10 @@
  void random_kernel(TensorIteratorBase& iter, RNG generator) {
    std::lock_guard<std::mutex> lock(generator->mutex_);
    AT_DISPATCH_ALL_TYPES_AND3(at::ScalarType::Half, at::ScalarType::BFloat16, at::ScalarType::Bool, iter.dtype(), "random_kernel_cpu", [&] {
 -    cpu_serial_kernel(iter, [generator]() -> scalar_t {
--      uniform_int_distribution<scalar_t> random;
--      return random(generator);
++    block_serial_kernel<scalar_t>(iter, generator, [generator]() -> scalar_t {
+       uniform_int_distribution<scalar_t> random;
+       return random(generator);
 -    });
-+    if constexpr (has_blocks<RNG>) {
-+      block_random<scalar_t>(iter, generator);
-+    } else {
-+      cpu_serial_kernel(iter, [generator]() -> scalar_t {
-+        uniform_int_distribution<scalar_t> random;
-+        return random(generator);
-+      });
-+    }
++    }, BlockRandom<scalar_t>{});
    });
  }
  
-@@ -137,6 +150,121 @@
+@@ -137,6 +138,121 @@
    }
  };
  
@@ -205,7 +183,7 @@
  #elif defined(__VSX__) || defined(CPU_CAPABILITY_VSX)
  
  template <>
-@@ -165,6 +293,59 @@
+@@ -165,6 +281,56 @@
  
  #endif
  
@@ -217,44 +195,41 @@
 +  scalar_t *data = self.data_ptr<scalar_t>();
 +  const int64_t size = self.numel();
 +  std::lock_guard<std::mutex> lock(generator->mutex_);
-+  auto& state = generator->mutable_engine().mutable_data();
++  mt19937_data_pod& state = generator->mutable_engine().mutable_data();
 +  const BlockUniform<opmath_t> uniform{0, 1, 0, 1}; // never 1
 +  const NormalFill16<opmath_t> normal_fill_16(
 +      static_cast<opmath_t>(mean), static_cast<opmath_t>(std));
 +
-+  split_row(state, data, size / 16 * 16, std::is_same_v<opmath_t, double> ? 2 : 1, 16, ATEN_RANDOM_GRAIN / 4,
-+            [&](mt19937_data_pod& d, scalar_t* out, int64_t n) {
-+    constexpr int64_t part = 2048; // stays in the first cache
-+    alignas(64) opmath_t buf[in_place ? 16 : part];
-+    for (int64_t i = 0; i < n; i += part) {
-+      const int64_t k = std::min(part, n - i);
-+      opmath_t* u = buf;
-+      if constexpr (in_place) {
-+        u = out + i;
-+      }
-+      uniform.row(d, u, k);
-+      int64_t j = 0;
++  constexpr int64_t part = 2048; // stays in the first cache
++  alignas(64) opmath_t buf[in_place ? 16 : part];
++  const int64_t whole = size / 16 * 16;
++  for (int64_t i = 0; i < whole; i += part) {
++    const int64_t n = std::min(part, whole - i);
++    opmath_t* u = buf;
++    if constexpr (in_place) {
++      u = data + i;
++    }
++    uniform(state, u, n);
++    int64_t j = 0;
 +#if defined(CPU_CAPABILITY_AVX512)
-+      if constexpr (std::is_same_v<opmath_t, float>) {
-+        for (; j + 32 <= k; j += 32) {
-+          normal_fill_16.two(u + j);
-+        }
++    if constexpr (std::is_same_v<opmath_t, float>) {
++      for (; j + 32 <= n; j += 32) {
++        normal_fill_16.two(u + j);
 +      }
++    }
 +#endif
-+      for (; j < k; j += 16) {
-+        normal_fill_16(u + j);
-+      }
-+      if constexpr (!in_place) {
-+        vec::convert<opmath_t, scalar_t>(u, out + i, k);
-+      }
++    for (; j < n; j += 16) {
++      normal_fill_16(u + j);
 +    }
-+  });
++    if constexpr (!in_place) {
++      vec::convert<opmath_t, scalar_t>(u, data + i, n);
++    }
++  }
 +  if (size % 16 != 0) { // Recompute the last 16 values.
-+    alignas(64) opmath_t buf[16];
 +    if constexpr (in_place) { // normal_fill draws the rest first, bf16 and fp16 do not
-+      uniform.row(state, buf, size % 16);
++      uniform(state, buf, size % 16);
 +    }
-+    uniform.row(state, buf, 16);
++    uniform(state, buf, 16);
 +    normal_fill_16(buf);
 +    for (const auto j : c10::irange(16)) {
 +      data[size - 16 + j] = static_cast<scalar_t>(buf[j]);
@@ -265,14 +240,15 @@
  template <typename scalar_t, typename RNG>
  void normal_fill(const TensorBase &self, double mean, double std, RNG generator) {
    using opmath_t = at::opmath_type<scalar_t>;
-@@ -224,6 +405,14 @@
+@@ -224,6 +390,15 @@
    auto size = self.numel();
    AT_DISPATCH_FLOATING_TYPES_AND2(kHalf, kBFloat16, self.scalar_type(), "normal_kernel_cpu", [&] {
      if (size >= 16 && self.is_contiguous()) {
-+      if constexpr (has_blocks<RNG>) {
++      if constexpr (std::is_same_v<RNG, CPUGeneratorImpl*>) {
 +        // Only other arguments can give NaN, and vec::convert to bf16 stores another NaN than a cast.
 +        using opmath_t = at::opmath_type<scalar_t>;
-+        if (std::isfinite(static_cast<opmath_t>(mean)) && std::isfinite(static_cast<opmath_t>(std))) {
++        if (size >= kSmallestNormalFill && std::isfinite(static_cast<opmath_t>(mean)) &&
++            std::isfinite(static_cast<opmath_t>(std))) {
 +          block_normal_fill<scalar_t>(self, mean, std, generator);
 +          return;
 +        }
@@ -280,49 +256,30 @@
        normal_fill<scalar_t>(self, mean, std, generator);
      } else {
        auto iter = TensorIterator::borrowing_nullary_op(self);
-@@ -254,12 +443,20 @@
-     auto to = static_cast<opmath_t>(to_);
+@@ -255,11 +430,11 @@
      auto to_scalar = static_cast<scalar_t>(to_);
      auto from_scalar = static_cast<scalar_t>(from_);
--    at::uniform_real_distribution<opmath_t> uniform(from, to);
+     at::uniform_real_distribution<opmath_t> uniform(from, to);
 -    cpu_serial_kernel(iter, [&uniform, generator, to_scalar, from_scalar]() -> scalar_t {
--      auto value = static_cast<scalar_t>(uniform(generator));
--      // Clamp if the float→scalar_t cast rounded up to the upper bound
--      return value == to_scalar ? from_scalar : value;
++    block_serial_kernel<scalar_t>(iter, generator, [&uniform, generator, to_scalar, from_scalar]() -> scalar_t {
+       auto value = static_cast<scalar_t>(uniform(generator));
+       // Clamp if the float→scalar_t cast rounded up to the upper bound
+       return value == to_scalar ? from_scalar : value;
 -    });
-+    if constexpr (has_blocks<RNG>) {
-+      const BlockUniform<scalar_t> uniform{from, to, from_scalar, to_scalar};
-+      fill_random<scalar_t>(
-+          iter, generator->mutable_engine().mutable_data(), std::is_same_v<scalar_t, double> ? 2 : 1,
-+          [&](mt19937_data_pod& d, scalar_t* out, int64_t n) { uniform.row(d, out, n); },
-+          [&](mt19937_data_pod& d) { return uniform.one(d); });
-+    } else {
-+      at::uniform_real_distribution<opmath_t> uniform(from, to);
-+      cpu_serial_kernel(iter, [&uniform, generator, to_scalar, from_scalar]() -> scalar_t {
-+        auto value = static_cast<scalar_t>(uniform(generator));
-+        // Clamp if the float→scalar_t cast rounded up to the upper bound
-+        return value == to_scalar ? from_scalar : value;
-+      });
-+    }
++    }, BlockUniform<scalar_t>{from, to, from_scalar, to_scalar});
    });
  }
  
-@@ -392,10 +589,14 @@
+@@ -392,10 +567,10 @@
      // See Note [Acquire lock when using random generators]
      std::lock_guard<std::mutex> lock(generator->mutex_);
      auto iter = TensorIterator::borrowing_nullary_op(self);
 -    cpu_serial_kernel(iter, [p, generator]() -> scalar_t {
--      at::bernoulli_distribution<double> bernoulli(p);
--      return static_cast<scalar_t>(bernoulli(generator));
++    block_serial_kernel<scalar_t>(iter, generator, [p, generator]() -> scalar_t {
+       at::bernoulli_distribution<double> bernoulli(p);
+       return static_cast<scalar_t>(bernoulli(generator));
 -    });
-+    if constexpr (has_blocks<RNG>) {
-+      block_bernoulli<scalar_t>(iter, p, generator);
-+    } else {
-+      cpu_serial_kernel(iter, [p, generator]() -> scalar_t {
-+        at::bernoulli_distribution<double> bernoulli(p);
-+        return static_cast<scalar_t>(bernoulli(generator));
-+      });
-+    }
++    }, BlockBernoulli<scalar_t>{p});
    });
  }
  

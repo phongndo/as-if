@@ -112,7 +112,7 @@ include the remaining tests for each recipient.
 | [Boolean distances in SciPy](boolean-distances.md) | Can `pdist` and `cdist` count rows of zeros and ones 64 columns at a time and return the same bytes? Yes in every comparison, but the patch failed its confirming run twice, because tiny calls got slower |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
-| [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors and on several threads, number for number? |
+| [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors, number for number? |
 | [Signed sums](ordered-sums.md) | Bounds when terms cancel |
 | [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |
 | [RMSNorm](rmsnorm.md), [LayerNorm](layernorm.md) | Normalization with a fixed order |

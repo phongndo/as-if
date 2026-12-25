@@ -5,6 +5,11 @@
 #include <ATen/core/DistributionsHelper.h>
 #include <ATen/native/cpu/DistributionTemplates.h>
 
+#if defined(__GLIBC__) && defined(__x86_64__)
+// The wheel is linked on glibc 2.28 and takes this version. A newer glibc would give a faster one from 2.29.
+__asm__(".symver log,log@GLIBC_2.2.5");
+#endif
+
 namespace {
 using namespace at;
 CPUGeneratorImpl* generator(const std::optional<Generator>& gen) {
@@ -12,9 +17,12 @@ CPUGeneratorImpl* generator(const std::optional<Generator>& gen) {
 }
 } // namespace
 
+#ifndef RNG_KERNELS
+#define RNG_KERNELS rng_kernels_
+#endif
 #define CONCAT_(a, b) a##b
 #define CONCAT(a, b) CONCAT_(a, b)
-const RngKernels CONCAT(rng_kernels_, CPU_CAPABILITY) = {
+const RngKernels CONCAT(RNG_KERNELS, CPU_CAPABILITY) = {
     [](TensorIteratorBase& iter, double from, double to, std::optional<Generator> gen) {
       native::templates::cpu::uniform_kernel(iter, from, to, generator(gen));
     },
