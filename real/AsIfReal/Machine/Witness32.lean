@@ -160,6 +160,8 @@ theorem trigammaf_x86 : Met86 Spec32.trigammaf X86.Calls32.as_if_trigammaf_cr :=
   x86 Machine.trigammaf_x86 rfl (by decide)
 theorem j0f_x86 : Met86 Spec32.j0f X86.Calls32.as_if_j0f_cr :=
   x86 Machine.j0f_x86 rfl (by decide)
+theorem j1f_x86 : Met86 Spec32.j1f X86.Calls32.as_if_j1f_cr :=
+  x86 Machine.j1f_x86 rfl (by decide)
 theorem y0f_x86 : Met86 Spec32.y0f X86.Calls32.as_if_y0f_cr :=
   x86 Machine.y0f_x86 rfl (by decide)
 theorem y1f_x86 : Met86 Spec32.y1f X86.Calls32.as_if_y1f_cr :=
@@ -358,6 +360,8 @@ theorem trigammaf_arm64 : MetArm Spec32.trigammaf AArch64.Calls32.as_if_trigamma
   arm64 Machine.trigammaf_arm64 rfl (by decide)
 theorem j0f_arm64 : MetArm Spec32.j0f AArch64.Calls32.as_if_j0f_cr :=
   arm64 Machine.j0f_arm64 rfl (by decide)
+theorem j1f_arm64 : MetArm Spec32.j1f AArch64.Calls32.as_if_j1f_cr :=
+  arm64 Machine.j1f_arm64 rfl (by decide)
 theorem y0f_arm64 : MetArm Spec32.y0f AArch64.Calls32.as_if_y0f_cr :=
   arm64 Machine.y0f_arm64 rfl (by decide)
 theorem y1f_arm64 : MetArm Spec32.y1f AArch64.Calls32.as_if_y1f_cr :=

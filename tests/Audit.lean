@@ -3614,7 +3614,9 @@ run_cmd do
 #print axioms AsIf.AArch64.Machine32.as_if_y0f_cr.fn
 #print axioms AsIf.AArch64.Machine32.as_if_y1f_cr.fn
 #print axioms AsIf.X86.Machine32.as_if_j0f_cr.fn
+#print axioms AsIf.X86.Machine32.as_if_j1f_cr.fn
 #print axioms AsIf.AArch64.Machine32.as_if_j0f_cr.fn
+#print axioms AsIf.AArch64.Machine32.as_if_j1f_cr.fn
 #print axioms AsIf.X86.QuantColumns.run_sound
 #print axioms AsIf.X86.QuantColumns.tile1_fused
 #print axioms AsIf.X86.QuantColumns.tile1_separate
