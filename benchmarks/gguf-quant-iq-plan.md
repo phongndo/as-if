@@ -101,6 +101,13 @@ The checks of the code (`kernel`, `defects`, `sanitizer`) compile the patch with
 The [rules that the K plan settled](gguf-quant-plan.md#2026-12-24-rules-settled-before-the-first-session-that-counts) on this day hold here too: another day, the 45 minutes, the losses and the interval. Session 1 ran on 2026-12-23, and no time of it was used for them.
 All or nothing means here: if one of the two patched arms misses its limit in one primary cell in one session, the claim fails as a whole, for both arms. The page keeps the numbers.
 
+## 2026-12-24: after the second session
+
+- The command above says 30 parts for `iq3_xxs-matrix`. The cell has 15, as the table of the cells says, and both sessions ran 15.
+- The second session ran in two leases, 42 parts from 16:00 and the last three from 17:00 (UTC-8), as the K plan allows. One try was excluded for another process, and the part ran again.
+- The reader has one more check since then: no cell may start before the one before it has all its parts. Both sessions pass it, and its output did not change.
+- The [results](../docs/gguf-quant.md#the-iq-types) hold all limits of this plan.
+
 ## Numbers that guided this plan
 
 Exploratory, one run each of the whole tool on the **full** model with the importance matrix, 8 threads (not archived). None is evidence.

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import io
+import itertools
 import json
 import statistics
 import sys
@@ -52,7 +53,7 @@ FILES = ROOT / "gguf-quant-files.json"
 IQ_FILES = ROOT / "gguf-quant-iq-files.json"
 SESSIONS = (1, 2)
 REVISION = "pending"
-IQ_REVISION = "pending"
+IQ_REVISION = "e656b3d77ea265b80a38103380b446173585658e"
 LOWEST = 1.7
 IQ_LOWEST = {IQ_NEW: 1.5, IQ_CLONES: 2.0}
 LOSS = 0.95
@@ -195,6 +196,12 @@ def separate(first, second):
     require(ended.date() < started.date() and started - ended >= APART, "the sessions are not on two days")  # fmt: skip
 
 
+def in_order(session):
+    """The plan runs the cells one after the other: none starts before the one before it has all its parts."""
+    for before, after in itertools.pairwise(session):
+        require(before["end"] <= after["start"], "a cell started before the one before it was complete")  # fmt: skip
+
+
 def on_time(sessions):
     """For each cell, in the order of the table, whether it was complete within the limit in every session."""
     return [
@@ -284,6 +291,8 @@ def main():
                 f"{cell}: not within the 45 minutes or after a missing cell, no claim"
             )
     separate(*sessions.values())
+    for found in sessions.values():
+        in_order(found)
     revision, programs, built = made = sessions[1][0]["build"]
     require(all(c["build"] == made for f in sessions.values() for c in f), "the cells differ in their build")  # fmt: skip
     require(revision.startswith(study.revision), "wrong revision")

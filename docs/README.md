@@ -124,6 +124,7 @@ extend to a whole model.
 |---|---|
 | [llama.cpp setup](llama.md) | The pinned build and models |
 | [The same logits in every batch](llama-batch.md) | Can llama.cpp give the same words whatever else is in the batch, and what does that cost? |
+| [The same quantized file, sooner](gguf-quant.md) | Can `llama-quantize` search the scales of several groups at once and write the same file? |
 | [Batched arithmetic](matrix.md), [tile measurements](tiles-results.md) | Why a batch changes the next token |
 | [Workers](team.md), [results](team-results.md), [inputs](team-data.md) | The same scores for one to eight workers |
 | [Readout selection](readout.md) | How asking for more rows changes a token |

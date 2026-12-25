@@ -491,13 +491,14 @@ class Main(unittest.TestCase):
         for i, arm in enumerate(study.file_arms):  # those that nobody timed keep these
             made[f"{arm}/llama-quantize"] = record["programs"][arm] = f"{i + 99:064x}"
         with tempfile.TemporaryDirectory() as t:
-            for cell in (*study.primary, *more):
+            for hour, cell in enumerate((*study.primary, *more), 10):
                 for s in evidence.SESSIONS:
                     found = [part(cell, i, 40) for i in range(PARTS[cell])]
                     for m, rows in found:
                         m["artifacts"] = made | m["artifacts"]
                         for at in ("utc_start", "utc_end"):
-                            m[at] = m[at].replace("2026-12-22", f"2026-12-{20 + s}")
+                            day = f"2026-12-{20 + s}T{hour}"
+                            m[at] = m[at].replace("2026-12-22T10", day)
                         for r in rows:
                             if r["arm"] == evidence.STOCK_CLANG:
                                 r["ns"] = int(8e9)
@@ -537,11 +538,17 @@ class Main(unittest.TestCase):
 
         def same_day(record, session, m, rows):
             for at in ("utc_start", "utc_end"):
-                m[at] = m[at].replace("-22T10", "-21T17")
+                m[at] = m[at].replace("-22T1", "-21T2")
+
+        def early(record, session, m, rows):
+            """The last part of the first cell runs again after the second cell has begun."""
+            if session == 2 and m["part"] == PARTS[m["cell"]] - 1:
+                m["utc_end"] = m["utc_end"].replace("T10", "T11")
 
         for name in ("K", "IQ"):
             for change, why in (
                 (same_day, "two days"),
+                (early, "before the one before it"),
                 (lost, "losses block"),
                 (other_revision, "wrong revision"),
                 (other_file, "file types"),

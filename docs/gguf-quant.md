@@ -136,10 +136,27 @@ The IQ2 and IQ3 types store a group of 8 or 4 weights as one point of a fixed ta
 scales. If a group does not land on a point of the table, it computes the distance to a list of neighbours, one after the other. A second patch, on top of the first, puts
 **eight scales into eight lanes**. Again every lane does the additions of the scalar search in the same order, and the file is the same, byte for byte.
 
-**Result.** ⟨Against stock with the first patch, on a quarter of Qwen3-1.7B with an importance matrix and 8 threads: IQ3_XXS A times as fast in plain C and B times
-with AVX2 copies, IQ3_S C and D.⟩ ⟨IQ2_S, a secondary cell: E and F.⟩ IQ2_XS and IQ2_XXS gain less and are **not claimed**: there is only one
-exploratory run each on the full model. The patch changes
-their code too, with the same bytes.
+**Result.** With an importance matrix and 8 threads the whole tool wrote the same file more than twice as fast for IQ3_XXS and IQ3_S. The baseline is stock **with the first patch and its AVX2 copies**, because an IQ file holds
+K-quant matrices too. Plain stock was not timed here. Seconds, and how many times as fast, in session 1 and session 2:
+
+| File type, a quarter of Qwen3-1.7B | Baseline, s | Plain C | With AVX2 copies |
+|---|---:|---:|---:|
+| IQ3_XXS, **primary** | 8.93, 8.96 | 2.091, 2.090 | 2.701, 2.699 |
+| IQ3_S, **primary** | 6.57, 6.60 | 2.109, 2.107 | 2.794, 2.787 |
+| IQ2_S, secondary | 6.34, 6.37 | 1.496, 1.492 | 2.048, 2.041 |
+
+In the primary cells the lower ends of all 95% intervals are at least 2.087 in plain C and 2.695 with the copies. The [plan](../benchmarks/gguf-quant-iq-plan.md) asked for more than 1.5 and 2.0. **IQ2_S in plain C stays below 1.5**; it had no limit to pass.
+IQ2_XS and IQ2_XXS gain less and are **not claimed**: there is only one exploratory run each on the full model. The patch changes their code too, with the same bytes.
+
+Each number is the median of 30 pairs at revision `e656b3d7`. The two link orders of a primary cell differ by at most 0.3%. The sessions, in UTC-8, each in two leases of the quiet host:
+
+| Session | Lease | Parts |
+|---|---|---:|
+| 1, 2026-12-23 | 22:24 to 22:38 and 23:21 to 23:30 | 26 and 19 |
+| 2, 2026-12-24 | 16:00 to 16:23 and 17:00 to 17:01 | 42 and 3 |
+
+One try was excluded, part 13 of IQ3_XXS in session 2: another process kept one CPU busy for 0.84 of a window, and 0.7 is the limit. It kept no times, and the part ran again.
+[`gguf_quant_evidence.py --iq`](../benchmarks/gguf_quant_evidence.py) computes the first table and the bounds from the archives. These also hold the time of every part and the reason of the exclusion.
 
 The programs of this study have options that Nix's compilers add and a release does not have. They make the gains smaller: without them all six
 ratios of an [exploratory test](../benchmarks/gguf-quant-iq-plan.md#2026-12-24-the-options-of-the-build) were larger, by 0.6% to 2.6%.
@@ -165,7 +182,7 @@ The theorem speaks about that search for any arithmetic. It does not speak about
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
 | `gguf_quant_iq.py sanitizer` | The first check with half of the draws, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
-| `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |
+| `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types with a matrix and two of them also without, 1 and 16 threads, ten programs. One SHA-256 for each of the 13 | Other models |
 
 **Two early checks were wrong, and showed a pass.** In one a compiler had failed and stock was compared with itself. In the other the inputs had changed, and stock's old results were
 still in a cache. Now no check starts unless the programs are those that the build wrote last, differ from each other, and hold the functions of the patch only where they should.
