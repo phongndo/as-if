@@ -79,6 +79,7 @@ d6536f1bba7da2ef6c950b57a7b3cb9882ab3be2e9d2bb1935ad7ad2c96da9a8  frem-duck-11.t
 7a38e03edd29c88a63e8d9e2b3ffda4d210441aba98625078013a215f90db0eb  frem-duck-14.tar.gz
 f3375021608f1d73e61ea90c8fccd0b2fdeba08d1bce249ddb995805e2fc7dca  frem-loops-11.tar.gz
 e62331f4536cfaa49c63eb360934565791e71b3f6b0327e25c1b11bc2010383d  frem-loops-14.tar.gz
+eb3333f1675445aa4be8ded2387e6e4abe53c40f18014ee4c6062da3d1e445af  gguf-quant-files.json
 2dceb6eb50500ee269a77aabec3bbe72e0e5c5c22734e0a42fb05a7211325c29  gguf-quant-iq-files.json
 3a1549e7ee67d53b9c6d438f139fa9abcd679d9fd2752cb99b06361444d0beb8  gguf-quant-iq2_s-matrix-1.tar.gz
 d253a2939e5f168c0b21e4fc70abf00e7be45bc71316ce1c59e69ad1a6a1a74d  gguf-quant-iq2_s-matrix-2.tar.gz
@@ -86,6 +87,18 @@ d576c98acf37d6b05d15541f09046095f3a4ef816f7790d4ad3888a6084db9a4  gguf-quant-iq3
 4da5f9eb6868f35b2fb89417076028cd7e38ed00f25c5873571712f984d8ee70  gguf-quant-iq3_s-matrix-2.tar.gz
 e9013664dcc9bf6ad009cbc19808adf6fd4f32e24b8937c6b93c5c599acc0f54  gguf-quant-iq3_xxs-matrix-1.tar.gz
 4d58880b7ab0fcb0279cebebedc4ae77d75e554cbbc4e79bb0261f0788223f6a  gguf-quant-iq3_xxs-matrix-2.tar.gz
+5a91ee4ac7b1cb19c1e4c752a91474c7511d34fcce4a407e723dfd34c0d3f6e7  gguf-quant-q3_k-pure-1.tar.gz
+37a9c0f65a59377fa289d603372dadccf7d4c6a4157e75bcd1861b44741a87fd  gguf-quant-q3_k-pure-2.tar.gz
+2c7ea396e226e75207e29074147ecbe8294d6ca83ffa836a5119650afb2c9927  gguf-quant-q4_k_m-1.tar.gz
+c587d3112f27586a4b0954b9d200e9a1efb63e8df37db4e94a917db3f6407a8b  gguf-quant-q4_k_m-16-1.tar.gz
+edc287b3656cbd090a42e010a5283a7d7bb736dfd30e6d6e83ce26755cdf28b0  gguf-quant-q4_k_m-16-2.tar.gz
+3915e1a847b95e9a028c2a78546ac49ec987252c125f96f999552ad0d8b7ea9b  gguf-quant-q4_k_m-2.tar.gz
+6729be3d6fcd8241668dd00ec3eb13e56b5443f72f501a5fcbf4aa68db066dd8  gguf-quant-q4_k_m-matrix-1.tar.gz
+bf8ee5e03d85538b69bd71908da8c0cd6dcbe87e5e1cff7ba1c5c672659251e6  gguf-quant-q4_k_m-matrix-2.tar.gz
+b744ed2f857fbd641e9e4765aafe59f2b0e3adddf6984dae649213a73385db6f  gguf-quant-q5_k_m-1.tar.gz
+535c8af9be7c7dfb296ebfc2dc93914d5e4b9fe2006bf399b03e8fbb16b48bba  gguf-quant-q5_k_m-2.tar.gz
+0fabb9a30b3afd0c22dbdc5553fc78568980146b427e60dba5be796c4db8b81f  gguf-quant-q6_k-1.tar.gz
+d015ca97b952944f88822b6b0ffadc91f2e77a282e435f9ba0d37a201ce743b0  gguf-quant-q6_k-2.tar.gz
 2ba27d0b891777e908c388c17b06a381c0b9bef62e276404ff79269dc57cc3d3  greedy-code.tar.gz
 f0931a0fb4620d47f60e1cffd15d89792641177f22c7364fac257e2d3242fb1e  greedy-compact.tar.gz
 62e65bff5ce6faf6352af4a5883d92732dfbfff012495fed5a8512d6f97ce392  greedy-compiler.tar.gz

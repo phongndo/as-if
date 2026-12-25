@@ -18,11 +18,13 @@ the tool's CPU time. Each error is a sum in index order, and strict floating-poi
 the vector units stay almost idle.
 
 The groups do not depend on each other. The patch searches eight groups at once, one per lane of a loop over eight
-floats. Each lane does the additions of the scalar search in the same order. So the output file is the **same, byte for
-byte**. The user changes nothing: no flag, no other CPU, no new file format.
+floats. Each lane does the additions in the order of the scalar search.
+The patch changes one C file and needs no intrinsics, new flags or file format.
 
-**Result.** ⟨On the full Qwen3-1.7B with 8 threads, the whole tool is A to B times as fast as the faster stock build
-for Q4_K_M, and C to D times with an importance matrix.⟩ The patch is plain C in one file, about 200 added lines, without intrinsics.
+**Result.** On the full Qwen3-1.7B model with eight threads, the patched `llama-quantize` wrote Q4_K_M
+[2.216–2.222× as fast](#speed) as the GCC release build, or 2.677–2.696× with an importance matrix.
+Every timed output matched the stock file's SHA-256. These measurements cover conversion on one CPU.
+[Direct calls with NaNs](#correctness) can give different bytes.
 
 **The method is not new.** Unsloth's `gguf_requant.py` computes all groups of a tensor at once in PyTorch, for Q4_K, Q5_K and Q6_K
 without an importance matrix, and is tested to give ggml's bytes. This patch brings the method into `llama-quantize` on a CPU,
@@ -78,8 +80,8 @@ The second one is [proved from machine code](machine-code.md#quantized-weights) 
 function, compiled by Clang for x86-64 and AArch64, and `level_word` uses that result. The compiled
 search has its own copies, and they are not covered. The start of the search makes no check, and there a level can differ only where the scale is 0, by reading. `wrap_matters` shows that the levels differ if `nearest_int` wraps to a negative number.
 
-**Not proved**: the C. That covers the transpose, the code of the check for large values and the three calls without it, that `nearest_int` rounds as the theorems assume, and that the
-compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang:
+The C transpose, range checks, three unchecked calls and rounding in the inlined copies remain outside
+the proof. Tests with GCC and Clang also check whether the compiler keeps lanes apart and avoids fusion.
 
 | Check | Covers | Does not cover |
 |---|---|---|
@@ -94,40 +96,50 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 
 ## Speed
 
-⟨Two sessions, on DATE and DATE, at revision R. Rejected: LIST.⟩ Ryzen 9 9950X, whole runs, how many times as fast:
+We timed the full conversion on a Ryzen 9 9950X on December 24 and 25, 2026 (UTC−8), at
+revision `05e0b2851e34`. Each pair of numbers gives the two sessions in order. Stock times are medians
+in seconds. Speedups are medians of 30 paired ratios per session against unmodified GCC code.
+The [reader](../benchmarks/gguf_quant_evidence.py) checks the times and file hashes in each archive.
 
-| File type, threads | Stock from GCC, s | Patch | Stock from Clang | Patch and AVX2 clones |
-|---|---:|---:|---:|---:|
-| Q4_K_M, 8, **primary** | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| Q4_K_M with a matrix, 8, **primary** | ⟨⟩ | ⟨⟩ | | |
-| Q5_K_M, 8 | ⟨⟩ | ⟨⟩ | | |
-| Q6_K, 8 | ⟨⟩ | ⟨⟩ | | |
-| Every matrix Q3_K, 8 | ⟨⟩ | **⟨about 1.0⟩** | | |
-| Q4_K_M, 16 | ⟨numbers, or "not measured officially"⟩ | | | |
+| File type | Threads | Stock GCC, s | Plain C, × | Archives |
+|---|---:|---:|---:|---|
+| Q4_K_M, **primary** | 8 | 7.120, 7.082 | 2.216, 2.222 | [1](../benchmarks/evidence/gguf-quant-q4_k_m-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q4_k_m-2.tar.gz) |
+| Q4_K_M with a matrix, **primary** | 8 | 11.910, 11.824 | 2.677, 2.696 | [1](../benchmarks/evidence/gguf-quant-q4_k_m-matrix-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q4_k_m-matrix-2.tar.gz) |
+| Q5_K_M | 8 | 6.485, 6.428 | 1.952, 1.964 | [1](../benchmarks/evidence/gguf-quant-q5_k_m-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q5_k_m-2.tar.gz) |
+| Q6_K | 8 | 5.062, 4.998 | 1.669, 1.679 | [1](../benchmarks/evidence/gguf-quant-q6_k-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q6_k-2.tar.gz) |
+| All matrices Q3_K, control | 8 | 2.558, 2.527 | 1.004, 1.004 | [1](../benchmarks/evidence/gguf-quant-q3_k-pure-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q3_k-pure-2.tar.gz) |
+| Q4_K_M | 16 | 4.256, 4.219 | 1.900, 1.906 | [1](../benchmarks/evidence/gguf-quant-q4_k_m-16-1.tar.gz) · [2](../benchmarks/evidence/gguf-quant-q4_k_m-16-2.tar.gz) |
 
-The programs have the compiler options of a llama.cpp release, that is the defaults of Ubuntu's GCC ([`release_build.py`](../benchmarks/release_build.py)), but come from GCC 16.2. A first session with
-the options of Nix's compilers was [stopped and does not count](../benchmarks/gguf-quant-plan.md#2026-12-24-the-first-session-does-not-count), because they change the gain for Q6_K by more than 3%.
+**Would layout or noise explain the gain?** The [plan](../benchmarks/gguf-quant-plan.md#decisions)
+required both primary comparisons to clear 1.7× in each session. The lower ends of the 95% bootstrap
+intervals were 2.208 and 2.218 without a matrix, 2.670 and 2.695 with one. Reversing the link order
+for half the pairs left the result intact. The two orders gave 2.220 and 2.210 in the first session,
+2.222 and 2.222 in the second. With a matrix the pairs were 2.675 and 2.679, then 2.696 and 2.695.
+No group of plain C pairs had a median below 0.95×. The Q3_K control bypassed both changed functions.
+A separate build that aborts on either call still wrote the same Q3_K file. The 0.4% difference between
+the timed builds on that control gives a sense of the background variation.
 
-Each number is the median of 30 pairs per session, spread over several quiet leases of a shared machine. In the primary cells half of the pairs
-run programs that were linked in another order. ⟨The medians of the two orders are A and B, and C and D with a matrix.⟩
+**Which baseline?** We used GCC 16.2 with the [release options](../benchmarks/release_build.py).
+Without a matrix, stock Clang ran at 0.812 and 0.815 times the speed of stock GCC. With a matrix
+only an [exploratory comparison](../benchmarks/gguf-quant-plan.md#decisions) supports that choice.
+An [earlier run with the Nix compiler defaults](../benchmarks/gguf-quant-plan.md#2026-12-24-the-first-session-does-not-count)
+was stopped and excluded. Those options changed the Q6_K gain by more than 3%.
 
-**Every matrix as Q3_K without an importance matrix gains nothing.** Its search is not in lanes, and the run never calls a function of the
-patch. A program that ends at such a call writes the whole file.
+**Faster with AVX2.** For Q4_K_M without a matrix at eight threads,
+`target_clones("default", "avx2")` on the two functions raised the speedups to 2.848 and 2.865.
+This variant uses dispatch on Linux with glibc. The plain C figures above need no dispatch.
+At 16 threads the patched program finished sooner, but the advantage over stock shrank.
 
-Stock from Clang is slower than stock from GCC, so GCC's build is the baseline. With an importance matrix this rests on an
-exploratory run.
+**What counted.** Each session kept 110 parts. Competing CPU activity excluded attempts at parts 4
+and 5 of the Q3_K control in session one. The driver repeated them. Session two had no exclusions.
+Including the [allowance for excluded attempts](../benchmarks/gguf-quant-plan.md#2026-12-24-rules-settled-before-the-first-session-that-counts),
+the sessions used 37.8 and 36.9 minutes of the 45 minutes allowed for each. Archived commands use
+relative paths for the output directories. Files were in the page cache. Exploratory runs on cold storage
+showed smaller gains, which can shrink further if writing to disk dominates.
 
-**More threads gain less.** The first screen had half of the layers and 16 threads. Q4_K_M gained less there than in later runs with 8 threads
-(all exploratory). The search then takes a smaller share of the time, and reading, conversion and writing a larger one.
-
-**Files were in the page cache.** An exploratory run (Q4_K_M, 8 threads, three pairs) evicted the model first and read it from an
-NVMe drive. Each run took longer, and the gain was smaller than with the model in memory. With the output
-forced to the disk too it was smaller again. On a slower disk reading can dominate, and then the patch saves little.
-
-**What is left.** ggml-base has no code for special CPUs. One attribute on the two functions, `target_clones("default", "avx2")`, gives
-⟨F⟩ times instead of ⟨A⟩, with the same bytes. It works on Linux with glibc only. Everywhere else the build gets the plain functions. An exploratory
-version of about 800 lines with intrinsics was clearly faster than plain C with AVX2, and faster again with AVX-512
-(Q4_K_M, 8 threads, three runs each).
+Run `python3 -B benchmarks/gguf_quant_evidence.py` to check both sessions and the
+[216 small-model outputs](../benchmarks/evidence/gguf-quant-files.json). That check has one digest
+per format and matrix choice across six programs at one and 16 threads. It needs no model weights.
 
 ## The IQ types
 
@@ -198,7 +210,7 @@ still in a cache. Now no check starts unless the programs are those that the bui
 - One thread, Q3_K_M and Clang's build of the patch have exploratory times only.
 - No Arm measurement. On AArch64 compilers fuse products by default, so stock's bytes depend on the compiler there, and the contract above
   does not apply as it stands.
-- The numbers above say nothing about the IQ types. They spend their time in [other searches](#the-iq-types).
+- The K and [IQ](#the-iq-types) studies use different baselines, build options and model sizes. Their speedups cannot be multiplied.
 
 ## Prior work
 

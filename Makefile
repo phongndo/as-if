@@ -183,6 +183,7 @@ evidence-records:
 	python3 -B benchmarks/vmath_evidence.py
 	python3 -B benchmarks/lin_rec_evidence.py
 	python3 -B benchmarks/row_nest_evidence.py
+	python3 -B benchmarks/gguf_quant_evidence.py
 	python3 -B benchmarks/ndimage_zoom_evidence.py
 	python3 -B benchmarks/morphology_bits_evidence.py
 	python3 -B benchmarks/gguf_quant_evidence.py --iq

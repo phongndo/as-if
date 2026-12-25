@@ -119,6 +119,7 @@ explains what to do when a result changes.
 | 119 | None | Sample | Measured | Vary strides, mask aliasing, dimension count and structure. Compare the same operation with OpenCV and both SciPy builds. |
 | 121 | None | Sample | Measured | Exercise widths, unfamiliar locales, time zone transitions and the cutoff at the end of 2037. Compare with formatting one value per distinct day. |
 | 122 | Model | Sample | Measured | Test overlapping views, extreme strides, NaN selection and integer conversion. Compare with and without the prefilter and keep build losses visible. |
+| 123 | Model | Sample | Measured | Challenge strict ties, range checks and direct calls with NaNs. Check both link orders, the Q3_K bypass and both matrix choices against stock. |
 | 120a | None | Mixed | None | Match PTX, driver, device and launch. Keep samples separate from full input sweeps. |
 | 120b | Bytes | Sample | None | Check both decoders and challenge allocation, stack, rounding and library assumptions. |
 | 120c, 120d | IR | None | None | Check the TPU flags and PTX termination assumptions. Neither theorem covers device machine code. |
