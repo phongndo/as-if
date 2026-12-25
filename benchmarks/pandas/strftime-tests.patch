@@ -1,0 +1,131 @@
+--- a/pandas/tests/series/accessors/test_dt_accessor.py
++++ b/pandas/tests/series/accessors/test_dt_accessor.py
+@@ -1,4 +1,5 @@
+ import calendar
++import contextlib
+ from datetime import (
+     date,
+     datetime,
+@@ -894,6 +895,122 @@
+         expected = pd.Series([np.nan], dtype="str")
+         tm.assert_series_equal(result, expected)
+ 
++    @pytest.mark.parametrize("time_locale", [None, *tm.get_locales()])
++    @pytest.mark.parametrize("tz", [None, "America/New_York"])
++    @pytest.mark.parametrize(
++        "fmt",
++        [
++            "%b %d, %Y",
++            "%b %Y",
++            "%A",
++            "%b %A",
++            "%G %V",
++            "%B %G",
++            "%a %V",
++            "%b %j",
++            "%U",
++            "%A %x",
++            "%B %x",
++            "%-d. %b à %U%%",
++            "%I:%M %p",
++            # show more than the date, or more than the hour and the minute
++            "%b %H",
++            "%p %S",
++            "%p %f",
++            "%b %Z",
++            "%b %z",
++            "%c",
++        ],
++    )
++    def test_strftime_repeated_dates(self, time_locale, tz, fmt):
++        # GH#44764 many values with the same date are formatted only once. This
++        #  includes a new year, the same month in two years, and both sides of a
++        #  change to and from daylight saving time.
++        dti = pd.date_range("1969-12-26", periods=700, freq="17min 1s 7us")
++        for start in ["2023-11-05", "2024-03-10", "2024-11-03"]:
++            dti = dti.append(pd.date_range(start, periods=200, freq="13min 9s"))
++        dti = dti.tz_localize("UTC").tz_convert(tz)
++        ser = pd.Series([*dti, pd.NaT]).sample(frac=1, random_state=0)
++        with contextlib.ExitStack() as stack:
++            if time_locale is not None:
++                stack.enter_context(tm.set_locale(time_locale, locale.LC_TIME))
++            result = ser.dt.strftime(fmt)
++            expected = [ts.strftime(fmt) if ts is not pd.NaT else np.nan for ts in ser]
++        tm.assert_series_equal(result, pd.Series(expected, index=ser.index))
++
++    def test_strftime_repeated_dates_locale_changed_between_calls(self):
++        # GH#44764 texts are not kept from one call to the next
++        ser = pd.Series(pd.date_range("2024-01-01", periods=1100, freq="8h"))
++        for time_locale in ["C", *tm.get_locales(), "C"]:
++            with tm.set_locale(time_locale, locale.LC_TIME):
++                result = ser.dt.strftime("%b %B %a").tolist()
++                expected = [ts.strftime("%b %B %a") for ts in ser]
++            assert result == expected
++
++    def test_strftime_repeated_dates_outside_pydatetime_bounds(self):
++        # GH#44764 raise like Timestamp.strftime, also if only the time is shown
++        ser = pd.Series(np.array(["2024-01-01", "12000-01-01"] * 600, dtype="M8[s]"))
++        for fmt in ["%b %Y", "%I:%M %p"]:
++            with pytest.raises(NotImplementedError, match="strftime not yet supported"):
++                ser.dt.strftime(fmt)
++
++    def test_strftime_repeated_dates_outside_bounds_in_local_time(self):
++        # GH#44764 the last value is in the year 10000 there, on a Saturday like others
++        days = np.arange("2024-01-01", "2027-01-05", dtype="M8[D]").astype("M8[s]")
++        ser = pd.Series(np.append(days, np.datetime64("9999-12-31T23:00", "s")))
++        ser = ser.dt.tz_localize("UTC").dt.tz_convert(timezone(timedelta(hours=2)))
++        with pytest.raises(NotImplementedError, match="strftime not yet supported"):
++            ser.dt.strftime("%A")
++
++    @pytest.mark.parametrize("tz", [None, "UTC"])
++    @pytest.mark.parametrize("unit", ["s", "ms", "us"])
++    @pytest.mark.parametrize("fmt", ["%b %d, %Y", "%B %Y", "%A", "%I:%M %p"])
++    def test_strftime_repeated_dates_first_and_last_day(self, unit, tz, fmt):
++        # GH#44764 9999-12-31 often stands for a date that is not known
++        ends = [
++            "0001-01-01",
++            "0001-01-01T23:59:59",
++            "9999-12-31",
++            "9999-12-31T23:59:59",
++        ]
++        days = np.arange("2024-01-01", "2027-01-05", dtype="M8[D]")
++        values = np.append(days, np.array(ends * 9, dtype="M8[s]")).astype(
++            f"M8[{unit}]"
++        )
++        ser = pd.Series(values).dt.tz_localize(tz)
++        result = ser.dt.strftime(fmt)
++        tm.assert_series_equal(result, pd.Series([ts.strftime(fmt) for ts in ser]))
++
++    @pytest.mark.parametrize("fmt", ["%b %d, %Y", "%I:%M %p"])
++    def test_strftime_repeated_dates_local_time_zone(self, fmt):
++        # GH#44764 a time zone that is asked for each value, and one after the
++        #  last change in its file
++        dti = pd.date_range("2024-01-01", periods=1100, freq="8h", tz="UTC")
++        late = pd.date_range("2150-01-01", periods=1100, freq="8h", tz="UTC")
++        for ser in [
++            pd.Series(dti.tz_convert(tzlocal())),
++            pd.Series(late.tz_convert("Europe/Berlin")),
++        ]:
++            result = ser.dt.strftime(fmt)
++            tm.assert_series_equal(result, pd.Series([ts.strftime(fmt) for ts in ser]))
++
++    def test_strftime_repeated_dates_frame(self):
++        # GH#44764 a block with two columns, with and without a format
++        ser = pd.Series(pd.date_range("2024-01-01", periods=1100, freq="8h"))
++        pairs = list(zip(ser, ser[::-1], strict=True))
++        df = pd.DataFrame(np.array([ser, ser[::-1]]).T, columns=["a", "b"])
++        result = df.to_csv(date_format="%d %b", index=False).splitlines()
++        assert result == ["a,b", *(f"{a:%d %b},{b:%d %b}" for a, b in pairs)]
++        result = df.to_csv(index=False).splitlines()
++        assert result == ["a,b", *(f"{a},{b}" for a, b in pairs)]
++
++    def test_strftime_repeated_dates_2d(self):
++        # GH#44764
++        dta = pd.date_range("2024-01-01", periods=1100, freq="8h")._data
++        result = dta.reshape(2, -1)._format_native_types(date_format="%d %b")
++        expected = dta._format_native_types(date_format="%d %b").reshape(2, -1)
++        tm.assert_numpy_array_equal(result, expected)
++
+     def test_valid_dt_with_missing_values(self):
+         # GH 8689
+         ser = pd.Series(pd.date_range("20130101", periods=5, freq="D"))

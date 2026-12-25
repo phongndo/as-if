@@ -143,6 +143,8 @@ exploratory observation to an established result.
 | [LightGBM](lightgbm-predict.md) | Rejected. The model misses a counter overflow in the timed implementation. Keep the failing sizes. |
 | [Stable argsort](stable-argsort.md) | Exploratory. Model proofs leave dispatch, storage and finite counters open. |
 | [SciPy morphology](morphology-bits.md) | Test evidence and a timing plan. Check aliasing and zero strides before interpreting results. |
+| [SciPy interpolation](ndimage-zoom.md) | Sampled output equality. Check NaN payloads, conversion to integers and overlapping output separately. |
+| [pandas date formatting](pandas-strftime.md) | Sampled strings and a timing plan. Check locales, time zones and columns with few repeated days. |
 | [SciPy boolean distances](boolean-distances.md) | Rejected after two failed confirmation runs on small tables. The counting proofs cover the formulas. The C++ comparison used samples. |
 | [BF16 freeze](upstream/llvm-bf16-freeze.md), [negated FMA](upstream/llvm-aarch64-fnmadd.md), [PTX parameters](upstream/llvm-nvptx-selp-param.md) | Compiler reproducers. Repeat with the named flags and check prior reports before claiming novelty. |
 | [Proof editing](lean-beam.md), [optimization portfolio](optimization-portfolio.md) | Workflow and synthesis. Follow the underlying claims for evidence. |

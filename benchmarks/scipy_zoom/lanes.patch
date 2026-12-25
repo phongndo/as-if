@@ -1,0 +1,1050 @@
+--- a/scipy/ndimage/meson.build
++++ b/scipy/ndimage/meson.build
+@@ -4,6 +4,7 @@
+     'src/ni_filters.c',
+     'src/ni_fourier.c',
+     'src/ni_interpolation.c',
++    'src/ni_interpolation_lanes.c',
+     'src/ni_measure.c',
+     'src/ni_morphology.c',
+     'src/ni_splines.c',
+--- a/scipy/ndimage/src/ni_interpolation.c
++++ b/scipy/ndimage/src/ni_interpolation.c
+@@ -31,6 +31,7 @@
+ 
+ #include "ni_support.h"
+ #include "ni_interpolation.h"
++#include "ni_interpolation_lanes.h"
+ #include "ni_splines.h"
+ #include <stdlib.h>
+ #include <math.h>
+@@ -252,6 +253,12 @@
+     return mode;
+ }
+ 
++double
++NI_MapCoordinate(double in, npy_intp len, int mode)
++{
++    return map_coordinate(in, len, mode);
++}
++
+ int
+ NI_GeometricTransform(PyArrayObject *input, int (*map)(npy_intp*, double*,
+                 int, int, void*), void* map_data, PyArrayObject* matrix_ar,
+@@ -282,6 +289,19 @@
+     irank = PyArray_NDIM(input);
+     orank = PyArray_NDIM(output);
+ 
++    if (!map) {
++        const int lanes = NI_GeometricTransformLanes(input, matrix_ar, shift,
++                                                     matrix ? NULL : coordinates,
++                                                     output, order, mode, cval,
++                                                     nprepad);
++        if (lanes < 0) {
++            NPY_END_THREADS;
++            PyErr_SetString(PyExc_ValueError, "coordinates must be finite");
++        }
++        if (lanes)
++            goto exit;
++    }
++
+     /* if the mapping is from array coordinates: */
+     if (coordinates) {
+         /* initialize a line iterator along the first axis: */
+@@ -927,6 +947,11 @@
+             }
+         }
+     }
++    const NI_ZoomTables tables = {zeros, offsets, edge_offsets,
++                                  edge_grid_const, splvals, fcoordinates};
++    if (NI_ZoomShiftLanes(input, output, order, cval, &tables))
++        goto exit;
++
+     size = PyArray_SIZE(output);
+     for(kk = 0; kk < size; kk++) {
+         double t = 0.0;
+--- /dev/null
++++ b/scipy/ndimage/src/ni_interpolation_lanes.c
+@@ -0,0 +1,954 @@
++/* Interpolation of several output elements side by side.
++ *
++ * NI_ZoomShift and NI_GeometricTransform add up the products for one output
++ * element after the other, and every addition waits for the one before it.
++ * The functions here do the same operations in the same order for each
++ * element, for LANES elements at a time, so the results have the same bits. */
++
++#include "ni_support.h"
++#include "ni_interpolation_lanes.h"
++#include "ni_splines.h"
++#include <math.h>
++#include <string.h>
++
++#define LANES 8
++/* Input elements and output elements of a line that are held in buffers. */
++#define ENTRIES 512
++#define BLOCK 128
++/* No more input lines than this for one output line. */
++#define MAX_LINES 64
++
++#define SMALL_TYPES(_CASE)           \
++    _CASE(NPY_BOOL, npy_bool)          \
++    _CASE(NPY_UBYTE, npy_ubyte)        \
++    _CASE(NPY_USHORT, npy_ushort)      \
++    _CASE(NPY_BYTE, npy_byte)          \
++    _CASE(NPY_SHORT, npy_short)
++#define OTHER_TYPES(_CASE)           \
++    _CASE(NPY_UINT, npy_uint)          \
++    _CASE(NPY_ULONG, npy_ulong)        \
++    _CASE(NPY_ULONGLONG, npy_ulonglong)\
++    _CASE(NPY_INT, npy_int)            \
++    _CASE(NPY_LONG, npy_long)          \
++    _CASE(NPY_LONGLONG, npy_longlong)  \
++    _CASE(NPY_FLOAT, npy_float)        \
++    _CASE(NPY_DOUBLE, npy_double)
++#define ALL_TYPES(_CASE) SMALL_TYPES(_CASE) OTHER_TYPES(_CASE)
++
++static int
++known_type(int type)
++{
++#define CASE_KNOWN(_TYPE, _type) case _TYPE:
++    switch (type) {
++        ALL_TYPES(CASE_KNOWN)
++            return 1;
++        default:
++            return 0;
++    }
++}
++
++/* Whether two arrays may share memory. */
++static int
++may_overlap(PyArrayObject *one, PyArrayObject *two)
++{
++    char *low[2], *high[2];
++    PyArrayObject *arrays[2] = {one, two};
++    int ii, jj;
++
++    for (ii = 0; ii < 2; ii++) {
++        low[ii] = high[ii] = PyArray_BYTES(arrays[ii]);
++        for (jj = 0; jj < PyArray_NDIM(arrays[ii]); jj++) {
++            npy_intp size = (PyArray_DIM(arrays[ii], jj) - 1) *
++                            PyArray_STRIDE(arrays[ii], jj);
++            if (size < 0)
++                low[ii] += size;
++            else
++                high[ii] += size;
++        }
++        high[ii] += PyArray_ITEMSIZE(arrays[ii]);
++    }
++    return low[0] < high[1] && low[1] < high[0];
++}
++
++/* The stride of an axis of the output or the coordinates. An axis of length 1
++     may have any stride, and it is not used. */
++static npy_intp
++used_stride(PyArrayObject *array, int axis)
++{
++    return PyArray_DIM(array, axis) > 1 ? PyArray_STRIDE(array, axis) : 0;
++}
++
++/* Whether every element of an array has memory of its own. For some arrays
++     of an unusual form where it has, this says no. */
++NPY_NOINLINE int
++own_memory(PyArrayObject *array)
++{
++    npy_intp reach = PyArray_ITEMSIZE(array); /* of the axes seen so far */
++    char seen[NPY_MAXDIMS] = {0};
++    int ii, jj;
++
++    for (ii = 0; ii < PyArray_NDIM(array); ii++) {
++        npy_intp least = 0;
++        int next = -1;
++        for (jj = 0; jj < PyArray_NDIM(array); jj++) {
++            npy_intp step;
++            /* an axis of length 1 may have any stride, also the lowest one */
++            if (seen[jj] || PyArray_DIM(array, jj) <= 1)
++                continue;
++            step = Py_ABS(PyArray_STRIDE(array, jj));
++            if (next < 0 || step < least) {
++                next = jj;
++                least = step;
++            }
++        }
++        if (next < 0)
++            break;
++        if (least < reach)
++            return 0;
++        reach += (PyArray_DIM(array, next) - 1) * least;
++        seen[next] = 1;
++    }
++    return 1;
++}
++
++/* Store count doubles, step apart, as NI_ZoomShift does. */
++#define CASE_STORE(_TYPE, _type)                                 \
++case _TYPE:                                                      \
++    for (ii = 0; ii < count; ii++, to += stride, from += step)   \
++        *(_type *)to = (_type)*from;                             \
++    break;
++#define CASE_STORE_UINT(_TYPE, _type)                            \
++case NPY_##_TYPE:                                                \
++    for (ii = 0; ii < count; ii++, to += stride, from += step) { \
++        double t = *from;                                        \
++        t = t > 0 ? t + 0.5 : 0;                                 \
++        t = t > NPY_MAX_##_TYPE ? NPY_MAX_##_TYPE : t;           \
++        t = t < 0 ? 0 : t;                                       \
++        *(_type *)to = (_type)t;                                 \
++    }                                                            \
++    break;
++#define CASE_STORE_INT(_TYPE, _type)                             \
++case NPY_##_TYPE:                                                \
++    for (ii = 0; ii < count; ii++, to += stride, from += step) { \
++        double t = *from;                                        \
++        t = t > 0 ? t + 0.5 : t - 0.5;                           \
++        /* The largest 64-bit integer is no double: clamp the integer. */ \
++        *(_type *)to = t > (double)NPY_MAX_##_TYPE ? NPY_MAX_##_TYPE : \
++                       t < (double)NPY_MIN_##_TYPE ? NPY_MIN_##_TYPE : (_type)t; \
++    }                                                            \
++    break;
++
++static void
++store_line(char *to, npy_intp stride, int type, const double *from, int step,
++           npy_intp count)
++{
++    npy_intp ii;
++
++    switch (type) {
++        CASE_STORE(NPY_BOOL, npy_bool)
++        CASE_STORE_UINT(UBYTE, npy_ubyte)
++        CASE_STORE_UINT(USHORT, npy_ushort)
++        CASE_STORE_UINT(UINT, npy_uint)
++        CASE_STORE_UINT(ULONG, npy_ulong)
++        CASE_STORE_UINT(ULONGLONG, npy_ulonglong)
++        CASE_STORE_INT(BYTE, npy_byte)
++        CASE_STORE_INT(SHORT, npy_short)
++        CASE_STORE_INT(INT, npy_int)
++        CASE_STORE_INT(LONG, npy_long)
++        CASE_STORE_INT(LONGLONG, npy_longlong)
++        CASE_STORE(NPY_FLOAT, npy_float)
++        CASE_STORE(NPY_DOUBLE, npy_double)
++    }
++}
++
++/* Copy elements of LANES input lines side by side and multiply them by the
++     first two weights of their lines. Two lanes go together, so that one
++     vector holds them. */
++#define CASE_LOAD(_TYPE, _type)                                  \
++case _TYPE:                                                      \
++    for (kk = 0; kk < LANES; kk += 2) {                          \
++        const char *p0 = lines[kk], *p1 = lines[kk + 1];         \
++        const double a0 = wa[kk], a1 = wa[kk + 1];               \
++        const double b0 = wb[kk], b1 = wb[kk + 1];               \
++        double *to = buffer + kk;                                \
++        for (ii = 0; ii < count; ii++, to += LANES) {            \
++            const npy_intp offset = offsets[ii];                 \
++            const double c0 = *(const _type *)(p0 + offset);     \
++            const double c1 = *(const _type *)(p1 + offset);     \
++            to[0] = c0 * a0 * b0;                                \
++            to[1] = c1 * a1 * b1;                                \
++        }                                                        \
++    }                                                            \
++    break;
++
++/* Clang up to version 21 puts a pair of small integers into a register that
++     still holds the products of the pair before it, for AArch64. Then each
++     pair waits for the last one. So these go line by line for each element. */
++#define CASE_LOAD_SMALL(_TYPE, _type)                            \
++case _TYPE:                                                      \
++    for (ii = 0; ii < count; ii++) {                             \
++        const npy_intp offset = offsets[ii];                     \
++        double *to = buffer + ii * LANES;                        \
++        for (kk = 0; kk < LANES; kk++) {                         \
++            const double c = *(const _type *)(lines[kk] + offset);\
++            to[kk] = c * wa[kk] * wb[kk];                        \
++        }                                                        \
++    }                                                            \
++    break;
++
++static void
++load_lanes(double *restrict buffer, char *const *lines, int type,
++           const npy_intp *restrict offsets, npy_intp count,
++           const double *restrict wa, const double *restrict wb)
++{
++    npy_intp ii;
++    int kk;
++
++    switch (type) {
++        SMALL_TYPES(CASE_LOAD_SMALL)
++        OTHER_TYPES(CASE_LOAD)
++    }
++}
++
++/* Add the products of one input line for size output elements in LANES
++     output lines, in the order of the input elements. As in
++     NI_GeometricTransform, each product is a statement of its own, so that a
++     compiler that contracts expressions rounds it there and here. */
++#define TERM(_n)                                                 \
++            {                                                    \
++                const double p = r[_n * LANES + kk] * w[_n];     \
++                s += p;                                          \
++            }
++#define CASE_ADD(_order, _TERMS)                                 \
++case _order:                                                     \
++    for (ii = 0; ii < count; ii++, t += LANES) {                 \
++        const double *restrict r = buffer + LANES * (places[ii] - first);  \
++        const double *restrict w = weights[ii];                  \
++        if (places[ii] < 0)                                      \
++            continue;                                            \
++        for (kk = 0; kk < LANES; kk++) {                         \
++            double s = t[kk];                                    \
++            _TERMS                                               \
++            t[kk] = s;                                           \
++        }                                                        \
++    }                                                            \
++    break;
++
++static void
++add_line(double *restrict t, const double *restrict buffer,
++         const npy_intp *restrict places, npy_intp first,
++         double *const *weights, int order, npy_intp count)
++{
++    npy_intp ii;
++    int kk;
++
++    switch (order) {
++        case 0:
++            for (ii = 0; ii < count; ii++, t += LANES) {
++                if (places[ii] < 0)
++                    continue;
++                for (kk = 0; kk < LANES; kk++)
++                    t[kk] += buffer[LANES * (places[ii] - first) + kk];
++            }
++            break;
++        CASE_ADD(1, TERM(0) TERM(1))
++        CASE_ADD(2, TERM(0) TERM(1) TERM(2))
++        CASE_ADD(3, TERM(0) TERM(1) TERM(2) TERM(3))
++        CASE_ADD(4, TERM(0) TERM(1) TERM(2) TERM(3) TERM(4))
++        CASE_ADD(5, TERM(0) TERM(1) TERM(2) TERM(3) TERM(4) TERM(5))
++    }
++}
++
++/* The input elements that a line of the output needs. */
++typedef struct {
++    npy_intp *offsets;   /* of each element, from the start of the line */
++    char *constant;      /* elements outside of the input, or NULL */
++    npy_intp *places;    /* the first element for each output, or -1 */
++    npy_intp *blocks;    /* the first output element of each block */
++    npy_intp block_count;
++} NI_LinePlan;
++
++static int
++plan_line(NI_LinePlan *plan, const NI_ZoomTables *tables, int axis, int order,
++          npy_intp length, npy_intp stride)
++{
++    npy_intp count = 0, ii, last = 0, place = 0, first = 0;
++    int hh, known = 0;
++
++    plan->offsets = PyMem_RawMalloc(length * (order + 1) * sizeof(npy_intp));
++    plan->places = PyMem_RawMalloc(length * sizeof(npy_intp));
++    plan->blocks = PyMem_RawMalloc((length + 1) * sizeof(npy_intp));
++    plan->constant = NULL;
++    if (tables->edge_grid_const) {
++        plan->constant = PyMem_RawCalloc(length * (order + 1), 1);
++        if (!plan->constant)
++            return 0;
++    }
++    if (!plan->offsets || !plan->places || !plan->blocks)
++        return 0;
++
++    plan->block_count = 0;
++    for (ii = 0; ii < length; ii++) {
++        const npy_intp *edge = NULL;
++        const char *outside = NULL;
++        npy_intp offset, step = -1;
++
++        if (plan->block_count == 0 ||
++                ii - plan->blocks[plan->block_count - 1] == BLOCK) {
++            plan->blocks[plan->block_count++] = ii;
++            first = count;
++            known = 0;
++        }
++        if (tables->zeros && tables->zeros[axis][ii]) {
++            plan->places[ii] = -1;
++            continue;
++        }
++        offset = tables->offsets[axis][ii];
++        if (tables->edge_offsets)
++            edge = tables->edge_offsets[axis][ii];
++        if (tables->edge_grid_const)
++            outside = tables->edge_grid_const[axis][ii];
++        if (known && !edge && !outside && stride != 0)
++            step = (offset - last) / stride;
++        if (count + order + 1 - first > ENTRIES) {
++            plan->blocks[plan->block_count++] = ii;
++            first = count;
++            step = -1;
++        }
++        if (step >= 0 && step <= order + 1) {
++            /* Shares elements with the output element before it. Those are
++                 inside of the input, so they are also right if that one was
++                 at an edge. */
++            place += step;
++            for (hh = order + 1 - (int)step; hh <= order; hh++)
++                plan->offsets[count++] = offset + hh * stride;
++        } else {
++            place = count;
++            for (hh = 0; hh <= order; hh++, count++) {
++                if (outside && outside[hh]) {
++                    plan->offsets[count] = 0;
++                    plan->constant[count] = 1;
++                } else {
++                    plan->offsets[count] = offset + (edge ? edge[hh] : hh * stride);
++                }
++            }
++        }
++        last = offset;
++        known = 1;
++        plan->places[ii] = place;
++    }
++    plan->blocks[plan->block_count] = length;
++    return 1;
++}
++
++int
++NI_ZoomShiftLanes(PyArrayObject *input, PyArrayObject *output, int order,
++                  double cval, const NI_ZoomTables *tables)
++{
++    const int rank = PyArray_NDIM(input), axis = rank - 1;
++    const int itype = PyArray_TYPE(input), otype = PyArray_TYPE(output);
++    const int weight_count = order > 0 ? axis : 0;
++    char *pi = PyArray_BYTES(input), *po = PyArray_BYTES(output);
++    char **lines = NULL, *targets[LANES], *constant = NULL;
++    double *buffer = NULL, *totals, *weights = NULL, *ones;
++    NI_LinePlan plan = {NULL, NULL, NULL, NULL, 0};
++    npy_intp coordinates[NPY_MAXDIMS] = {0};
++    npy_intp length, count, line, stride, bb, ii;
++    int line_count = 1, lanes = 0, any_constant = 0, result = 0;
++    int hh, kk, ll, mm;
++
++    /* The lines are written in blocks, so an element of the output that shares
++         memory with another one would not always get the last value. */
++    if (rank < 2 || !known_type(itype) || !known_type(otype) ||
++            PyArray_SIZE(input) == 0 || PyArray_SIZE(output) == 0 ||
++            may_overlap(input, output) || !own_memory(output))
++        return 0;
++    length = PyArray_DIM(output, axis);
++    stride = used_stride(output, axis);
++    count = PyArray_SIZE(output) / length;
++    for (hh = 0; hh < axis; hh++) {
++        line_count *= order + 1;
++        if (line_count > MAX_LINES)
++            return 0;
++    }
++    if (count < LANES / 2 || count * length < 4 * LANES)
++        return 0;
++
++    lines = PyMem_RawMalloc(line_count * LANES * sizeof(char *));
++    constant = PyMem_RawMalloc(line_count * LANES);
++    weights = PyMem_RawMalloc((weight_count + 1) * line_count * LANES *
++                              sizeof(double));
++    buffer = PyMem_RawMalloc((ENTRIES + BLOCK) * LANES * sizeof(double));
++    if (!lines || !constant || !weights || !buffer ||
++            !plan_line(&plan, tables, axis, order, length,
++                       PyArray_STRIDE(input, axis)))
++        goto exit;
++    totals = buffer + ENTRIES * LANES;
++    ones = weights + weight_count * line_count * LANES;
++    for (ii = 0; ii < LANES; ii++)
++        ones[ii] = 1.0;
++
++    for (line = 0; line < count; line++) {
++        int zero = 0;
++
++        for (hh = 0; hh < axis; hh++)
++            if (tables->zeros && tables->zeros[hh][coordinates[hh]])
++                zero = 1;
++        if (zero) {
++            store_line(po, stride, otype, &cval, 0, length);
++        } else {
++            /* Take the line as another lane. */
++            char *start = pi;
++            for (hh = 0; hh < axis; hh++)
++                start += tables->offsets[hh][coordinates[hh]];
++            for (mm = 0; mm < line_count; mm++) {
++                const npy_intp *ff = tables->fcoordinates +
++                                     (npy_intp)mm * (order + 1) * rank;
++                char *from = start, outside = 0;
++                for (hh = 0; hh < axis; hh++) {
++                    const npy_intp cc = coordinates[hh];
++                    if (tables->edge_offsets && tables->edge_offsets[hh][cc])
++                        from += tables->edge_offsets[hh][cc][ff[hh]];
++                    else
++                        from += ff[hh] * PyArray_STRIDE(input, hh);
++                    if (tables->edge_grid_const &&
++                            tables->edge_grid_const[hh][cc] &&
++                            tables->edge_grid_const[hh][cc][ff[hh]])
++                        outside = 1;
++                    if (weight_count)
++                        weights[(hh * line_count + mm) * LANES + lanes] =
++                            tables->splvals[hh][cc][ff[hh]];
++                }
++                /* load_lanes reads outside lines too, and the values are not
++                     used. The first line of the input will do: it is there,
++                     because the input has an element, and the offsets in the
++                     plan are inside of the last axis. */
++                lines[mm * LANES + lanes] = outside ? pi : from;
++                constant[mm * LANES + lanes] = outside;
++                any_constant |= outside;
++            }
++            targets[lanes++] = po;
++        }
++        /* The next line of the output. */
++        for (hh = axis - 1; hh >= 0; hh--) {
++            po += used_stride(output, hh);
++            if (++coordinates[hh] < PyArray_DIM(output, hh))
++                break;
++            po -= PyArray_DIM(output, hh) * used_stride(output, hh);
++            coordinates[hh] = 0;
++        }
++        if (lanes == 0 || (lanes < LANES && line + 1 < count))
++            continue;
++        /* Without enough lines the last one fills the other lanes. */
++        for (kk = lanes; kk < LANES; kk++) {
++            for (mm = 0; mm < line_count; mm++) {
++                lines[mm * LANES + kk] = lines[mm * LANES + lanes - 1];
++                constant[mm * LANES + kk] = constant[mm * LANES + lanes - 1];
++                for (hh = 0; hh < weight_count; hh++) {
++                    double *ww = weights + (hh * line_count + mm) * LANES;
++                    ww[kk] = ww[lanes - 1];
++                }
++            }
++        }
++        for (bb = 0; bb < plan.block_count; bb++) {
++            const npy_intp begin = plan.blocks[bb], end = plan.blocks[bb + 1];
++            npy_intp first = -1, entries = 0;
++
++            for (ii = begin; ii < end; ii++) {
++                if (plan.places[ii] >= 0) {
++                    if (first < 0)
++                        first = plan.places[ii];
++                    entries = plan.places[ii] + order + 1 - first;
++                }
++                for (kk = 0; kk < LANES; kk++)
++                    totals[(ii - begin) * LANES + kk] =
++                        plan.places[ii] < 0 ? cval : 0.0;
++            }
++            for (mm = 0; first >= 0 && mm < line_count; mm++) {
++                const double *ww = weights + mm * LANES;
++                const npy_intp step = line_count * LANES;
++                load_lanes(buffer, lines + mm * LANES, itype,
++                           plan.offsets + first, entries,
++                           weight_count > 0 ? ww : ones,
++                           weight_count > 1 ? ww + step : ones);
++                for (hh = 2; hh < weight_count; hh++)
++                    for (ii = 0; ii < entries; ii++)
++                        for (kk = 0; kk < LANES; kk++)
++                            buffer[ii * LANES + kk] *= ww[hh * step + kk];
++                if (any_constant || plan.constant) {
++                    for (kk = 0; kk < LANES; kk++) {
++                        double value = cval;
++                        for (hh = 0; hh < weight_count; hh++)
++                            value *= ww[hh * step + kk];
++                        for (ii = 0; ii < entries; ii++)
++                            if (constant[mm * LANES + kk] ||
++                                    (plan.constant && plan.constant[first + ii]))
++                                buffer[ii * LANES + kk] = value;
++                    }
++                }
++                add_line(totals, buffer, plan.places + begin, first,
++                         tables->splvals[axis] + begin, order, end - begin);
++            }
++            for (ll = 0; ll < lanes; ll++)
++                store_line(targets[ll] + begin * stride, stride, otype,
++                           totals + ll, LANES, end - begin);
++        }
++        lanes = any_constant = 0;
++    }
++    result = 1;
++
++exit:
++    PyMem_RawFree(plan.offsets);
++    PyMem_RawFree(plan.places);
++    PyMem_RawFree(plan.blocks);
++    PyMem_RawFree(plan.constant);
++    PyMem_RawFree(lines);
++    PyMem_RawFree(constant);
++    PyMem_RawFree(weights);
++    PyMem_RawFree(buffer);
++    return result;
++}
++
++/* The rest of this file is for coordinates that differ for each output
++     element: POINTS elements are done together. */
++#define POINTS 64
++#define MAX_AXES 4
++#define MAX_ORDER 5
++#define MAX_FILTER 256
++/* Input elements for each output element that are copied at once. */
++#define CHUNK 16
++
++typedef struct {
++    double cc[MAX_AXES][POINTS], part[POINTS];       /* coordinates */
++    double weights[MAX_AXES][MAX_ORDER + 1][POINTS];
++    npy_intp offsets[MAX_AXES][MAX_ORDER + 1][POINTS]; /* at the edges */
++    char outside[MAX_AXES][MAX_ORDER + 1][POINTS];
++    double values[CHUNK][POINTS];
++    double totals[POINTS], sums[POINTS];
++    const char *bases[POINTS];
++    npy_intp index[POINTS], edges[POINTS];
++    int starts[POINTS], inside[POINTS], gone[POINTS];
++} NI_Points;
++
++#define CASE_COORDINATES(_TYPE, _type)                           \
++case _TYPE:                                                      \
++    for (ii = 0; ii < count; ii++)                               \
++        to[ii] = (double)*(const _type *)(from + ii * stride);   \
++    break;
++
++static void
++load_coordinates(double *restrict to, const char *from, npy_intp stride,
++                 int type, npy_intp count)
++{
++    npy_intp ii;
++
++    switch (type) {
++        ALL_TYPES(CASE_COORDINATES)
++    }
++}
++
++/* get_spline_interpolation_weights for many coordinates. Also gives the first
++     element of each filter. The coordinates fit in an int. */
++#define CASE_WEIGHTS(_order, _round, _STATEMENTS)                \
++case _order:                                                     \
++    for (ii = 0; ii < count; ii++) {                             \
++        const double y0 = cc[ii] + _round;                       \
++        const int cut = (int)y0;                                 \
++        const int whole = cut - ((double)cut > y0); /* floor */  \
++        const double x = cc[ii] - whole;                         \
++        _STATEMENTS                                              \
++        starts[ii] = whole - _order / 2;                         \
++    }                                                            \
++    break;
++
++static void
++point_weights(const double *restrict cc, int order,
++              double (*restrict w)[POINTS], int *restrict starts,
++              npy_intp count)
++{
++    npy_intp ii;
++
++    switch (order) {
++        CASE_WEIGHTS(0, 0.5, (void)x;)
++        CASE_WEIGHTS(1, 0.0,
++            const double w0 = 1.0 - x;
++            w[0][ii] = w0;
++            w[1][ii] = 1.0 - w0;)
++        CASE_WEIGHTS(2, 0.5,
++            const double w1 = 0.75 - x * x;
++            const double y = 0.5 - x;
++            const double w0 = 0.5 * y * y;
++            w[0][ii] = w0;
++            w[1][ii] = w1;
++            w[2][ii] = 1.0 - w0 - w1;)
++        CASE_WEIGHTS(3, 0.0,
++            const double z = 1.0 - x;
++            const double w1 = (x * x * (x - 2.0) * 3.0 + 4.0) / 6.0;
++            const double w2 = (z * z * (z - 2.0) * 3.0 + 4.0) / 6.0;
++            const double w0 = z * z * z / 6.0;
++            w[0][ii] = w0;
++            w[1][ii] = w1;
++            w[2][ii] = w2;
++            w[3][ii] = 1.0 - w0 - w1 - w2;)
++        CASE_WEIGHTS(4, 0.5,
++            const double t = x * x;
++            const double w2 = t * (t * 0.25 - 0.625) + 115.0 / 192.0;
++            const double y = 1.0 + x;
++            const double w1 = y * (y * (y * (5.0 - y) / 6.0 - 1.25) +
++                                   5.0 / 24.0) + 55.0 / 96.0;
++            const double z = 1.0 - x;
++            const double w3 = z * (z * (z * (5.0 - z) / 6.0 - 1.25) +
++                                   5.0 / 24.0) + 55.0 / 96.0;
++            const double v = 0.5 - x;
++            const double vv = v * v;
++            const double w0 = vv * vv / 24.0;
++            w[0][ii] = w0;
++            w[1][ii] = w1;
++            w[2][ii] = w2;
++            w[3][ii] = w3;
++            w[4][ii] = 1.0 - w0 - w1 - w2 - w3;)
++        CASE_WEIGHTS(5, 0.0,
++            const double z = 1.0 - x;
++            const double xx = x * x;
++            const double zz = z * z;
++            const double w2 = xx * (xx * (0.25 - x / 12.0) - 0.5) + 0.55;
++            const double w3 = zz * (zz * (0.25 - z / 12.0) - 0.5) + 0.55;
++            const double y1 = x + 1.0;
++            const double w1 = y1 * (y1 * (y1 * (y1 * (y1 / 24.0 - 0.375) +
++                              1.25) - 1.75) + 0.625) + 0.425;
++            const double z1 = z + 1.0;
++            const double w4 = z1 * (z1 * (z1 * (z1 * (z1 / 24.0 - 0.375) +
++                              1.25) - 1.75) + 0.625) + 0.425;
++            const double w0 = z * zz * zz / 120.0;
++            w[0][ii] = w0;
++            w[1][ii] = w1;
++            w[2][ii] = w2;
++            w[3][ii] = w3;
++            w[4][ii] = w4;
++            w[5][ii] = 1.0 - w0 - w1 - w2 - w3 - w4;)
++    }
++}
++
++/* Copy size elements of the filter of each point. */
++#define CASE_GATHER(_TYPE, _type)                                \
++case _TYPE:                                                      \
++    for (ii = 0; ii < count; ii++) {                             \
++        const char *from = bases[ii];                            \
++        for (hh = 0; hh < size; hh++)                            \
++            values[hh][ii] = (double)*(const _type *)(from + offsets[hh]); \
++    }                                                            \
++    break;
++
++static void
++gather_points(double (*restrict values)[POINTS], const char *const *bases,
++              int type, const npy_intp *restrict offsets, int size,
++              npy_intp count)
++{
++    npy_intp ii;
++    int hh;
++
++    switch (type) {
++        ALL_TYPES(CASE_GATHER)
++    }
++}
++
++/* The same for one element of the filter, at the edges of the input. */
++#define CASE_GATHER_EDGE(_TYPE, _type)                           \
++case _TYPE:                                                      \
++    for (ii = 0; ii < count; ii++)                               \
++        values[ii] = bases[ii] ? (double)*(const _type *)bases[ii] : cval; \
++    break;
++
++static void
++gather_edge(double *restrict values, const char *const *bases, int type,
++            double cval, npy_intp count)
++{
++    npy_intp ii;
++
++    switch (type) {
++        ALL_TYPES(CASE_GATHER_EDGE)
++    }
++}
++
++/* Add the products for each point: the filter has irank axes and filter_size
++     elements, those of the last axis follow each other. */
++static void
++add_points(NI_Points *points, const npy_intp *ff, int irank, int order,
++           int size, npy_intp count)
++{
++    double *restrict sums = points->sums;
++    npy_intp ii;
++    int hh, ll;
++
++    for (hh = 0; hh < size; hh++, ff += irank) {
++        double *restrict values = points->values[hh];
++        if (order == 0) {
++            for (ii = 0; ii < count; ii++)
++                sums[ii] += values[ii];
++            continue;
++        }
++        for (ll = 0; ll < irank - 2; ll++) {
++            const double *restrict w = points->weights[ll][ff[ll]];
++            for (ii = 0; ii < count; ii++)
++                values[ii] *= w[ii];
++        }
++        if (irank == 1) {
++            const double *restrict w = points->weights[0][ff[0]];
++            for (ii = 0; ii < count; ii++) {
++                const double p = values[ii] * w[ii];
++                sums[ii] += p;
++            }
++        } else {
++            const double *restrict v = points->weights[ll][ff[ll]];
++            const double *restrict w = points->weights[ll + 1][ff[ll + 1]];
++            for (ii = 0; ii < count; ii++) {
++                const double p = values[ii] * v[ii] * w[ii];
++                sums[ii] += p;
++            }
++        }
++    }
++}
++
++int
++NI_GeometricTransformLanes(PyArrayObject *input, PyArrayObject *matrix_ar,
++                           const double *shift, PyArrayObject *coordinates,
++                           PyArrayObject *output, int order, int mode,
++                           double cval, int nprepad)
++{
++    const int irank = PyArray_NDIM(input), orank = PyArray_NDIM(output);
++    const int itype = PyArray_TYPE(input), otype = PyArray_TYPE(output);
++    const int last = orank - 1;
++    const npy_intp size = PyArray_SIZE(output);
++    const char *pi = PyArray_BYTES(input);
++    const double *matrix = matrix_ar ? (const double *)PyArray_DATA(matrix_ar) :
++                                       NULL;
++    npy_intp fcoordinates[MAX_FILTER * MAX_AXES], foffsets[MAX_FILTER];
++    npy_intp position[NPY_MAXDIMS] = {0}, written[NPY_MAXDIMS] = {0};
++    npy_intp done, ii, jj;
++    char *po = PyArray_BYTES(output);
++    const char *pc = coordinates ? PyArray_BYTES(coordinates) : NULL;
++    NI_Points *points;
++    const int spline_mode = _get_spline_boundary_mode(mode);
++    int filter_size = 1, hh, ll, bad = 0;
++
++    if (irank < 1 || irank > MAX_AXES || orank < 1 || order > MAX_ORDER ||
++            !known_type(itype) || !known_type(otype) || size < LANES ||
++            PyArray_SIZE(input) == 0 || may_overlap(input, output) ||
++            (!coordinates && !matrix) ||
++            (matrix && may_overlap(matrix_ar, output)))
++        return 0;
++    if (coordinates && (!known_type(PyArray_TYPE(coordinates)) ||
++                        PyArray_NDIM(coordinates) != orank + 1 ||
++                        may_overlap(coordinates, output)))
++        return 0;
++    for (hh = 0; hh < irank; hh++) {
++        filter_size *= order + 1;
++        if (filter_size > MAX_FILTER || PyArray_DIM(input, hh) > 1 << 30)
++            return 0;
++    }
++    points = PyMem_RawMalloc(sizeof(NI_Points));
++    if (!points)
++        return 0;
++    for (hh = 0; hh < filter_size; hh++) {
++        int rest = hh;
++        foffsets[hh] = 0;
++        for (ll = irank - 1; ll >= 0; ll--) {
++            fcoordinates[hh * irank + ll] = rest % (order + 1);
++            foffsets[hh] += rest % (order + 1) * PyArray_STRIDE(input, ll);
++            rest /= order + 1;
++        }
++    }
++
++    for (done = 0; done < size && !bad;) {
++        npy_intp count = size - done < POINTS ? size - done : POINTS;
++        npy_intp inside = 0, edges = 0, filled = 0;
++
++        /* The coordinates, for one part of an output line after the other. */
++        while (filled < count) {
++            npy_intp run = PyArray_DIM(output, last) - position[last];
++            const double first = (double)position[last];
++            if (run > count - filled)
++                run = count - filled;
++            for (hh = 0; hh < irank; hh++) {
++                double *restrict to = points->cc[hh] + filled;
++                if (coordinates) {
++                    load_coordinates(to, pc + hh * used_stride(coordinates, 0),
++                                     used_stride(coordinates, orank),
++                                     PyArray_TYPE(coordinates), run);
++                } else {
++                    const double *p = matrix + (npy_intp)hh * orank;
++                    const double step = p[last];
++                    double tmp = shift[hh];
++                    for (ll = 0; ll < last; ll++)
++                        tmp += position[ll] * p[ll];
++                    for (ii = 0; ii < run; ii++)
++                        to[ii] = tmp + (first + (int)ii) * step;
++                }
++            }
++            filled += run;
++            position[last] += run;
++            if (coordinates)
++                pc += run * used_stride(coordinates, orank);
++            for (ll = last; ll > 0 && position[ll] == PyArray_DIM(output, ll); ll--) {
++                position[ll] = 0;
++                position[ll - 1]++;
++                if (coordinates)
++                    pc += used_stride(coordinates, ll) -
++                          PyArray_DIM(output, ll) * used_stride(coordinates, ll + 1);
++            }
++        }
++
++        for (hh = 0; hh < irank; hh++) {
++            double *restrict cc = points->cc[hh];
++            int all = 1;
++            for (ii = 0; ii < count; ii++) {
++                all &= cc[ii] - cc[ii] == 0.0; /* finite */
++                cc[ii] += nprepad;
++            }
++            if (!all)
++                bad = 1;
++        }
++        if (bad) {
++            /* Only the points before the first bad one get a result. */
++            for (ii = 0; ii < count; ii++) {
++                for (hh = 0; hh < irank; hh++)
++                    if (!isfinite(points->cc[hh][ii]))
++                        break;
++                if (hh < irank)
++                    break;
++            }
++            count = ii;
++        }
++
++        /* Which points have their whole filter inside of the input? */
++        for (ii = 0; ii < count; ii++) {
++            points->inside[ii] = 1;
++            points->gone[ii] = 0;
++        }
++        for (hh = 0; hh < irank; hh++) {
++            const npy_intp len = PyArray_DIM(input, hh);
++            const double end = len - 1.0, half = order & 1 ? 0.0 : 0.5;
++            const double low = order / 2, high = (double)len - order + order / 2;
++            double *restrict cc = points->cc[hh];
++            int *restrict in = points->inside;
++            int *restrict gone = points->gone;
++
++            if (mode == NI_EXTEND_CONSTANT) {
++                for (ii = 0; ii < count; ii++)
++                    gone[ii] |= (cc[ii] < 0.0) | (cc[ii] > end);
++            } else if (mode == NI_EXTEND_GRID_CONSTANT || mode == NI_EXTEND_NEAREST) {
++                /* The whole filter is outside beyond these. */
++                const double least = -order - 1.0, most = (double)len + order + 1.0;
++                for (ii = 0; ii < count; ii++) {
++                    const double at_least = cc[ii] < least ? least : cc[ii];
++                    cc[ii] = at_least > most ? most : at_least;
++                }
++            } else {
++                for (ii = 0; ii < count; ii++)
++                    if (cc[ii] < 0.0 || cc[ii] > end)
++                        cc[ii] = NI_MapCoordinate(cc[ii], len, mode);
++            }
++            for (ii = 0; ii < count; ii++)
++                in[ii] &= (cc[ii] + half >= low) & (cc[ii] + half < high);
++        }
++        for (ii = 0; ii < count; ii++) {
++            const int gone = points->gone[ii], in = points->inside[ii];
++            points->index[inside] = ii;
++            points->edges[edges] = ii;
++            points->totals[ii] = cval;
++            inside += in & !gone;
++            edges += !(in | gone);
++        }
++
++        /* Points with a filter over an edge of the input. */
++        if (edges > 0) {
++            const npy_intp kept = edges;
++            for (hh = 0; hh < irank; hh++) {
++                const npy_intp len = PyArray_DIM(input, hh);
++                const npy_intp stride = PyArray_STRIDE(input, hh);
++                for (ii = 0; ii < kept; ii++)
++                    points->part[ii] = points->cc[hh][points->edges[ii]];
++                point_weights(points->part, order, points->weights[hh],
++                              points->starts, kept);
++                for (ll = 0; ll <= order; ll++) {
++                    for (ii = 0; ii < kept; ii++) {
++                        npy_intp idx = points->starts[ii] + ll;
++                        const int out = idx < 0 || idx >= len;
++                        if (out && mode != NI_EXTEND_GRID_CONSTANT)
++                            idx = (npy_intp)NI_MapCoordinate(idx, len, spline_mode);
++                        points->outside[hh][ll][ii] = out;
++                        points->offsets[hh][ll][ii] = stride * idx;
++                    }
++                }
++            }
++            for (ii = 0; ii < kept; ii++)
++                points->sums[ii] = 0.0;
++            for (hh = 0; kept > 0 && hh < filter_size; hh += CHUNK) {
++                const int part = filter_size - hh < CHUNK ? filter_size - hh : CHUNK;
++                for (jj = 0; jj < part; jj++) {
++                    const npy_intp *ff = fcoordinates + (hh + jj) * irank;
++                    for (ii = 0; ii < kept; ii++) {
++                        const char *from = pi;
++                        int constant = 0;
++                        for (ll = 0; ll < irank; ll++) {
++                            from += points->offsets[ll][ff[ll]][ii];
++                            constant |= points->outside[ll][ff[ll]][ii];
++                        }
++                        if (constant && mode == NI_EXTEND_GRID_CONSTANT)
++                            from = NULL;
++                        points->bases[ii] = from;
++                    }
++                    gather_edge(points->values[jj], points->bases, itype, cval, kept);
++                }
++                add_points(points, fcoordinates + hh * irank, irank, order, part, kept);
++            }
++            for (ii = 0; ii < kept; ii++)
++                points->totals[points->edges[ii]] = points->sums[ii];
++        }
++
++        if (inside > 0) {
++            if (inside < count)
++                for (hh = 0; hh < irank; hh++)
++                    for (ii = 0; ii < inside; ii++)
++                        points->cc[hh][ii] = points->cc[hh][points->index[ii]];
++            for (ii = 0; ii < inside; ii++) {
++                points->bases[ii] = pi;
++                points->sums[ii] = 0.0;
++            }
++            for (hh = 0; hh < irank; hh++) {
++                const npy_intp stride = PyArray_STRIDE(input, hh);
++                point_weights(points->cc[hh], order, points->weights[hh],
++                              points->starts, inside);
++                for (ii = 0; ii < inside; ii++)
++                    points->bases[ii] += points->starts[ii] * stride;
++            }
++            for (hh = 0; hh < filter_size; hh += CHUNK) {
++                const int part = filter_size - hh < CHUNK ? filter_size - hh : CHUNK;
++                gather_points(points->values, points->bases, itype, foffsets + hh, part, inside);
++                add_points(points, fcoordinates + hh * irank, irank, order, part, inside);
++            }
++            for (ii = 0; ii < inside; ii++)
++                points->totals[points->index[ii]] = points->sums[ii];
++        }
++
++        for (filled = 0; filled < count;) {
++            const npy_intp stride = used_stride(output, last);
++            npy_intp run = PyArray_DIM(output, last) - written[last];
++            if (run > count - filled)
++                run = count - filled;
++            store_line(po, stride, otype, points->totals + filled, 1, run);
++            filled += run;
++            po += run * stride;
++            written[last] += run;
++            for (ll = last; ll > 0 && written[ll] == PyArray_DIM(output, ll); ll--) {
++                written[ll] = 0;
++                written[ll - 1]++;
++                po += used_stride(output, ll - 1) -
++                      PyArray_DIM(output, ll) * used_stride(output, ll);
++            }
++        }
++        done += count;
++    }
++    PyMem_RawFree(points);
++    return bad ? -1 : 1;
++}
+--- /dev/null
++++ b/scipy/ndimage/src/ni_interpolation_lanes.h
+@@ -0,0 +1,25 @@
++#ifndef NI_INTERPOLATION_LANES_H
++#define NI_INTERPOLATION_LANES_H
++
++/* The tables of NI_ZoomShift, for each axis and output index. */
++typedef struct {
++    npy_intp **zeros, **offsets, ***edge_offsets;
++    char ***edge_grid_const;
++    double ***splvals;
++    const npy_intp *fcoordinates;
++} NI_ZoomTables;
++
++/* Both fill the output and return 1, or return 0 without touching it if the
++     caller has to work point by point. */
++int NI_ZoomShiftLanes(PyArrayObject*, PyArrayObject*, int, double,
++                      const NI_ZoomTables*);
++/* The same, or -1 after the first coordinate that is not finite. */
++int NI_GeometricTransformLanes(PyArrayObject*, PyArrayObject*, const double*,
++                               PyArrayObject*, PyArrayObject*, int, int,
++                               double, int);
++
++/* Map a coordinate outside of an axis into it. */
++double NI_MapCoordinate(double, npy_intp, int);
++int _get_spline_boundary_mode(int);
++
++#endif

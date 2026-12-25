@@ -1,0 +1,159 @@
+--- a/pandas/core/arrays/datetimes.py
++++ b/pandas/core/arrays/datetimes.py
+@@ -3,8 +3,11 @@
+ from datetime import (
+     datetime,
+     timedelta,
++    timezone,
+     tzinfo,
+ )
++from pickle import PicklingError
++import re
+ from typing import (
+     TYPE_CHECKING,
+     Self,
+@@ -12,6 +15,7 @@
+     overload,
+ )
+ import warnings
++from zoneinfo import ZoneInfo
+ 
+ import numpy as np
+ 
+@@ -34,6 +38,7 @@
+     fields,
+     get_supported_dtype,
+     get_unit_from_dtype,
++    iNaT,
+     ints_to_pydatetime,
+     is_date_array_normalized,
+     is_supported_dtype,
+@@ -48,7 +53,10 @@
+     DAYS_FULL,
+     MONTHS_FULL,
+ )
+-from pandas._libs.tslibs.dtypes import abbrev_to_npy_unit
++from pandas._libs.tslibs.dtypes import (
++    abbrev_to_npy_unit,
++    periods_per_day,
++)
+ from pandas._libs.tslibs.fields import RoundTo
+ from pandas._libs.tslibs.offsets import (
+     RelativeDeltaOffset,
+@@ -78,6 +86,7 @@
+     PeriodDtype,
+ )
+ 
++from pandas.core.algorithms import factorize
+ from pandas.core.arrays import datetimelike as dtl
+ from pandas.core.arrays._ranges import (
+     generate_daily_offset_range,
+@@ -118,6 +127,17 @@
+     from pandas.core.arrays.string_arrow import ArrowStringArray
+ 
+ 
++# strftime directives whose text depends on the date alone, and those whose text
++#  depends on the hour and the minute alone
++_DATE_DIRECTIVES = re.compile("%(?:%|[-_0^#]*[aAbBCdDeFgGhjmuUVwWxyY])")
++_MINUTE_DIRECTIVES = re.compile("%(?:%|[-_0^#]*[HIklMpPR])")
++# and among the first those that depend on the month and its year, or on the weekday
++_MONTH_DIRECTIVES = re.compile("%(?:%|[-_0^#]*[bBChmyY])")
++_WEEKDAY_DIRECTIVES = re.compile("%(?:%|[-_0^#]*[aAuw])")
++# directives that format_array_from_datetime does not leave to Timestamp.strftime
++_FAST_DIRECTIVES = re.compile("%[YmdHMSfN%]")
++
++
+ @overload
+ def tz_to_dtype(tz: tzinfo, unit: TimeUnit = ...) -> DatetimeTZDtype: ...
+ 
+@@ -766,9 +786,88 @@
+             # Only dates and no timezone: provide a default format
+             date_format = "%Y-%m-%d"
+ 
+-        return tslib.format_array_from_datetime(
+-            self.asi8, tz=self.tz, format=date_format, na_rep=na_rep, reso=self._creso
++        codes, values = self._factorize_for_strftime(date_format)
++        result = tslib.format_array_from_datetime(
++            values, tz=self.tz, format=date_format, na_rep=na_rep, reso=self._creso
+         )
++        return result if codes is None else result[codes]
++
++    def _factorize_for_strftime(
++        self, date_format
++    ) -> tuple[npt.NDArray[np.intp] | None, npt.NDArray[np.int64]]:
++        """
++        Find the values that have to be formatted one by one.
++
++        Timestamp.strftime is slow. If the format shows only the date, or only
++        the hour and the minute, call it once for each of these.
++
++        Returns ``(codes, values)``, where ``codes`` is None if every value has
++        to be formatted.
++        """
++        i8values = self.asi8
++        if (
++            i8values.size < 1000
++            or not isinstance(date_format, str)
++            or "%" not in _FAST_DIRECTIVES.sub("", date_format)
++        ):
++            return None, i8values
++
++        per_day = periods_per_day(self._creso)
++        if "%" not in _DATE_DIRECTIVES.sub("", date_format):
++            by_date = True
++        elif "%" not in _MINUTE_DIRECTIVES.sub("", date_format):
++            by_date = False
++        else:
++            return None, i8values
++
++        # Missing values are fast in any case. With too few others, finding equal
++        #  dates would take longer than it saves.
++        mask = i8values == iNaT
++        count = i8values.size - np.count_nonzero(mask)
++        if count < 1000 or count < i8values.size / 4:
++            return None, i8values
++
++        # The years 1 to 9999. Leave a column with others to the loop over all values,
++        #  which raises for the first of them.
++        info = np.iinfo(np.int64)
++        lower = max(-719162 * per_day, info.min)
++        upper = min(2932897 * per_day - 1, info.max)
++        tz = self.tz
++        if tz is not None and not timezones.is_utc(tz):
++            # The local times have to be in this range too
++            lower += 2 * per_day
++            upper -= 2 * per_day
++            # and their offsets in a table of pandas. It has to ask other time zones
++            #  for each value, and asking twice can cost more than this saves. The
++            #  table of a ZoneInfo can end with the year 2037.
++            if isinstance(tz, ZoneInfo):
++                try:
++                    tz.__reduce__()
++                except PicklingError:  # made by ZoneInfo.from_file
++                    return None, i8values
++                upper = min(upper, 24837 * per_day - 1)
++            elif not isinstance(tz, timezone):
++                return None, i8values
++        if (
++            i8values.min(where=~mask, initial=info.max) < lower
++            or i8values.max(where=~mask, initial=info.min) > upper
++        ):
++            return None, i8values
++
++        local = self._local_timestamps()
++        if by_date:
++            keys = local // per_day
++            if "%" not in _MONTH_DIRECTIVES.sub("", date_format):
++                keys = keys.view("M8[D]").astype("M8[M]").view("i8")
++            elif "%" not in _WEEKDAY_DIRECTIVES.sub("", date_format):
++                keys = keys % 7
++        else:
++            keys = local % per_day // (per_day // 1440)
++        keys[mask] = iNaT
++        codes, uniques = factorize(keys.ravel())
++        first = np.empty(len(uniques), dtype=np.intp)
++        first[codes[::-1]] = np.arange(len(codes) - 1, -1, -1)
++        return codes.reshape(i8values.shape), i8values.ravel()[first]
+ 
+     # -----------------------------------------------------------------
+     # Comparison Methods
