@@ -7,10 +7,12 @@ import gzip
 import io
 import json
 import random
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from statistics import median
 from types import SimpleNamespace
 from unittest import mock
 
@@ -41,14 +43,23 @@ CELLS = 80
 DAYS = dict(zip(reader.CPUS, (24, 25), strict=True))
 REQUIREMENTS = Path(__file__).with_name("scipy_zoom") / "requirements.txt"
 PACKAGES = dict(line.split("==") for line in REQUIREMENTS.read_text().split())
+PACKAGES["compiler"] = reader.COMPILER
+REVISION = "abc".ljust(40, "0")
 CONTROL = title(CONTROLS[0])
 SAME = "correlate1d", "spline_filter1d"
 LISTED = "".join(f"{name}\n" for name in SAME)
 ARTIFACTS = {
     **{name: "a" * 64 for name in (*driver.SOURCES, *driver.NOTES)},
-    **{name: f"{i}" * 64 for i, name in enumerate(driver.MODULES)},
+    **reader.MODULES,
     "build/ndimage-zoom/unchanged": digest(LISTED.encode()),
 }
+
+
+def setUpModule():
+    names = {(name, seed): ("1" * 64,) for name in reader.PLANNED for seed in SEEDS}
+    fake = mock.patch.object(reader, "INPUTS", reader.inputs(names))
+    fake.start()
+    unittest.addModuleCleanup(fake.stop)
 
 
 def functions(cell):
@@ -63,7 +74,7 @@ def session(cpu):
             {
                 "cpu": cpu,
                 "exploratory": False,
-                "revision": "abc",
+                "revision": REVISION,
                 "schedstat": "thread-self",
                 "utc_start": f"2026-12-{DAYS[cpu]}T00:00:00Z",
                 "utc_end": f"2026-12-{DAYS[cpu]}T00:00:10Z",
@@ -80,9 +91,10 @@ def session(cpu):
                 },
                 "runs": {
                     key: {
-                        "input_sha256": "i",
-                        "output_sha256": "o",
+                        "input_sha256": "1" * 64,
+                        "output_sha256": "0" * 64,
                         "inputs": reader.PLANNED[name],
+                        "units": reader.UNITS[name],
                     }
                     for key, name, *_ in reader.schedule(plan(i))
                 },
@@ -93,7 +105,7 @@ def session(cpu):
     )
 
 
-def timed(key, names, seed):
+def timed(key, names, seed, units=1):
     """What the driver writes for a comparison of these arms: the statistics and the rows."""
     rng, rows = random.Random(f"{seed}:{key}"), []
     for block in range(30):
@@ -113,12 +125,12 @@ def timed(key, names, seed):
     stats = {
         "input_sha256": "1" * 64,
         "output_sha256": "0" * 64,
-        "baseline_ns_per_unit": 414.5,
-        "candidate_ns_per_unit": 114.5,
+        "baseline_ns_per_unit": 414.5 / units,
+        "candidate_ns_per_unit": 114.5 / units,
         "median_speedup": 4,
         "repetitions": 1,
         "seed": seed,
-        "units": 1,
+        "units": units,
     }
     return stats, rows
 
@@ -130,8 +142,8 @@ def recorded(out, cpu):
     for number, part in enumerate(session(cpu)[1]):
         folder = out / str(number)
         folder.mkdir(parents=True)
-        for key, _, arms, seed in reader.schedule(plan(number)):
-            stats, rows = timed(key, arms, seed)
+        for key, name, arms, seed in reader.schedule(plan(number)):
+            stats, rows = timed(key, arms, seed, reader.UNITS[name])
             part["runs"][key] |= stats | record.summarize(rows)
             with gzip.open(folder / f"{key}.csv.gz", "wt", newline="") as file:
                 table = csv.DictWriter(file, rows[0])
@@ -140,7 +152,6 @@ def recorded(out, cpu):
         for entry in part["libraries"].values():
             entry["text"] = ""
         part |= {
-            "revision": "abc".ljust(40, "0"),
             "status": "complete",
             "changes": "",
             "topology/thread_siblings_list": f"{cpu},{cpu + 16}",
@@ -163,7 +174,7 @@ class Archives(unittest.TestCase):
             with mock.patch.object(reader, "ROOT", root):
                 found = list(reader.sessions())
             self.assertEqual([len(parts) for _, parts, _ in found], [PARTS, PARTS])
-            _, controls, cells = reader.read(found, "abc")
+            _, controls, cells = reader.read(found, REVISION)
             self.assertEqual(controls, sorted(map(title, CONTROLS)))
             self.assertEqual(len(cells), 3 * CELLS - 2 * len(MAIN_ONLY))
             # Without one seed of a comparison the archive takes nothing.
@@ -242,7 +253,7 @@ class Parts(unittest.TestCase):
 
     def test_reader_takes_whole_sessions_only(self):
         good = [session(11), session(14)]
-        artifacts, controls, found = reader.read(good, "abc")
+        artifacts, controls, found = reader.read(good, REVISION)
         self.assertEqual(artifacts, ARTIFACTS)
         self.assertEqual(controls, sorted(map(title, CONTROLS)))
         self.assertEqual(len(found), 3 * CELLS - 2 * len(MAIN_ONLY))
@@ -301,7 +312,7 @@ class Parts(unittest.TestCase):
             bad = copy.deepcopy(good)
             spoil(bad[1][1])
             with self.subTest(spoil=spoil.__name__):
-                self.assertRaises(ValueError, reader.read, bad, "abc")
+                self.assertRaises(ValueError, reader.read, bad, REVISION)
 
     def test_the_second_session_follows_the_first(self):
         def read(day, *parts):
@@ -309,7 +320,7 @@ class Parts(unittest.TestCase):
             for m in [found[1][1][i] for i in parts]:
                 for at in "utc_start", "utc_end":
                     m[at] = f"2026-12-{day}{m[at][10:]}"
-            return reader.read(found, "abc")
+            return reader.read(found, REVISION)
 
         read(26, *range(PARTS))
         for day, *parts in (
@@ -344,7 +355,77 @@ class Parts(unittest.TestCase):
             (module, "not that of the build"),
             (listed, "not those of the build"),
         ):
-            self.assertRaisesRegex(ValueError, why, reader.read, spoiled(change), "abc")
+            self.assertRaisesRegex(
+                ValueError, why, reader.read, spoiled(change), REVISION
+            )
+
+    def test_the_same_fault_in_every_part_is_seen(self):
+        """No comparison of the parts with each other finds these."""
+        self.assertEqual({*driver.MODULES}, {*reader.MODULES})
+
+        def rebuilt(name):
+            def change(m):
+                m["artifacts"][name] = "b" * 64
+                for path, entry in m["libraries"].items():
+                    if f"{Path(name).stem}-s" in path:
+                        entry["sha256"] = "b" * 64
+
+            return change
+
+        def compiler(m):
+            m["packages"]["compiler"] = "gcc (GCC) 15.2.0"
+
+        def no_compiler(m):
+            del m["packages"]["compiler"]
+
+        def units(m):
+            for s in m["runs"].values():
+                s["units"] *= 2
+
+        def inputs(m):
+            for s in m["runs"].values():
+                s["input_sha256"] = "2" * 64
+
+        def cut(m):
+            m["revision"] = REVISION[:12]
+
+        def other(m):
+            m["revision"] = REVISION[:-1] + "1"
+
+        for change, why in (
+            *(
+                (rebuilt(name), "not the module that was checked")
+                for name in reader.MODULES
+            ),
+            (compiler, "not the compiler"),
+            (no_compiler, "not the compiler"),
+            (units, "units"),
+            (inputs, "not the inputs"),
+            (cut, "wrong revision"),
+            (other, "wrong revision"),
+        ):
+            found = [session(11), session(14)]
+            for _, parts, _ in found:
+                for m in parts:
+                    change(m)
+            with self.subTest(change=change.__name__, why=why):
+                self.assertRaisesRegex(ValueError, why, reader.read, found, REVISION)
+        good = [session(11), session(14)]
+        reader.read(good, REVISION)
+        with self.assertRaisesRegex(ValueError, "wrong revision"):
+            reader.read(good, REVISION[:12])
+
+    def test_a_deleted_try_is_seen(self):
+        def tries(*some):
+            excluded = [{"part": p, "try": t, "reason": "competing"} for p, t in some]
+            with mock.patch.object(reader, "load_parts", lambda _: ([], excluded)):
+                return [count for *_, count in reader.sessions()]
+
+        self.assertEqual(tries(), [0, 0])
+        self.assertEqual(tries((3, 0), (3, 1), (7, 0)), [3, 3])
+        for some in ((3, 1),), ((3, 0), (3, 2)), ((3, 0), (7, 1)), ((3, 0), (3, 0)):
+            with self.subTest(some=some), self.assertRaisesRegex(ValueError, "is gone"):
+                tries(*some)
 
     def test_the_committed_sources_made_what_was_timed(self):
         root = Path(__file__).resolve().parents[1]
@@ -353,6 +434,290 @@ class Parts(unittest.TestCase):
         for name in now:
             with self.assertRaisesRegex(ValueError, Path(name).name):
                 reader.committed(root, now | {name: "0" * 64})
+
+
+def span(values):
+    return f"{min(values):.2f} to {max(values):.2f}"
+
+
+def middle(values):
+    return f"{median(values):.2f} ({span(values)})"
+
+
+FOUR = {
+    "zoom2-3-raw-512x512-f8": "`zoom` by 2, order 3, no prefilter",
+    "zoom2-1-512x512-f8": "`zoom` by 2, order 1",
+    "rotate30-1-512x512-f8": "`rotate` by 30 degrees, order 1",
+    "rotate30-3-512x512-f8": "`rotate` by 30 degrees, order 3",
+}
+KILLED = {  # the names of the kill test, and those of the plan
+    "zoom 2 order 3 512x512 f8 no prefilter": "`zoom` by 2, order 3, no prefilter, 512 x 512 `float64`",
+    "zoom 2 order 1 512x512 f8": "`zoom` by 2, order 1, 512 x 512 `float64`",
+    "rotate 30 order 1 512x512 f8": "`rotate` by 30 degrees, order 1, 512 x 512 `float64`",
+    "rotate 30 order 3 512x512 f8": "`rotate` by 30 degrees, order 3, 512 x 512 `float64`",
+    "zoom 2 order 3 512x512 f8 (default)": "`zoom` by 2, order 3 with prefilter",
+    "zoom 2 order 1 512x512 u1": "`zoom` by 2, order 1, `uint8`",
+    "shift 2.5 order 3 512x512 f8 (default)": "`shift` by 2.5, order 3 with prefilter",
+    "zoom (2,2,1) order 1 256x256x3 u1": "RGB image, `zoom` by (2, 2, 1), order 1",
+    "map_coordinates order 1 512x512 f8": "`map_coordinates`, order 1",
+    "map_coordinates order 1 reflect, 15 of 16 outside": "`map_coordinates`, order 1, `reflect`, 15 of 16 points outside",
+    "zoom 2 order 1 48^3 f4": "Volume of 48 x 48 x 48 `float32`, `zoom` by 2, order 1",
+    "zoom 2 order 1 1-D 100000": "One line of 100,000 elements, `zoom` by 2, order 1",
+    "zoom 2 order 1 8x8": "8 x 8, `zoom` by 2, order 1",
+    "shift .5 order 0 8x8": "8 x 8, `shift` by 0.5, order 0",
+    "map_coordinates order 1, 1 point": "`map_coordinates` at 1 point, order 1",
+    "map_coordinates order 1, 100 points": "`map_coordinates` at 100 points, order 1",
+}
+# The plan says that these have no record, and why others are no measurement: the limits and the versions.
+WITHOUT_RECORD = {"3.3"}
+# From the records, and as in the plan, which rounded these to three digits and then to two.
+ROUNDED_TWICE = {
+    "| 8.68 (8.57 to 8.72) |": "| 8.69 (8.57 to 8.72) |",
+    "| 7.54 to 7.70 |": "| 7.54 to 7.71 |",
+    "from 2.30 to 2.63 for": "from 2.30 to 2.64 for",
+    "the patch had 2.56 for": "the patch had 2.57 for",
+}
+NO_RESULT = {"8.0", "5.5", "2.0", "2.3", "0.95", "0.97", "0.5", "2.5", "1.18.1"}
+NO_RESULT |= {"21.0.0", "2.5.5", "0.26.0"}
+
+
+def quotes(records):
+    """Every piece of the plan with exploratory numbers, written from the records."""
+    limits = {**reader.PRIMARY, **reader.SECOND}
+
+    def driver_run(name):
+        """The medians and the ends of the intervals of the patch, by comparison and baseline."""
+        found = {}
+        for cell, bases in records[name]["runs"].items():
+            for base, runs in bases.items():
+                if some := [r for r in runs if r[0] != "main"]:
+                    found[cell, base] = [r[2] for r in some], [r[3] for r in some]
+        return found
+
+    killed = records["kill test"]["runs"]
+    for name, words in KILLED.items():
+        yield f"| {words} | {middle(killed[name]['main'])} |"
+    for name, limit in zip(list(KILLED)[:3], reader.PRIMARY.values(), strict=True):
+        yield f"| {KILLED[name]} | {limit} | {min(killed[name]['main']):.2f} |"
+    turned = killed["rotate 30 order 3 512x512 f8"]["main"]
+    yield f"where the lowest run had {min(turned):.2f}."
+    yield f"of the {median(records['kill test']['patched rotate with order 3, ns']) / 1e6:.1f} ms,"
+    lowest = min(min(runs["main"]) for runs in killed.values())
+    yield f"No run of the {len(killed)} calls was below 0.95. The lowest was {lowest:.3f}."
+    turned = killed["rotate 30 order 1 512x512 f8"]["main"]
+    yield f"which had {span(turned)} against `main` with one input"
+
+    fifth = records["fifth version"]["runs"]
+    for name, words in FOUR.items():
+        some = fifth[name]
+        yield f"| {words} | {middle(some['pass'])} | {median(some['stock']):.2f} |"
+    lowest = min(
+        min(runs[arm]) for runs in fifth.values() for arm in ("pass", "pass-alt")
+    )
+    yield f"No run of the patch was below 0.95 against `main`. The lowest had {lowest:.3f}."
+
+    both = {
+        name: [median(runs[how]) for how in ("one", "turn")]
+        for name, runs in records["one input and inputs in turn"]["runs"].items()
+    }
+    three = "half-1-512x512-f8", "rotate30-1-512x512-f8", "shift2.5-1-512x512-f8"
+    many = "points1000-1-512x512-f8"
+    one, two, last = (both[name] for name in three)
+    yield (
+        f"{len(both)} calls were timed both ways, with one input and with 64 MiB of inputs in turn. "
+        f"The gain over `main` fell from {one[0]:.2f} to {one[1]:.2f} for `zoom` by one half, from "
+        f"{two[0]:.2f} to {two[1]:.2f} for `rotate` with order 1, and from {last[0]:.2f} to {last[1]:.2f} for `shift` by 2.5. "
+        f"It rose from {both[many][0]:.2f} to {both[many][1]:.2f} for `map_coordinates` at 1000 points, "
+        "and moved by less than 9% in the other nine."
+    )
+    other = [
+        abs(b / a - 1) for name, (a, b) in both.items() if name not in (*three, many)
+    ]
+    if len(other) != 9 or max(other) >= 0.09:
+        raise AssertionError(other)
+
+    part = driver_run("one part of the fifth version")
+    for name in list(FOUR)[1:]:
+        gains = (span(part[name, base][0]) for base in ("main", "stock"))
+        yield f"| {FOUR[name]} | {' | '.join(gains)} |"
+    gains, ends = part["rotate30-1-512x512-f8", "stock"]
+    below = ("no", "one", "two", "three", "four", "five", "six")[
+        sum(e < 2.3 for e in ends)
+    ]
+    yield (
+        f"exploratory part above had {span(gains)} against the wheel, and {below} of six lower ends of "
+        f"the 95% intervals lay below 2.3, the lowest at {min(ends):.2f}."
+    )
+
+    sixth, seventh = driver_run("sixth version"), driver_run("seventh version")
+    for found in sixth, seventh:
+        for name, words in FOUR.items():
+            second = " (second claim)" if name in reader.SECOND else ""
+            gains = (span(found[name, base][0]) for base in ("main", "stock"))
+            low = min(min(found[name, base][1]) for base in ("main", "stock"))
+            yield f"| {words}{second} | {limits[name]} | {' | '.join(gains)} | {low:.2f} |"
+        slow = {k: v for k, (v, _) in found.items() if min(v) < 0.95}
+        line = {(f"zoom2-1-{n}-f8", "stock") for n in (1000, 100000)}
+        if {*slow} != line:
+            raise AssertionError(slow)
+        values = [v for some in slow.values() for v in some]
+        yield f"with {min(values):.3f} to {max(values):.3f}"
+    lowest = min(min(v) for (_, base), (v, _) in sixth.items() if base == "main")
+    yield f"No run was below 0.95 against `main`, the lowest had {lowest:.3f}."
+    moved = [median(v) / median(sixth[k][0]) for k, (v, _) in seventh.items()]
+    yield f"are {min(moved):.3f} to {max(moved):.3f} times those of the sixth version"
+    times = {1: "once", 2: "twice", 5: "five times"}
+    gone = {k: times[len(v)] for k, v in records["sixth version"]["refused"].items()}
+    if {*gone} != {"11", "12", "13"} or gone["11"] != gone["13"]:
+        raise AssertionError(gone)
+    yield f"The driver refused part 12 {gone['12']} and parts 11 and 13 {gone['11']} each,"
+    ((_, tries),) = records["seventh version"]["refused"].items()
+    yield f"The driver refused one of them {times[len(tries)]}."
+    used = records["sixth version"]["seconds"]
+    yield f"in {len(used)} [parts](parts.py) and takes about 14 minutes: with 9 blocks instead of 30 it took {sum(used.values())} seconds."
+
+    source = records["source of 1.18.1"]["runs"]
+    again = {name: median(runs["wheel/again"]) for name, runs in source.items()}
+    yield (
+        f"It ran at the speed of the wheel: {median(again.values()):.2f} in the median, "
+        f"{again['zoom2-1-512x512-f8']:.2f} (`zoom` by 2 with order 1) to {max(again.values()):.2f}."
+    )
+    if min(again.values()) != again["zoom2-1-512x512-f8"]:
+        raise AssertionError(again)
+    calls = "rotate", "affine", "map", "far", "points", "zoom2-1-1000", "tall2"
+    slower = [
+        median(r["again/main"]) for name, r in source.items() if name.startswith(calls)
+    ]
+    yield f"`main` ran at {span(slower)} times the speed of that build"
+    patched = {name: median(runs["wheel/pass"]) for name, runs in source.items()}
+    single = {name: source[name] for name in ("zoom2-1-1000-f8", "zoom2-1-100000-f8")}
+    (gain,) = {f"{patched[name]:.2f}" for name in single}
+    (own,) = {f"{median(runs['wheel/main']):.2f}" for runs in single.values()}
+    yield (
+        f"Against the wheel the patch had {patched['rotate30-1-512x512-f8']:.2f} for `rotate` with order 1, "
+        f"{patched['rotate30-3-512x512-f8']:.2f} with order 3, and **{gain} for `zoom` of one line of 1000 or "
+        f"100,000 elements**, where the patch keeps the loop of `main` and `main` itself has {own}."
+    )
+
+    old, new = records["instructions of the first version"][
+        "map_coordinates, order 1, reflect, 6 of 7 points outside"
+    ]
+    yield f"took {new / old:.1f} times the instructions of today's code"
+    fused = records["fused operations of the third version"]
+    yield f"{fused['different']:,} of {fused['calls']:,} random calls differed"
+    planted = records["first run of the planted errors"]
+    if planted["planted"] - planted["found"] != 3:
+        raise AssertionError(planted)
+    yield f"**Three of {planted['planted']} planted errors were missed at first.**"
+    mac = records["fourth version on a Mac"]["runs"]
+    yield f"ran at {span(mac['half-1-1080x1920-u1'])} times the speed, and the"
+    yield f"gained {median(mac['half-1-512x512-f8']):.1f} times."
+    model = records["cycles for an element in LLVM's model of the Apple M1"]
+
+    def cycles(loop):  # by the two compilers that insert into an old register
+        return [v for clang in (18, 21) for v in model[f"{loop}, Clang {clang}"]]
+
+    yield f"gives {min(cycles('fourth version, one byte')):.0f} cycles for each byte."
+    yield f"with {min(cycles('fifth version, one byte')):.1f} cycles in the model."
+    two = cycles("fifth version, two bytes")
+    yield f"the model gives {min(two)} to {max(two)} cycles."
+    small = {
+        kind: [v for some in cells.values() for v in some]
+        for kind, cells in records["small integers, fifth version against the fourth"][
+            "runs"
+        ].items()
+    }
+    yield (
+        f"ran at {span(small['u1'])} times the speed of the old one for `uint8` "
+        f"and {span(small['u2'])} for `uint16`."
+    )
+
+
+class Records(unittest.TestCase):
+    def setUp(self):
+        here = Path(__file__).parent
+        text = (here / "ndimage-zoom-plan.md").read_text()
+        self.plan, self.after = (
+            " ".join(part.split())
+            for part in text.split("## Corrections after the audit on ")
+        )
+        file = here / "evidence" / "ndimage-zoom-screens.json"
+        self.records = json.loads(file.read_text())
+
+    def missing(self, records):
+        """The pieces that the plan does not have, and the plan without those that it has."""
+        gone, rest = [], self.plan
+        for piece in quotes(records):
+            for right, wrong in ROUNDED_TWICE.items():
+                piece = piece.replace(right, wrong)
+            if piece not in rest:
+                gone.append(piece)
+            rest = rest.replace(piece, " ")
+        return gone, rest
+
+    def test_the_plan_quotes_its_records(self):
+        """Every number of an exploratory run is that of its record, or the plan says that it has none."""
+        gone, rest = self.missing(self.records)
+        self.assertEqual(gone, [])
+        left = {*re.findall(r"\d+\.\d+(?:\.\d+)*", rest)}
+        self.assertEqual(left - NO_RESULT, WITHOUT_RECORD)
+        for number in (*WITHOUT_RECORD, "4 of 346"):
+            self.assertIn(number, self.after)
+        found = " ".join(quotes(self.records))
+        for right, wrong in ROUNDED_TWICE.items():
+            self.assertIn(right, found)
+            ((new, old),) = [
+                (x, y)
+                for x, y in zip(right.split(), wrong.split(), strict=True)
+                if x != y
+            ]
+            self.assertIn(f"{old} is {new}", self.after)
+
+    def test_another_record_is_seen(self):
+        """A run that changes the quoted range, in each of the records with a clock."""
+        name = "rotate30-1-512x512-f8"
+        for key, pair in (
+            ("fifth version", "pass"),
+            ("one input and inputs in turn", "turn"),
+            ("source of 1.18.1", "wheel/pass"),
+            ("one part of the fifth version", "stock"),
+            ("sixth version", "stock"),
+            ("seventh version", "main"),
+        ):
+            records = copy.deepcopy(self.records)
+            runs = records[key]["runs"][name][pair]
+            records[key]["runs"][name][pair] = [
+                [r[0], r[1], r[2] + 1, r[3]] if isinstance(r, list) else r + 1
+                for r in runs
+            ]
+            with self.subTest(key=key):
+                self.assertNotEqual(self.missing(records)[0], [])
+
+    def test_every_record_says_what_ran(self):
+        for name, m in self.records.items():
+            with self.subTest(record=name):
+                self.assertRegex(m["logs"], "^[0-9a-f]{64}$")
+                self.assertTrue({"date", "modules"} <= {*m} or "utc" in m)
+                if "version" in m:
+                    self.assertTrue({"flags", "compiler"} <= {*m})
+                    self.assertTrue("cpu" in m or "machine" in m)
+        gone = [k for k, m in self.records.items() if m["modules"] == "not in the log"]
+        self.assertEqual(len(gone), 4)
+        self.assertIn("Four logs do not have the hash of the module", self.after)
+        for name, m in self.records.items():
+            if name not in gone and "tool" not in m:
+                digits = 12 if name.startswith("small integers") else 64
+                for sha in m["modules"].values():
+                    self.assertRegex(sha, f"^[0-9a-f]{{{digits}}}$", name)
+        load = self.records["fourth version on a Mac"]["load average at the start"]
+        self.assertIn(f"The load average was {load:.1f} when it began", self.after)
+        sixth, seventh = (self.records[f"{n} version"] for n in ("sixth", "seventh"))
+        self.assertEqual(sixth["modules"]["main"], seventh["modules"]["main"])
+        timed = {
+            f"build/ndimage-zoom/nd_image-{arm}.so": sha
+            for arm, sha in seventh["modules"].items()
+        }
+        self.assertEqual({k: timed[k] for k in reader.MODULES}, reader.MODULES)
 
 
 def rows(values):

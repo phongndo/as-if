@@ -205,3 +205,13 @@ loss in two of six runs.
 - `rotate` with order 3 came close to its limit of 2. Its prefilter runs in both arms, and the patch leaves it alone. [`lines.patch`](scipy_ndimage/lines.patch) makes that step faster. The two patches
   change different functions and are measured apart.
 - The module of the fourth version, built in the same way, was the same file as the one that was timed, byte by byte. The fifth is not.
+
+## Corrections after the audit on 2026-12-24
+
+The text above is that of the sessions, unchanged.
+
+- **Item 10 says too much about the input.** It says that SciPy computes with the stride of such an axis in the same way. The patch computes with it too, partly as a pointer, so it can overflow where SciPy's integers do not. No result was wrong in our calls.
+- **Records.** [`ndimage-zoom-screens.json`](evidence/ndimage-zoom-screens.json) has the runs behind the exploratory numbers of this plan, with the date, the hashes of the modules and the flags, and hashes of the logs that it was made from. A unit test compares the numbers above with it. Four logs do not have the hash of the module, and the file says so: the Mac's screen, the instructions of the first version, the fused operations of the third version, and the first run of the planted errors. The last three were not timed, and they have no flags either.
+- **Four numbers are 0.01 too high**, because they were rounded twice. `zoom` by 2 in the screen of the fifth version: 8.69 is 8.68, and in its exploratory part against the wheel: 7.71 is 7.70. `map_coordinates` at 1000 points with inputs in turn: 2.64 is 2.63. `rotate` with order 1 in the comparison of sources: 2.57 is 2.56.
+- **The Mac's screen ran under load** (item 5). The load average was 3.9 when it began.
+- **These numbers have no record:** 4 of 346 calls (item 6), and 3.3 ms for the prefilter (second claim).

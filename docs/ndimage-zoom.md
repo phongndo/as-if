@@ -27,29 +27,41 @@ for (i = 0; i < columns; i++)
         }
 ```
 
-Every output pixel still sees the same operations in the same order, and that is why the bits stay the same. It is plain C without intrinsics.
+The C code preserves the order of operations within each pixel and uses no intrinsics. The [exceptions](#findings) matter for NaNs and integer conversion.
 
 <!-- headline -->
-**Against SciPy 1.18.1 on one thread, 512 x 512 `float64`: `rotate` by 30 degrees with order 1 is … times as fast, `zoom` by 2 … times with order 1 and … times with order 3 without the prefilter.**
+**Against SciPy 1.18.1 on one thread, 512 x 512 `float64`: `rotate` by 30 degrees with order 1 is 2.32 to 2.52 times as fast, `zoom` by 2 7.51 to 7.76 times with order 1 and 11.72 to 11.83 times with order 3 without the prefilter.**
 <!-- end of headline -->
 
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/ndimage-zoom-plan.md) fixes the comparisons, the limits and what counts as a loss. The tables are empty until then. They will show how many
-times faster the calls are on one thread, as the range of 12 runs, first against the wheel of 1.18.1, which users have, and then against SciPy's main branch, built here without the patch.
+**All three primary comparisons passed.** The secondary target for cubic
+rotation missed against the wheel. Its lowest 95% lower bound was 1.96×,
+below the [target of 2×](../benchmarks/ndimage-zoom-plan.md). The two
+one-dimensional zoom comparisons below 0.95× against the wheel also lost
+with the unpatched build. The plan classifies those as build losses.
+
+On 2026-12-24 [CPU 11](../benchmarks/evidence/ndimage-zoom-11.tar.gz) and
+[CPU 14](../benchmarks/evidence/ndimage-zoom-14.tar.gz) of one Ryzen 9 9950X
+ran 2,364 measurements of 30 paired blocks at
+`274661fc2f4a256bf5aa9277f719d5683b23f6f0`. No part was repeated. Run
+[`python3 -B benchmarks/ndimage_zoom_evidence.py --show`](../benchmarks/ndimage_zoom_evidence.py)
+to check both baselines. The tables show the range of twelve single-threaded
+speed ratios, first against the wheel of SciPy 1.18.1 and then against a local
+build of SciPy's main branch.
 
 <!-- against the wheel -->
 | 512 x 512 `float64` | Order 1 | Order 3, no prefilter | Order 3 |
 |---|---:|---:|---:|
-| `zoom` by 2 | … | … | … |
-| `zoom` by one half | … | … | – |
-| `shift` by 2.5 | … | – | … |
-| `rotate` by 30 degrees | … | – | … |
-| `map_coordinates` | … | … | – |
+| `zoom` by 2 | 7.51 to 7.76 | 11.72 to 11.83 | 5.15 to 5.61 |
+| `zoom` by one half | 2.98 to 3.15 | 5.34 to 5.49 | – |
+| `shift` by 2.5 | 5.48 to 5.65 | – | 2.39 to 2.52 |
+| `rotate` by 30 degrees | 2.32 to 2.52 | – | 1.98 to 2.03 |
+| `map_coordinates` | 2.25 to 2.32 | 2.60 to 2.64 | – |
 <!-- end of against the wheel -->
 
 The patch is made for SciPy's main branch, which is slower than the wheel in `rotate`, `affine_transform` and `map_coordinates` and in `zoom` of one or two lines, so the gain over it is larger there. That comes from the source of main, which is newer than the wheel's
 and tests every coordinate: the source of 1.18.1, built in the same way, ran as fast as the wheel in an exploratory run.
 <!-- main against the wheel -->
-Without the patch the main branch runs `rotate` with order 1 at … times the speed of the wheel.
+Without the patch the main branch runs `rotate` with order 1 at 0.89 to 0.93 times the speed of the wheel.
 <!-- end of main against the wheel -->
 We did not measure which change in main costs the time. The patch leaves the loop for a single line alone, so there `zoom` stays slower than in the wheel.
 
@@ -58,15 +70,15 @@ Against main:
 <!-- against main -->
 | 512 x 512 `float64` | Order 1 | Order 3, no prefilter | Order 3 |
 |---|---:|---:|---:|
-| `zoom` by 2 | … | … | … |
-| `zoom` by one half | … | … | – |
-| `shift` by 2.5 | … | – | … |
-| `rotate` by 30 degrees | … | – | … |
-| `map_coordinates` | … | … | – |
+| `zoom` by 2 | 7.77 to 8.02 | 11.55 to 11.74 | 5.12 to 5.44 |
+| `zoom` by one half | 3.08 to 3.25 | 5.25 to 5.38 | – |
+| `shift` by 2.5 | 5.69 to 5.80 | – | 2.45 to 2.50 |
+| `rotate` by 30 degrees | 2.63 to 2.88 | – | 2.11 to 2.14 |
+| `map_coordinates` | 2.60 to 2.69 | 2.79 to 2.83 | – |
 <!-- end of against main -->
 
 <!-- second claim -->
-`rotate` by 30 degrees with order 3: …
+`rotate` by 30 degrees with order 3 is 1.98 to 2.03 times as fast as the wheel and 2.11 to 2.14 times as fast as main. The plan had hoped for 2.
 <!-- end of second claim -->
 
 The prefilter of orders 2 to 5 is a step of its own, and this patch leaves it alone. [Another patch](ndimage-lines.md) makes it faster.
@@ -100,12 +112,20 @@ code. These are tested only.
   `zoom`, `shift`, `affine_transform` and `map_coordinates` also write into outputs whose own elements share memory, and into some that only look so. The function that finds them is, word for word, that of the patch for [morphology](morphology-bits.md).
 - **Casts**: numbers that an output type cannot hold or only just, into rows forwards, backwards and with gaps, also against the wheel.
 
-- **Extreme strides**: 720 calls have an axis of length 1 with the smallest or largest `int64`, 2^62, or the stride of a slice in steps of 2^60, in the input, the output or the coordinates.
+- **Extreme strides**: 1800 calls have an axis of length 1 with the smallest or largest `int64`, 2^62, 7 * 2^59, or the stride of a slice in steps of 2^60, in the input, the output or the coordinates.
 - **Which loop ran**, on x86-64 only: a call that falls back to the old loop has the right bytes and is slow. 624 ordinary calls of all functions, input types and orders write a number above 2^63 into `int64`, which the two loops store differently. Each must take the new one.
 
-`--defects` plants 59 errors in the C code, one at a time, and each must be found. `--sanitize` runs the checks with GCC's sanitizer of undefined behaviour, and plants three errors that it must report. For an extreme stride of the input it accepts what it reports for SciPy too. `--own` runs SciPy's own tests of these functions on the patched module. These are samples, not a proof for all inputs. The counts below are from `--calls 20000`, which draws the same calls each time.
+`--defects` plants 59 errors in the C code, one at a time, and each must be found. `--sanitize` runs the checks with GCC's sanitizer of undefined behaviour, and plants five errors that must be noticed. For an extreme stride it accepts only what it reports for SciPy too, in the same call and from the same line, and for the input also eight places in the new loops that the test lists. If one of these is not reported any more, the test fails as well. `--own` runs SciPy's own tests of these functions on the patched module. These are samples, not a proof for all inputs. The counts below are from `--calls 20000`, which draws the same calls each time.
 
 ## Findings
+
+**Extreme input strides remain a correctness limit.** With GCC 14.4.0,
+[`--sanitize`](../tests/ndimage_zoom.py) reported overflow in 346 of 1,800
+extreme-stride calls with the patch. In 30 of those calls the unpatched
+build had no report. Output comparisons alone would miss this. The test
+checks the known reports by location and type. Passing that test still leaves
+undefined C operations for those inputs. Resolve them before proposing the
+patch upstream.
 
 - **`int64` output of 2^63 or more.** C does not say what a double becomes in an integer type that cannot hold it. SciPy clamps before the cast, but the largest `int64` is no double, and its nearest one is 2^63. So the cast of
   every larger value is undefined. This happens only if the output is `int64` or `longlong`, asked for or taken from the input, and an interpolated value or `cval` does not fit. All other elements are equal, except as said under *Output in the memory of the input*.
@@ -139,4 +159,4 @@ paths for `zoom` with orders 1 and 3. Its author closed it, and it was not refus
 - A call needs about 40 kB more memory for its buffers. For `zoom` and `shift` there are also tables that grow with the length of an output line.
 - SciPy itself, the wheel and main alike, can crash with an input without elements in the modes other than `constant` and `grid-constant`, because it takes a length of 0 for one of 1. One such call is `map_coordinates(np.zeros((65536, 8))[5:5], np.zeros((2, 4)), order=1, mode="nearest")`. The patch leaves these calls to the old loop and does not repair them.
 - The patch adds 1005 lines, 979 of them in two new files.
-- An axis of length 1 may have any stride, even one that `as_strided` or a slice like `x[:, ::2**60]` made extreme. SciPy multiplies the stride of such an axis of the input, which can overflow, and C leaves that open. The patch does the same for the input, and no result was wrong. For the output and the coordinates it takes 0.
+- An axis of length 1 may have any stride, even one that `as_strided` or a slice like `x[:, ::2**60]` made extreme. SciPy multiplies the stride of such an axis of the input, which can overflow, and C leaves that open. The patch computes with it too, partly as a pointer, so it can overflow where SciPy's integers do not. No result was wrong in our calls. For the output and the coordinates it takes 0. The next step is to take 0 for the input as well, where SciPy fills `istrides` and in the new loops.

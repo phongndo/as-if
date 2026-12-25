@@ -118,6 +118,7 @@ explains what to do when a result changes.
 | 118 | Model | Sample | Measured | Compare whole files, include plain stock in a follow-up and challenge session order and exclusions. |
 | 119 | None | Sample | Measured | Vary strides, mask aliasing, dimension count and structure. Compare the same operation with OpenCV and both SciPy builds. |
 | 121 | None | Sample | Measured | Exercise widths, unfamiliar locales, time zone transitions and the cutoff at the end of 2037. Compare with formatting one value per distinct day. |
+| 122 | Model | Sample | Measured | Test overlapping views, extreme strides, NaN selection and integer conversion. Compare with and without the prefilter and keep build losses visible. |
 | 120a | None | Mixed | None | Match PTX, driver, device and launch. Keep samples separate from full input sweeps. |
 | 120b | Bytes | Sample | None | Check both decoders and challenge allocation, stack, rounding and library assumptions. |
 | 120c, 120d | IR | None | None | Check the TPU flags and PTX termination assumptions. Neither theorem covers device machine code. |
@@ -145,7 +146,6 @@ exploratory observation to an established result.
 | [Greedy decoding](greedy-data.md), [multicore](team-data.md) | Measurement appendices. The reports define the baselines. |
 | [LightGBM](lightgbm-predict.md) | Rejected. The model misses a counter overflow in the timed implementation. Keep the failing sizes. |
 | [Stable argsort](stable-argsort.md) | Exploratory. Model proofs leave dispatch, storage and finite counters open. |
-| [SciPy interpolation](ndimage-zoom.md) | Sampled output equality. Check NaN payloads, conversion to integers and overlapping output separately. |
 | [SciPy boolean distances](boolean-distances.md) | Rejected after two failed confirmation runs on small tables. The counting proofs cover the formulas. The C++ comparison used samples. |
 | [BF16 freeze](upstream/llvm-bf16-freeze.md), [negated FMA](upstream/llvm-aarch64-fnmadd.md), [PTX parameters](upstream/llvm-nvptx-selp-param.md) | Compiler reproducers. Repeat with the named flags and check prior reports before claiming novelty. |
 | [Proof editing](lean-beam.md), [optimization portfolio](optimization-portfolio.md) | Workflow and synthesis. Follow the underlying claims for evidence. |

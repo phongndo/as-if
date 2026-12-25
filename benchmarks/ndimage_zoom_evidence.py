@@ -1,9 +1,15 @@
-"""Replay the sessions of ndimage-zoom-plan.md and its decisions. See docs/ndimage-zoom.md."""
+"""Replay the sessions of ndimage-zoom-plan.md and its decisions. See docs/ndimage-zoom.md.
+
+An archive lists the refused tries of each part, and a missing one is seen by its number. But if
+somebody deletes the last refused try of a part, no number is missing, and this reader cannot see it.
+Only the log of the session shows that.
+"""
 
 import argparse
 import re
 from collections import defaultdict
 from itertools import pairwise
+from math import prod
 from pathlib import Path
 from statistics import median
 
@@ -37,10 +43,20 @@ SOURCES = [
     "benchmarks/scipy_ndimage/unchanged_addresses.py",
 ]
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "274661fc2f4a256bf5aa9277f719d5683b23f6f0"
+# What was timed, by its content, so that a session that is wrong in all of its parts is seen too.
+COMPILER = "gcc (GCC) 14.4.0"
+MODULES = {
+    "build/ndimage-zoom/nd_image-stock.so": "adb8dd67507f4bc775f1ff66b3c2107673967620e36ceb6405612b188b6873ad",
+    "build/ndimage-zoom/nd_image-main.so": "28a109328e1ef5d07416957a71025de310581bea889889745226832b0fa160f5",
+    "build/ndimage-zoom/nd_image-pass.so": "b93abc460a026b9e22cb7935410ddb68c935c3a5377c17dd6286c2e502618b45",
+    "build/ndimage-zoom/nd_image-pass-alt.so": "d57b93474cb586c722d2b2df0cac0ffed41061c30b455be0eab7b556e4d4a99b",
+}
+INPUTS = "29b0d68a984757a368be1315e3c85b7697c44590fda0d7162bc22dde2ea486c8"  # of all comparisons and seeds together, see inputs()
 BUILD = "stock", "main"  # SciPy's main branch, built here, against the wheel
 LAYOUTS = 2 * len(SEEDS)
 PLANNED = {title(cell): turns(cell) for cell, _ in plan()}
+UNITS = {title(cell): prod(cell[1]) for cell, _ in plan()}
 # The gain that a comparison must exceed. The plan has the reasons. A primary one that
 # misses its limit refutes the claim. SECOND only decides what the study may say.
 PRIMARY = {
@@ -104,11 +120,31 @@ def span(rows, field):
     return min(values), max(values)
 
 
+def without_holes(excluded):
+    """Require that the refused tries of a part are numbered from 0. A hole is a deleted try."""
+    tries = defaultdict(list)
+    for r in excluded:
+        tries[r["part"]].append(r["try"])
+    for part, some in tries.items():
+        require(
+            sorted(some) == [*range(len(some))], f"part {part}: a refused try is gone"
+        )
+
+
 def sessions():
     """The parts of both sessions, and how many were excluded for their host."""
     for cpu in CPUS:
         parts, excluded = load_parts(ROOT / f"ndimage-zoom-{cpu}.tar.gz")
+        without_holes(excluded)
         yield cpu, parts, len(excluded)
+
+
+def inputs(outputs):
+    """One hash for the inputs of all comparisons and seeds."""
+    lines = (
+        f"{name} {seed} {words[0]}\n" for (name, seed), words in sorted(outputs.items())
+    )
+    return digest("".join(lines).encode())
 
 
 def controls_of(m, todo):
@@ -130,7 +166,7 @@ def read(found, revision):
         first, controls, libraries = parts[0], set(), {}
         for i, m in enumerate(parts):
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
-            require(m["revision"].startswith(revision), "wrong revision")
+            require(m["revision"] == revision, "wrong revision")
             require(m["schedstat"] == "thread-self", "scheduler counters")
             for field in ("artifacts", "packages", "unchanged"):
                 require(m[field] == first[field], f"parts differ in {field}")
@@ -143,6 +179,7 @@ def read(found, revision):
                     outputs.setdefault((name, seed), words) == words, f"{key}: outputs"
                 )
                 require(s["inputs"] == PLANNED[name], f"{key}: inputs in turn")
+                require(s["units"] == UNITS[name], f"{key}: units")
                 cells[name, "build" if pair == BUILD else pair[0]].append((pair, s))
             controls |= controls_of(m, plan(i))
             for path, entry in m["libraries"].items():
@@ -159,6 +196,12 @@ def read(found, revision):
         )
         seen.append((first["artifacts"], first["packages"], libraries, controls))
     require(all(s == seen[0] for s in seen), "the sessions differ in build")
+    for path, sha in MODULES.items():
+        require(
+            seen[0][0].get(path) == sha, f"{path} is not the module that was checked"
+        )
+    require(seen[0][1].get("compiler") == COMPILER, "not the compiler that was checked")
+    require(inputs(outputs) == INPUTS, "not the inputs of the plan")
     for (_, before, _), (_, after, _) in pairwise(found):
         # The clock counts whole seconds.
         end, start = (

@@ -13,8 +13,9 @@ tests of these functions on the patched module.
 With -mfma it also plants a product and a sum in one expression, which Clang fuses. That must differ.
 --sanitize builds both sources with GCC's sanitizer of undefined behaviour. The checks must run
 without a report. An axis of length 1 may have any stride. SciPy computes with that of the input, and
-so does the patch, so there a report counts only if SciPy has none for the same call. Three errors
-are planted, and each must be reported.
+so does the patch in other places, which KNOWN lists. In a call with such a stride every report must
+be one that SciPy has in the same call, of the same kind and from the same line, or be in KNOWN. And
+each of KNOWN must turn up. Five errors are planted, and each must be noticed.
 
 Two results may differ, and both are counted. Where two different NaNs meet, the compiler decides
 which one is kept. And C does not say what a double of 2**63 or more becomes in a signed 64-bit
@@ -134,7 +135,28 @@ TWO_STATEMENTS = (
 ONE_EXPRESSION = "s += r[_n * LANES + kk] * w[_n]; "
 
 
-# For --sanitize. name, old, new. The first two compute with the stride of an axis of length 1.
+# For --sanitize. Where the patch computes with the stride of an axis of length 1 of the input: what
+# GCC calls the overflow, and the line of the source. SciPy adds integers and makes one pointer of
+# the sum. The patch adds some of them to a pointer one by one, so there are calls where only the
+# patch overflows. Nothing is read there. An entry that no call reaches any more is an error too.
+KNOWN = {
+    ("pointer index", "from += ff[hh] * PyArray_STRIDE(input, hh);"),
+    ("pointer index", "from += points->offsets[ll][ff[ll]][ii];"),
+    ("pointer index", "from += tables->edge_offsets[hh][cc][ff[hh]];"),
+    ("pointer index", "start += tables->offsets[hh][coordinates[hh]];"),
+    ("signed integer", "from += ff[hh] * PyArray_STRIDE(input, hh);"),
+    ("signed integer", "points->offsets[hh][ll][ii] = stride * idx;"),
+    (
+        "signed integer",
+        "plan->offsets[count] = offset + (edge ? edge[hh] : hh * stride);",
+    ),
+    (
+        "signed integer",
+        "foffsets[hh] += rest % (order + 1) * PyArray_STRIDE(input, ll);",
+    ),
+}
+
+# For --sanitize. name, old, new. All but the last compute with the stride of an axis of length 1.
 SANITIZED = (
     (
         "stride negated before the length is known",
@@ -151,6 +173,19 @@ SANITIZED = (
         "strides of one element used",
         "return PyArray_DIM(array, axis) > 1 ? PyArray_STRIDE(array, axis) : 0;",
         "return PyArray_STRIDE(array, axis);",
+    ),
+    (  # in calls where SciPy has a report as well
+        "another overflow with the stride of the input",
+        "            foffsets[hh] += rest % (order + 1) * PyArray_STRIDE(input, ll);\n",
+        (
+            "            foffsets[hh] += rest % (order + 1) * PyArray_STRIDE(input, ll);\n"
+            "            { volatile npy_intp far = 4 * PyArray_STRIDE(input, ll); (void)far; }\n"
+        ),
+    ),
+    (
+        "an overflow of KNOWN that is gone",
+        "foffsets[hh] += rest % (order + 1) * PyArray_STRIDE(input, ll);",
+        "foffsets[hh] += rest % (order + 1) * used_stride(input, ll);",
     ),
     (
         "an overflow in every call",
@@ -650,11 +685,12 @@ def strides_of_one():
             ndimage.affine_transform(x, matrix, 0.1, None, y, **given)
         return y
 
-    steps = int(LOWEST), int(HIGHEST), 2**62, "slice"
+    steps = int(LOWEST), int(HIGHEST), 2**62, 7 * 2**59, "slice"
+    modes = "constant", "reflect", "grid-constant"
     names = {name: ("input", "output") for name in ("shift", "scale", "affine")}
     names |= {"map": ("input", "output", "coordinates"), "line": ("coordinates",)}
     pairs = [(name, where) for name, some in names.items() for where in some]
-    todo = itertools.product(range(3), steps, (0, 1, 3), ("constant", "reflect"), pairs)
+    todo = itertools.product(range(3), steps, range(4), modes, pairs)
     for axis, step, order, mode, (name, where) in todo:
         shape = [9, 9, 40]
         shape[axis] = 1
@@ -877,13 +913,15 @@ def compiled(folder, source, name, *options, link=()):
     return library
 
 
-def reported(module):
-    """The kinds of undefined behaviour in each call with an extreme stride. The sanitizer reports
-    a place once in a process, so each call has a process of its own."""
+def reported(module, source):
+    """The undefined behaviour in each call with an extreme stride: its kind and the line of the
+    source. The sanitizer reports a place once in a process, so each call has a process of its own.
+    """
+    files = {p.name: p.read_text().splitlines() for p in source.glob("*.[ch]")}
     use(load(module))
     found = {}
     for text, call in strides_of_one():
-        with tempfile.TemporaryFile() as log:
+        with tempfile.TemporaryFile("w+") as log:
             child = os.fork()
             if not child:
                 code = 1
@@ -896,13 +934,40 @@ def reported(module):
             if os.waitpid(child, 0)[1]:
                 raise ValueError(f"{module.name} stopped: {text}")
             log.seek(0)
-            found[text] = set(re.findall(rb"runtime error: (\w+ \w+)", log.read()))
+            reports = re.findall(
+                r"([^/\s]+):(\d+):\d+: runtime error: (\w+ \w+)", log.read()
+            )
+            found[text] = {
+                (kind, files[name][int(line) - 1].strip())
+                for name, line, kind in reports
+            }
     return found
 
 
+def unexpected(found, usual):
+    """What speaks against a build, from its reports and those of SciPy for the same calls. Also how
+    often each of KNOWN was reported, and the calls where only this build has a report."""
+    seen, bad = Counter(), {}
+    for text, places in found.items():
+        new = places - usual[text]
+        fine = new & KNOWN if text.endswith("in the input") else set()
+        seen.update(fine)
+        for place in new - fine:
+            bad.setdefault(place, []).append(text)
+    wrong = [
+        f"{len(some)} calls, {kind}: {line}, first {some[0]}"
+        for (kind, line), some in sorted(bad.items())
+    ]
+    wrong += [f"not reported any more: {line}" for _, line in sorted(KNOWN - {*seen})]
+    alone = [text for text, places in found.items() if places and not usual[text]]
+    if not alone:
+        wrong.append("no call any more where only the patch overflows")
+    return wrong, seen, alone
+
+
 def sanitized(threads, count):
-    """What GCC's sanitizer reports: nothing in the checks of the patch, and nothing for a call with
-    an extreme stride if SciPy has no report for it. The planted errors must be reported."""
+    """What GCC's sanitizer reports: nothing in the checks of the patch, and for a call with an
+    extreme stride only what SciPy has too or KNOWN names. The planted errors must be noticed."""
     # With -O1 GCC can fold a negation away before the sanitizer sees that it overflows.
     options = "-O0", "-g", "-fsanitize=undefined", "-fno-sanitize=alignment"
     link = "-fsanitize=undefined", "-static-libubsan", "-lpthread", "-ldl"
@@ -943,23 +1008,27 @@ def sanitized(threads, count):
 
         differ, places = checked("pass", count, ("strides",))
         print(f"the patch in the checks: {places.total()} reports {dict(places)}")
-        usual = reported(made["main"])
+        usual = reported(made["main"], sources["main"])
         print(f"SciPy with extreme strides: {sum(map(bool, usual.values()))} calls")
-        wrong = differ + places.total()
-        for name in ["pass", *(name for name, _, _ in SANITIZED[:2])]:
-            found = reported(made[name])
-            more = [text for text, kinds in found.items() if kinds and not usual[text]]
+        failed = differ + places.total()
+        for name in ["pass", *(name for name, _, _ in SANITIZED[:-1])]:
+            found = reported(made[name], sources[name])
+            wrong, seen, alone = unexpected(found, usual)
             print(
                 f"{name} with extreme strides: {sum(map(bool, found.values()))} of "
-                f"{len(found)} calls, {len(more)} where SciPy has no report",
-                *more[:3],
+                f"{len(found)} calls, {len(alone)} where SciPy has none, "
+                f"{len(wrong)} things that must not be",
+                *wrong,
                 sep="\n    ",
             )
-            wrong += len(more) if name == "pass" else not more
-        name = SANITIZED[2][0]
+            if name == "pass":
+                for (kind, line), n in sorted(seen.items()):
+                    print(f"    known, {n} calls, {kind}: {line}")
+            failed += len(wrong) if name == "pass" else not wrong
+        name = SANITIZED[-1][0]
         _, places = checked(name, 200, tuple(c for c in CHECKS if c != "random"))
         print(f"{name}: {places.total()} reports {dict(places)}")
-    return wrong + (not places)
+    return failed + (not places)
 
 
 def fused(pool, threads, count, seeds):
