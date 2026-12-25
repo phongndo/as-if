@@ -119,9 +119,13 @@ explains what to do when a result changes.
 | 120b | Bytes | Sample | None | Check both decoders and challenge allocation, stack, rounding and library assumptions. |
 | 120c, 120d | IR | None | None | Check the TPU flags and PTX termination assumptions. Neither theorem covers device machine code. |
 | 120e | None | Exhaustive | None | Check image digests and the separate sincos comparison. NaN payloads and flags remain open. |
-| 120f | Bytes | Sample | None | Match the patched loops, boundary conditions and the scalar reference. Check the wrapper separately. |
+| 120f, 120i | Bytes | Sample | None | Match the patched loops, boundary conditions and the scalar reference. Check the wrapper separately. |
 | 120g | Bytes | Sample | None | Vary scale and row length. A sweep of one block leaves longer rows open. |
 | 120h | None | Mixed | None | Count unexecuted slow paths separately. Recheck the shared reference independently. |
+| 120j | Bytes | Exhaustive | None | Compare the header, theorem set and linked images with 120e. Corrupt a byte in the actual proof input. |
+| 120k | Bytes | Sample | None | Change a scale, a tile boundary and the number of tokens. Check the caller separately. |
+| 120l | Bytes | Sample | None | Compare missing values and final counts with the caller. The samples cover x86 only. |
+| 120m | Bytes | Sample | None | Trace the selected branch. The portable row proof leaves AVX2 and AVX-512 execution open. |
 
 ## Pages outside the register
 
