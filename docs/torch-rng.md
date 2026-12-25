@@ -30,8 +30,9 @@ scope. With a NaN mean, NumPy can see a change to a floating-point exception fla
 and raise an exception around `normal_`. See [correctness](#correctness).
 
 **This is version 2.** An independent audit found [three faults](#three-faults-of-version-1) in version 1, one of them a program that
-hangs. Version 2 fills on the calling thread, as PyTorch does today, and keeps all its checks. The times below are still those of version 1. Version 2 has no
-sessions yet.
+hangs. Version 2 fills on the calling thread, as PyTorch does today, and keeps all its checks. In [two sessions](#speed), it built the small model **2.404–2.451× as fast**
+as the original AVX2 kernels compiled the same way. This measures model construction.
+It says nothing about inference or training throughput.
 
 The tested release build preserved the NaN bits and states restored by `set_state`. The sanitizer build can change NaN signs, as described below. One case has no defined result:
 PyTorch accepts a state whose counters point past the end of its 624 words, and then reads past them. That is
@@ -139,7 +140,39 @@ That depends on the compiler. The tests used GCC 13.5 against a wheel from GCC 1
 
 ## Speed
 
-All times are of version 1, on one thread. The baseline is the unmodified wheel of PyTorch 2.16.0, which runs its AVX2 kernels on every CPU with AVX2. Two sessions on two CPUs of one Zen 5 machine, 12 runs for each workload. The ranges go over the medians of these runs.
+### Version 2
+
+The [CPU 11](../benchmarks/evidence/torch-rng2-11.tar.gz) and
+[CPU 14](../benchmarks/evidence/torch-rng2-14.tar.gz) sessions ran on one
+Ryzen 9 9950X on 2026-12-24 at `60e55d58c43f3dfe7fb083c323487ff6144705c1`.
+The [reader](../benchmarks/torch_rng_evidence.py) checks 1,680 runs of
+30 paired blocks across 70 workloads. It found no blocking losses. CPU 14
+repeated part 23 after the host check detected competing work.
+
+The table gives the range of the twelve median speed ratios for each baseline.
+The first baseline is the unmodified PyTorch source compiled with GCC 13.5 and
+linked into the same module as the patch. It gave the smaller median gain on
+each of these workloads. The second is the PyTorch 2.16.0 CPU wheel.
+
+| Single-threaded workload | Against unpatched source | Against wheel |
+|---|---:|---:|
+| Construct a 35.4M parameter model, AVX2 | 2.404–2.451× | 2.592–2.667× |
+| Construct four layers in BF16, AVX2 | 3.620–3.689× | 3.679–3.782× |
+| Construct twelve encoder layers, AVX2 | 2.479–2.570× | 2.489–2.569× |
+| Construct the same 35.4M parameter model, AVX-512 | 3.323–3.486× | 3.593–3.774× |
+| Augment batches, AVX2 | 1.271–1.596× | 1.331–1.712× |
+
+The lowest 95% lower bound for the [primary AVX2 workload](../benchmarks/torch-rng-plan.md#version-2)
+was 2.395 against the matched build and 2.582 against the wheel. Both exceed
+the prespecified 1.5 threshold. The AVX-512 row also changes the vector width.
+The batch times moved by more than 25% between runs with either baseline. The
+reader also flags that much variation in two million-element fills against
+the wheel. Run `python3 -B benchmarks/torch_rng_evidence.py --show` for each
+workload, including the small fills used to choose the dispatch limits.
+
+### Version 1
+
+These times are for the earlier implementation with [three known faults](#three-faults-of-version-1), on one thread. The baseline is the unmodified wheel of PyTorch 2.16.0, which runs its AVX2 kernels on every CPU with AVX2. Two sessions on two CPUs of one Zen 5 machine, 12 runs for each workload. The ranges go over the medians of these runs.
 
 | 10^6 numbers | PyTorch, ns a number | AVX2, times as fast | AVX-512, times as fast |
 |---|---:|---:|---:|

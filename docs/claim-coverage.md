@@ -114,6 +114,7 @@ explains what to do when a result changes.
 | 115 | Model | Sample | Measured | Compare installed SciPy with the patched binary under different strides and boundary modes. |
 | 116 | None | Sample | Measured | Try overlapping outputs and inspect the fallback and signed-zero behavior. |
 | 117 | Model | Sample | Measured | Check generator state, fork behavior, denormal modes and error propagation. Keep the known faults visible. |
+| 117b | Model | Sample | Measured | Compare the release wheel and unmodified source compiled the same way. Check state, exception flags, subnormals, rejected ranges and behavior after fork. |
 | 118 | Model | Sample | Measured | Compare whole files, include plain stock in a follow-up and challenge session order and exclusions. |
 | 119 | None | Sample | Measured | Vary strides, mask aliasing, dimension count and structure. Compare the same operation with OpenCV and both SciPy builds. |
 | 121 | None | Sample | Measured | Exercise widths, unfamiliar locales, time zone transitions and the cutoff at the end of 2037. Compare with formatting one value per distinct day. |

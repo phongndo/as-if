@@ -38,7 +38,9 @@ WHEEL = "a5c589a3f16b1784c8b340f1a94b1568da1342c88cf0badf94a07356c1f016e0"
 Version = namedtuple("Version", "number archive revision")
 VERSIONS = (
     Version(1, "torch-rng", "e2eff6ced0b9e6c74da6a815022a5679c081ef8c"),
-    Version(2, "torch-rng2", "pending"),  # the revision of its sessions
+    Version(
+        2, "torch-rng2", "60e55d58c43f3dfe7fb083c323487ff6144705c1"
+    ),  # the revision of its sessions
 )
 AGAINST = {1: ("stock",), 2: BASELINES}
 PRIMARY = "avx2-llama"
