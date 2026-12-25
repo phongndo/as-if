@@ -57,6 +57,10 @@ with BF16 and VNNI.
 
 ## Evidence
 
+- Follow the [review procedure](VERIFICATION.md#reviewing-a-finding).
+  Keep [claim coverage](docs/claim-coverage.md) in sync with the register.
+  Run `make claim-review` and inspect every changed entry before updating
+  the inventory. Keep evidence for the timed path separate from model proofs.
 - State the inputs, rounding modes, exceptional values and outputs that a
   theorem or test covers. Read the statement and its hypotheses, not its name.
 - Lean proofs may use only `propext`, `Classical.choice` and `Quot.sound`. No

@@ -14,6 +14,10 @@ handwritten guard matches the plugin. Matrices of 128 × 32 lose to the row
 tiles. With all rows ambiguous the plugin loses to Clang, and the tiles take
 about a sixth of its time.
 
+**Proof scope.** The [guard theorem](../AsIf/Optimizations/OrderedStripes.lean)
+covers summation under its stated assumptions. No proof connects the timed
+`normalize_rows` instructions to that theorem. See [claims 066 and 068](claim-coverage.md).
+
 [Run the checks](running.md#ordered-compiler-trial) ·
 [Timing plan](../benchmarks/ordered-plan.md) ·
 [Arithmetic argument and a three-term counterexample](ordered-mean.md)

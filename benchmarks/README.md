@@ -5,6 +5,11 @@ compiler options, sample count, exclusions and primary metric, and save it
 as a jj revision. Report exploratory runs separately. `make exhaustive` is a
 correctness test. Its running time says nothing about an encoder.
 
+For a claim that the timed path is proved, follow the
+[executable comparison and dispatch checks](../VERIFICATION.md#connecting-a-proof-to-a-timing).
+If either link is missing, report the measured performance and the theorem
+with their separate scopes.
+
 ## Protocol
 
 1. Baseline. Compare against the strongest implementation available with

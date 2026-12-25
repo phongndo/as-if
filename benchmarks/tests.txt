@@ -74,6 +74,13 @@ test_ci.TierTests.test_recipe_failure
 test_ci.TierTests.test_replay
 test_ci.TierTests.test_sweeps
 test_ci.TierTests.test_workflow_runs_every_part
+test_claims.Review.test_missing_or_duplicate
+test_claims.Review.test_mixed_domain
+test_claims.Review.test_repository
+test_claims.Review.test_stale_record
+test_claims.Review.test_unclassified
+test_claims.Review.test_unsupported_execution
+test_claims.Review.test_wrong_layer
 test_columns_evidence.ColumnTests.test_continuation
 test_columns_evidence.ColumnTests.test_model_and_payload
 test_columns_evidence.ColumnTests.test_timing_exclusions

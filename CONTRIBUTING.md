@@ -18,6 +18,11 @@ fix. For a change, start with one small, reproducible step.
 
 ## Review and AI assistance
 
+Follow the [review procedure](VERIFICATION.md#reviewing-a-finding).
+Include the claim ID, strongest counterexample tried, evidence that the
+control reached the check, and remaining gaps. Update the
+[coverage index](docs/claim-coverage.md) and run `make claim-review`.
+
 Disclose the tools you used, what they produced and what you checked yourself.
 Be ready to explain and debug the change without them. A reviewer should ask
 whether the statement describes the intended computation, including the

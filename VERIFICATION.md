@@ -17,6 +17,91 @@ every command.
 A skipped check is not a pass, and a timeout is unknown. Read a theorem's
 hypotheses before relying on its name.
 
+## Reviewing a finding
+
+Start with the [claim register](docs/claim-register.md) and the
+[coverage index](docs/claim-coverage.md). A reviewer should be able to name
+the exact piece of software each result concerns. A proof of an algorithm,
+a check of a binary and a measurement of a workload are separate findings
+until the evidence connects them.
+
+### What to record
+
+| Question | Minimum evidence | Try to make it fail |
+| --- | --- | --- |
+| What must stay the same? | Inputs, observable outputs, rounding, exceptional values, aliasing, bounds, concurrency and permitted differences | Construct an input on either side of a boundary. Show a real input satisfies the hypotheses. |
+| What did the theorem establish? | Statement, hypotheses, module, trusted definitions, axiom audit and replay command | Derive an answer independently. Weaken a guard or change a constant and check that the intended conclusion fails. |
+| Does it cover the implementation? | Name the modeled algorithm, translated source, IR or decoded bytes. List unchecked translation, undefined behavior, memory, ABI and library assumptions. | Change a call target, stride, tail, operand order or rounding mode. Verify the control builds and reaches the check. |
+| What ran? | Record build, flags, executable identity, selected function, device and tested inputs. Compare with a reference that does not share the likely fault. | Force a fallback, change the dispatcher or omit an input block. Check coverage as well as outputs. |
+| What got faster? | Follow the [benchmark protocol](benchmarks/README.md). Preserve raw data, losses and exclusions. Report the application and kernel separately. | Try short inputs, streaming data and the worst fallback rate. Recompute results from raw measurements independently. |
+| What is new? | Cite the closest prior implementation or result, its date and the extra property established here. | Look for the same method under another name and for an existing upstream report. |
+
+Record a gap when a relevant layer is missing. A pure mathematical statement
+needs no timing. A counterexample needs a reproducer and a precise account of
+what it refutes. A timeout, a skipped input or a tool that stopped before
+checking the changed code leaves the question open. Keep the smallest failing
+case and the unchanged control.
+
+### Connecting a proof to a timing
+
+For a claim that the **timed implementation** is proved, retain all of the
+following together in the study and its archive.
+
+1. Identify the theorem, its assumptions and the byte range it covers. Check
+   that the workload satisfies those assumptions, including memory layout,
+   numeric mode and the caller's obligations.
+2. Extract that range from the linked program used by the timer. Record the
+   executable digest, symbol or offset, length, instruction bytes, referenced
+   constants and relocations. Compare with the theorem input. A source revision
+   or a matching function name alone leaves this step open.
+3. Trace dispatch on the measured workload. Cover inlined copies, tails, slow
+   paths and fallback calls, or restrict the statement to the paths covered.
+   Document how the trace relates to the timed build and how instrumentation
+   could affect selection.
+4. Require a negative control for both links. A changed instruction must break
+   the byte comparison. Selecting a different implementation must break the
+   path check even when the output still matches.
+5. Recheck the same inputs on the named hardware and replay the statistics.
+   Keep NaN conventions, error flags and untested devices visible.
+
+For example, [the ordered loop](docs/ordered-llvm.md) records the digest of
+`normalize_rows` and reproduces the timed objects. The theorem about the
+[guard](AsIf/Optimizations/OrderedStripes.lean) concerns sums. It does not
+establish the behavior of that executable. An independent reviewer should
+be able to identify this gap before quoting a speedup.
+
+### Closing and reopening a review
+
+Freeze the revision. Have a second reader check the statement and the trusted
+assumptions independently of the author. Record the revision, commands,
+evidence paths, observed failures and verdict in the study. Say which claim
+survives, which needs a narrower scope or which remains open. Preserve
+withdrawals. A repeated run of the author's script alone checks reproducibility.
+
+For each new or changed claim, update the register and its row in the coverage
+index. Review related claims when a shared model, compiler, dispatch rule,
+reference, archive or measurement plan changes. Include a page without an
+accepted claim in the index with its current limits.
+
+Run `make claim-review`. To inspect changed entries without overwriting the
+previous inventory, run
+
+```sh
+python3 -B tools/claims.py --inventory | diff -u tools/claims.sha256 -
+```
+
+After checking the affected statements, evidence and review questions, save
+the reviewed output to [the inventory](tools/claims.sha256) alongside the
+corresponding change. Run `make claim-review` again. The unit job runs the
+same check and tests it on damaged inputs.
+
+The inventory detects edits to the register rows, classifications, challenges
+and directly linked evidence files. It cannot check the truth of prose, infer
+a call graph or grant independent approval. The study checks still have to
+cover transitive dependencies. A new classification that claims a proved
+timed path needs a check of the actual artifacts above before the index can
+accept it.
+
 ## One example from end to end
 
 Take the binary32 word `0x00010000`. Under the [BF16 contract](docs/bf16.md)

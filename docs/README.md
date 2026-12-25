@@ -12,6 +12,7 @@ extend to a whole model.
 
 | Page | Contents |
 |---|---|
+| [Coverage by claim](claim-coverage.md) | What the proof covers, what ran, what was timed and how to challenge it |
 | [Claim register](claim-register.md) | Every claim with its status, limits and replay command; negative results; prior art |
 | [Counterexamples](review.md) | Small inputs and weak tests that refuted earlier claims |
 | [Verification scope](../VERIFICATION.md) | What a proof, a sweep and a hardware run each establish |

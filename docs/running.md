@@ -21,6 +21,10 @@ need jj.
 
 ## Quick checks
 
+Run `make claim-review` to check every [claim classification](claim-coverage.md)
+and its [inventory](../tools/claims.sha256). See the
+[review procedure](../VERIFICATION.md#reviewing-a-finding) when it reports a change.
+
 Local figures are from a warm checkout on the reference
 host. Hosted figures come from a [CI run](https://github.com/phongndo/as-if/actions/runs/50678814493).
 

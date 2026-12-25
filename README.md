@@ -21,6 +21,10 @@ result as long as it preserves the behavior that matters to the caller.
 
 ## How to evaluate a finding
 
+The [coverage index](docs/claim-coverage.md) shows which results rest on
+mathematical proofs, checks of executable bytes, hardware runs or timings.
+It also gives a way to challenge each finding.
+
 The [research guide](docs/README.md) indexes the studies by question.
 For a worked example, start with [rounding a fused multiply-add to
 BF16](docs/bfone.md).

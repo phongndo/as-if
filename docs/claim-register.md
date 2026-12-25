@@ -2,6 +2,8 @@
 
 [Research guide](README.md) · [Verification scope](../VERIFICATION.md) · [Counterexamples](review.md) · [Run the checks](running.md)
 
+See [coverage by claim](claim-coverage.md) for the object proved, execution scope, timing and review questions.
+
 One row per claim, as it stands now. A row covers only the inputs, model and
 machine it names. IDs are stable. A letter separates claims that share one
 number. CLM-046 was never used.
@@ -171,7 +173,7 @@ parallel. Reproducible-summation libraries define a different answer.
 | CLM-066 | If both ends of that interval narrow to one word, a striped sum may replace the serial one. | Proved for lists without NaNs | The compiler match, memory accesses and poison are tested, not proved. | [Study](ordered-llvm.md), [proof](../AsIf/Optimizations/OrderedStripes.lean). `make ordered-llvm` | 2026-12-21: statement, fuzzed loops |
 | CLM-067 | A short interval can also certify a function of the mean when two means are possible. | Proved | At most 2²⁷ terms and no NaNs. No consistent gain on the captured data. | [Study](ordered-llvm.md), [proof](../AsIf/Optimizations/CastWindow.lean) | 2026-12-21: statement |
 | CLM-065 | A guarded RMSNorm runs 5.569–5.987× as fast as the installed ggml operator on recorded decode rows. | Measured | One core. ggml keeps a serial chain. Against 8-row exact tiles the gain is 4.760–5.112×. Short rows lose, and rows that fail the guard run at 0.173 of the tiles' speed. No effect on a whole model has been shown. | [Study](ordered-mean.md), [records](../benchmarks/evidence/mean.tar.gz) | 2026-12-21: raw timings |
-| CLM-068 | An opt-in LLVM pass speeds up the same C loop by 5.706–6.212× over stock Clang. | Measured | Stock Clang keeps the serial chain. Against 8-row exact tiles the gain is 4.705–5.088×. When every row fails the guard it runs at 0.923 of stock and 0.173 of the tiles. Operator only. | [Study](ordered-llvm.md), [records](../benchmarks/evidence/ordered.tar.gz) | 2026-12-21: raw timings |
+| CLM-068 | An opt-in LLVM pass speeds up the same C loop by 5.706–6.212× over stock Clang. | Measured | Stock Clang keeps the serial chain. Against 8-row exact tiles the gain is 4.705–5.088×. When every row fails the guard it runs at 0.923 of stock and 0.173 of the tiles. Operator only. CLM-066 proves the arithmetic guard. No theorem covers the timed `normalize_rows` instructions. | [Study](ordered-llvm.md), [records](../benchmarks/evidence/ordered.tar.gz), [alternate order](../benchmarks/evidence/ordered-alt.tar.gz) | 2026-12-21: raw timings |
 | CLM-069 | Two signed sums differ by at most the value of `n − 1` steps above a separately computed sum of magnitudes. | Proved for a finite upper end | Sharpness for two sums is open. | [Study](ordered-sums.md), [proof](../AsIf/Optimizations/SignedDistance.lean) | 2026-12-21: statement, literature |
 | CLM-070 | A binary32 sum of magnitudes can certify a parallel binary64 sum for a loop that returns binary32. | Proved for lists, sampled on two CPUs | The guard rejects some rows, which then need the serial loop. | [Study](ordered-sums.md), [proof](../AsIf/Optimizations/SignedGuard.lean). `make signed-portable` | 2026-12-21: statement, an accepting instance |
 | CLM-071 | The exact error bound is enough to round the radius before testing the two ends. | Withdrawn | It fails at overflow: both ends narrow to infinity while the sum narrows to `7f400000`. The representable bound is needed. | [Study](ordered-sums.md) | 2026-12-21: rerun with exact integers |
@@ -343,9 +345,9 @@ emulation.
 
 | Dependency | Claims | How to test it |
 |---|---|---|
-| Hand-written instruction models | CLM-002, 003, 009, 024, 048, 054 | `make x86-isa` replays recorded Zen 5 output. `tests/cross/leaves.py` executes the Arm and RISC-V leaves. |
+| Hand-written instruction models | CLM-002, 003, 009, 024, 048, 054 and the decoded images in CLM-120 | `make x86-isa` replays recorded Zen 5 output. `tests/cross/leaves.py` executes the Arm and RISC-V leaves. |
 | The project's interval oracle | CLM-025a | Compare against another library, as in CLM-025b. |
 | LLVM's x86 lowering | CLM-004, 005, 007, 008, 039 | `make llvm-lowering` |
-| One CPU | Every measured row except CLM-042 and CLM-052a | Repeat the [benchmark protocol](../benchmarks/README.md) on another machine. |
+| One CPU | CPU timings unless a row names another host. GPU studies name their own devices. | Repeat the [benchmark protocol](../benchmarks/README.md) on another machine. |
 | Private or missing logs | Apple M5 Pro and TPU results | Rerun the drivers in [Apple](apple-silicon.md) and [accelerator](accelerators.md) notes. |
 | External weights and builds | CLM-006, 012 to 014, 019 to 021, 026 to 030, 034, 043, 058 to 061 | The archives replay offline with `make evidence`. Live runs need the files named in each study. |

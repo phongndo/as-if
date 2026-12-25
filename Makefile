@@ -109,6 +109,10 @@ asm: build/channel.ll
 	llc -O3 $< -o build/channel.s
 	@echo "Inspect build/channel.s"
 
+.PHONY: claim-review
+claim-review:
+	python3 -BO tools/claims.py
+
 bench-test: | build
 	python3 -BO benchmarks/unit.py
 

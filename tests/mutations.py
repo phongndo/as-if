@@ -37,6 +37,13 @@ class Defect(NamedTuple):
 
 
 DEFECTS = [
+    Defect(
+        "claim-scope",
+        "claim-review",
+        "docs/claim-coverage.md",
+        "118 | Model | Sample",
+        "118 | Bytes | Sample",
+    ),
     # Assembly, its proved bytes and its execution
     Defect("bf16-tie", "x86-text", "kernels/x86_64/bf16.S", "$0x7fff,", "$0x8000,"),
     Defect("bf16-tie-run", "cpu", "kernels/x86_64/bf16.S", "$0x7fff,", "$0x8000,"),
