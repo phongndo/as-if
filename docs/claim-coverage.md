@@ -117,6 +117,11 @@ explains what to do when a result changes.
 | 118 | Model | Sample | Measured | Compare whole files, include plain stock in a follow-up and challenge session order and exclusions. |
 | 120a | None | Mixed | None | Match PTX, driver, device and launch. Keep samples separate from full input sweeps. |
 | 120b | Bytes | Sample | None | Check both decoders and challenge allocation, stack, rounding and library assumptions. |
+| 120c, 120d | IR | None | None | Check the TPU flags and PTX termination assumptions. Neither theorem covers device machine code. |
+| 120e | None | Exhaustive | None | Check image digests and the separate sincos comparison. NaN payloads and flags remain open. |
+| 120f | Bytes | Sample | None | Match the patched loops, boundary conditions and the scalar reference. Check the wrapper separately. |
+| 120g | Bytes | Sample | None | Vary scale and row length. A sweep of one block leaves longer rows open. |
+| 120h | None | Mixed | None | Count unexecuted slow paths separately. Recheck the shared reference independently. |
 
 ## Pages outside the register
 
@@ -132,5 +137,6 @@ exploratory observation to an established result.
 | [LightGBM](lightgbm-predict.md) | Rejected. The model misses a counter overflow in the timed implementation. Keep the failing sizes. |
 | [Stable argsort](stable-argsort.md) | Exploratory. Model proofs leave dispatch, storage and finite counters open. |
 | [SciPy morphology](morphology-bits.md) | Test evidence and a timing plan. Check aliasing and zero strides before interpreting results. |
-| [BF16 freeze](upstream/llvm-bf16-freeze.md), [negated FMA](upstream/llvm-aarch64-fnmadd.md) | Compiler reproducers. Repeat with the named flags and check prior reports before claiming novelty. |
+| [SciPy boolean distances](boolean-distances.md) | Rejected after two failed confirmation runs on small tables. The counting proofs cover the formulas. The C++ comparison used samples. |
+| [BF16 freeze](upstream/llvm-bf16-freeze.md), [negated FMA](upstream/llvm-aarch64-fnmadd.md), [PTX parameters](upstream/llvm-nvptx-selp-param.md) | Compiler reproducers. Repeat with the named flags and check prior reports before claiming novelty. |
 | [Proof editing](lean-beam.md), [optimization portfolio](optimization-portfolio.md) | Workflow and synthesis. Follow the underlying claims for evidence. |
