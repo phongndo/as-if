@@ -9,14 +9,31 @@
 packed into bits, 64 elements in one word, and the same result comes from a few shifts and ANDs of whole words. The patch does this for any number of dimensions, any structure, masks and iterations.
 It returns the same bytes in all [tests](#tests), with two exceptions: for [huge strides](#huge-strides) SciPy is wrong, and with more than one iteration results [can differ](#limits) if the elements of the output share memory with each other, as only tricks like `as_strided` make. Images of fewer than 64 elements, and those whose axes are all shorter than 8, keep the old loop for one iteration. There the setup for bits costs more than it saves, or nearly as much.
 
-**Status: tested, no official session yet.** The [plan](../benchmarks/morphology-bits-plan.md) fixes the comparisons, the limits and what counts as a loss. The version before this one was slower on images of a single element, and the plan [says what changed](../benchmarks/morphology-bits-plan.md#a-change-before-the-first-session). The tables below are empty until then.
+**All six primary comparisons passed.** On 512 × 512 images of blobs, a disk of
+radius five made erosion **59.70–61.01×** as fast as the faster SciPy baseline.
+[OpenCV](#what-a-user-can-do-today) already handles this case well. The patch
+took 0.235–0.237 ns per element and OpenCV took 0.470–0.478. With the default
+structure on images of the same size, OpenCV won. In the worst of the seven
+expected losses, erosion of an all-false array with twelve short axes ran at
+0.33–0.34× the speed of the faster SciPy baseline.
+
+The [plan](../benchmarks/morphology-bits-plan.md) set each limit before timing.
+On 2026-12-24 [CPU 11](../benchmarks/evidence/morphology-bits-11.tar.gz) and
+[CPU 14](../benchmarks/evidence/morphology-bits-14.tar.gz) of one Ryzen 9 9950X
+ran the two sessions at `05e0b2851e3446e869baa5591ee4d79e07c0fed5`.
+The [reader](../benchmarks/morphology_bits_evidence.py) checks 5,352 runs
+of 30 paired blocks each. No part was repeated. Run
+`python3 -B benchmarks/morphology_bits_evidence.py --show` for the complete
+comparisons, including controls and lower confidence bounds. These are
+single-threaded calls. The C implementation has sample tests and no proof
+covering its machine code.
 
 **Two baselines.** One is the wheel of SciPy 1.18.1. The other one is called `again`: the C code of SciPy's main branch **with the [small patch](#the-small-patch)**, built here. Only that one shows what `bits.patch` alone does.
 **Every gain is that against the faster one of the two**, run by run: the range of 12 runs on one thread.
 Each comparison goes through many inputs in turn, as many as make 64 MiB or 256, because a single small image teaches the processor the old code. The [plan](../benchmarks/morphology-bits-plan.md#workloads) says where they differ only in their place.
 
 <!-- baselines -->
-`again` is slower than the wheel in … of the 176 comparisons. The lowest median is … times the speed of the wheel (…).
+`again` is slower than the wheel in 27 of the 176 comparisons. The lowest median is 0.75 times the speed of the wheel (`erosion-512x512-blobs-i4`).
 <!-- end of baselines -->
 
 `again` can need more work than the wheel for two reasons:
@@ -48,7 +65,7 @@ The small patch alone in instructions, with SciPy's main branch without a patch 
 **Not all of it comes from bits.** `bits.patch` also keeps the default structure from one call to the next, and reflects the structure of a dilation in C. On small images that is a large part of the gain:
 
 <!-- kept -->
-At 16 x 16 an erosion with the default structure is … times faster, and the same erosion with this structure given by the caller … times. A dilation with it is … times faster. Filling holes at 1 x 1, where there is nothing to pack, is … times faster.
+At 16 x 16 an erosion with the default structure is 2.95 to 3.07 times faster, and the same erosion with this structure given by the caller 1.65 to 1.70 times. A dilation with it is 2.04 to 2.10 times faster. Filling holes at 1 x 1, where there is nothing to pack, is 2.69 to 2.75 times faster.
 <!-- end of kept -->
 
 To keep the structure takes a few lines of Python (`_default_structure` in the patch). **They could go to SciPy alone, and first.** In the table "given" is a structure from the caller, and in the other columns SciPy makes it:
@@ -56,23 +73,23 @@ To keep the structure takes a few lines of Python (`_default_structure` in the p
 <!-- images -->
 | Image | Erosion | Erosion, cross given | Erosion, full 3 x 3 given | Erosion, disk of radius 5 given | Filling holes |
 |---|---:|---:|---:|---:|---:|
-| 1 x 1, noise | … | … | … | – | … |
-| 8 x 8, noise | … | … | … | – | … |
-| 16 x 16, noise | … | … | … | – | … |
-| 32 x 32, noise | – | … | … | – | – |
-| 64 x 64, blobs | … | – | … | – | … |
-| 512 x 512, noise | … | – | – | … | … |
-| 512 x 512, blobs | … | – | … | … | … |
-| 2048 x 2048, blobs | … | – | – | – | … |
-| 128 x 128 x 128, blobs | … | – | – | – | … |
+| 1 x 1, noise | 2.55 to 2.62 | 0.99 to 1.01 | 0.99 to 1.01 | – | 2.69 to 2.75 |
+| 8 x 8, noise | 2.50 to 2.58 | 1.10 to 1.12 | 1.15 to 1.17 | – | 3.08 to 3.15 |
+| 16 x 16, noise | 2.95 to 3.07 | 1.65 to 1.70 | 1.73 to 1.77 | – | 3.67 to 3.75 |
+| 32 x 32, noise | – | 3.58 to 3.68 | 3.72 to 3.79 | – | – |
+| 64 x 64, blobs | 7.25 to 7.53 | – | 7.12 to 7.43 | – | 7.80 to 7.89 |
+| 512 x 512, noise | 37 to 38 | – | – | 36 to 37 | 38 to 39 |
+| 512 x 512, blobs | 15 to 16 | – | 19 to 20 | 60 to 61 | 18 to 18 |
+| 2048 x 2048, blobs | 16 to 18 | – | – | – | 20 to 21 |
+| 128 x 128 x 128, blobs | 19 to 20 | – | – | – | 12 to 13 |
 <!-- end of images -->
 
 <!-- primary -->
-The plan names 6 primary comparisons with a limit for each: …
+In 6 of the 6 primary comparisons of the plan the 95% interval of every run lies above the limit that was set before.
 <!-- end of primary -->
 
 <!-- repeated -->
-**A loop that times one small image shows less.** For a dilation with a full 3 x 3 on noise of 64 x 64 the patch is … times faster if 256 images take turns, as when a program filters one image after another. If the same image is repeated it is … times faster, because the processor then knows the branches of the old code by heart. That is the number for a single image in a loop.
+**A loop that times one small image shows less.** For a dilation with a full 3 x 3 on noise of 64 x 64 the patch is 9.84 to 10.01 times faster if 256 images take turns, as when a program filters one image after another. If the same image is repeated it is 3.75 to 3.93 times faster, because the processor then knows the branches of the old code by heart. That is the number for a single image in a loop.
 <!-- end of repeated -->
 
 **Where little is gained.** One case of each kind, chosen before the sessions:
@@ -80,29 +97,29 @@ The plan names 6 primary comparisons with a limit for each: …
 <!-- least -->
 | Image and call | Times faster |
 |---|---:|
-| 8 x 8, erosion, cross given by the caller | … |
-| 1 x 1, erosion, cross and output given | … |
-| 1 x 1, erosion, cross given by the caller | … |
-| 512 x 512, erosion, `x.T` in place of `x` | … |
-| 100,000 x 2, erosion | … |
-| 512 x 512, 5 erosions, blobs | … |
-| 512 x 512, filling holes, one path across the rows | … |
-| 512 x 512, steep stripes, structure of 21 x 1, 3 erosions | … |
-| The same, 10 erosions | … |
-| The same, until nothing changes | … |
-| 4 x 4 x 4 x 4 x 4, erosion along the last axis | … |
-| Ten axes of 2, erosion along the last axis | … |
-| The same, 2 erosions | … |
-| Twelve axes of 2, until nothing changes | … |
-| Seven axes of 3, until nothing changes | … |
-| 8 x 4 x 4 x 4 x 4, erosion along the last axis | … |
-| 9 x 9 x 9 x 9, erosion along the last axis | … |
-| 8 x 8 x 7, all false, erosion | … |
-| The same with a structure of 1 x 1 x 3 | … |
-| 9 x 9 x 9, all false, erosion | … |
-| The same with a structure of 3 x 1 x 1 | … |
-| 2048 x 2048, erosion, all memory new | … |
-| Distance between two surfaces in 64 x 64 x 64 | … |
+| 8 x 8, erosion, cross given by the caller | 1.10 to 1.12 |
+| 1 x 1, erosion, cross and output given | 0.98 to 0.99 |
+| 1 x 1, erosion, cross given by the caller | 0.99 to 1.01 |
+| 512 x 512, erosion, `x.T` in place of `x` | 1.69 to 1.87 |
+| 100,000 x 2, erosion | 9.36 to 9.63 |
+| 512 x 512, 5 erosions, blobs | 5.63 to 6.06 |
+| 512 x 512, filling holes, one path across the rows | 6.29 to 6.44 |
+| 512 x 512, steep stripes, structure of 21 x 1, 3 erosions | 5.69 to 5.74 |
+| The same, 10 erosions | 2.01 to 2.05 |
+| The same, until nothing changes | 1.00 to 1.01 |
+| 4 x 4 x 4 x 4 x 4, erosion along the last axis | 0.98 to 0.99 |
+| Ten axes of 2, erosion along the last axis | 0.97 to 1.00 |
+| The same, 2 erosions | 0.56 to 0.57 |
+| Twelve axes of 2, until nothing changes | 0.33 to 0.34 |
+| Seven axes of 3, until nothing changes | 0.54 to 0.55 |
+| 8 x 4 x 4 x 4 x 4, erosion along the last axis | 0.80 to 0.80 |
+| 9 x 9 x 9 x 9, erosion along the last axis | 0.84 to 0.84 |
+| 8 x 8 x 7, all false, erosion | 2.21 to 2.27 |
+| The same with a structure of 1 x 1 x 3 | 0.86 to 0.87 |
+| 9 x 9 x 9, all false, erosion | 2.16 to 2.21 |
+| The same with a structure of 3 x 1 x 1 | 0.91 to 0.93 |
+| 2048 x 2048, erosion, all memory new | 16 to 18 |
+| Distance between two surfaces in 64 x 64 x 64 | 1.10 to 1.12 |
 <!-- end of least -->
 
 The eight comparisons with the lowest gains, whatever their kind. The [list of comparisons](../benchmarks/morphology_bits_cells.py) explains the names:
@@ -110,14 +127,14 @@ The eight comparisons with the lowest gains, whatever their kind. The [list of c
 <!-- lowest -->
 | Comparison | Times faster |
 |---|---:|
-| … | … |
-| … | … |
-| … | … |
-| … | … |
-| … | … |
-| … | … |
-| … | … |
-| … | … |
+| `erosion-last-axis-until-2x2x2x2x2x2x2x2x2x2x2x2-false` | 0.33 to 0.34 |
+| `erosion-last-axis-until-3x3x3x3x3x3x3-false` | 0.54 to 0.55 |
+| `erosion-last-axis-2-2x2x2x2x2x2x2x2x2x2-false` | 0.56 to 0.57 |
+| `erosion-last-axis-8x4x4x4x4-false` | 0.80 to 0.80 |
+| `erosion-last-axis-9x9x9x9-false` | 0.84 to 0.84 |
+| `erosion-1x1x3-8x8x7-false` | 0.86 to 0.87 |
+| `erosion-3x1x1-9x9x9-false` | 0.91 to 0.93 |
+| `erosion-last-axis-2x2x2x2x2x2x2x2x2x2-false` | 0.97 to 1.00 |
 <!-- end of lowest -->
 
 **Every loss**, that is every comparison with a run below 0.95 times the speed of a baseline:
@@ -125,7 +142,13 @@ The eight comparisons with the lowest gains, whatever their kind. The [list of c
 <!-- losses -->
 | Comparison | Against | Times faster | Why it does not block |
 |---|---:|---:|---:|
-| … | … | … | … |
+| `erosion-last-axis-2-2x2x2x2x2x2x2x2x2x2-false` | the faster one | 0.56 to 0.57 | The plan names it, with a lower limit of its own |
+| `erosion-last-axis-until-2x2x2x2x2x2x2x2x2x2x2x2-false` | the faster one | 0.33 to 0.34 | The plan names it, with a lower limit of its own |
+| `erosion-last-axis-until-3x3x3x3x3x3x3-false` | the faster one | 0.54 to 0.55 | The plan names it, with a lower limit of its own |
+| `erosion-last-axis-8x4x4x4x4-false` | the faster one | 0.80 to 0.80 | The plan names it, with a lower limit of its own |
+| `erosion-last-axis-9x9x9x9-false` | the faster one | 0.84 to 0.84 | The plan names it, with a lower limit of its own |
+| `erosion-1x1x3-8x8x7-false` | the faster one | 0.86 to 0.87 | The plan names it, with a lower limit of its own |
+| `erosion-3x1x1-9x9x9-false` | the faster one | 0.91 to 0.93 | The plan names it, with a lower limit of its own |
 <!-- end of losses -->
 
 - **Very small images with a structure from the caller** have nothing to gain in one erosion: it runs the old loop below 64 elements. What the default structure or a dilation gains there does not come from bits.
@@ -174,18 +197,18 @@ Times in ns for each element, one thread. The table says which is faster where:
 <!-- elsewhere -->
 | Image and call | Library | Its time | This patch |
 |---|---:|---:|---:|
-| 16 x 16, erosion, cross given | OpenCV 5.1.0 | … | … |
-| 64 x 64, erosion | OpenCV 5.1.0 | … | … |
-| 64 x 64, erosion | scikit-image 0.26.0 | … | … |
-| 64 x 64, filling holes | fill_voids 2.1.2 | … | … |
-| 512 x 512, erosion | OpenCV 5.1.0 | … | … |
-| 512 x 512, erosion | scikit-image 0.26.0 | … | … |
-| 512 x 512, erosion, disk of radius 5 | OpenCV 5.1.0 | … | … |
-| 512 x 512, erosion, disk of radius 5 | scikit-image 0.26.0 | … | … |
-| 512 x 512, 5 erosions | OpenCV 5.1.0 | … | … |
-| 512 x 512, filling holes | fill_voids 2.1.2 | … | … |
-| 2048 x 2048, erosion | OpenCV 5.1.0 | … | … |
-| 128 x 128 x 128, filling holes | fill_voids 2.1.2 | … | … |
+| 16 x 16, erosion, cross given | OpenCV 5.1.0 | 5.369 to 5.465 | 10.036 to 10.275 |
+| 64 x 64, erosion | OpenCV 5.1.0 | 0.486 to 0.509 | 0.800 to 0.826 |
+| 64 x 64, erosion | scikit-image 0.26.0 | 6.698 to 7.049 | 0.806 to 0.836 |
+| 64 x 64, filling holes | fill_voids 2.1.2 | 2.055 to 2.103 | 1.949 to 1.992 |
+| 512 x 512, erosion | OpenCV 5.1.0 | 0.081 to 0.097 | 0.202 to 0.204 |
+| 512 x 512, erosion | scikit-image 0.26.0 | 3.359 to 3.491 | 0.205 to 0.210 |
+| 512 x 512, erosion, disk of radius 5 | OpenCV 5.1.0 | 0.470 to 0.478 | 0.235 to 0.237 |
+| 512 x 512, erosion, disk of radius 5 | scikit-image 0.26.0 | 41.205 to 43.082 | 0.237 to 0.241 |
+| 512 x 512, 5 erosions | OpenCV 5.1.0 | 0.271 to 0.295 | 0.725 to 0.741 |
+| 512 x 512, filling holes | fill_voids 2.1.2 | 1.186 to 1.257 | 0.435 to 0.444 |
+| 2048 x 2048, erosion | OpenCV 5.1.0 | 0.063 to 0.066 | 0.189 to 0.189 |
+| 128 x 128 x 128, filling holes | fill_voids 2.1.2 | 4.713 to 6.505 | 0.935 to 0.954 |
 <!-- end of elsewhere -->
 
 - OpenCV picks its instructions for the CPU that it runs on. It has no masks, only two dimensions and no "until nothing changes". SciPy's wheel is for plain x86-64.
