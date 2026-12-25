@@ -2,6 +2,7 @@ import AsIf.Machine.Example
 import AsIf.Machine.Lines.Corr
 import AsIf.Machine.Lines.Correlate
 import AsIf.Machine.Lines.Uniform
+import AsIf.Machine.Lines.UniformGroups
 
 /-!
 The hypotheses of the contracts for the line filters and for the shared correlation hold together.
@@ -182,6 +183,62 @@ theorem uniform_group_met (length size : W64) (l0 : 0 < length.toNat) (hl : leng
   obtain ⟨h, i, o, x, y, z, up⟩ := two (n := 16*(size.toNat + length.toNat - 1))
     (m := 16*length.toNat) (by omega) (by omega)
   exact ⟨h, i, o, ⟨l0, x, y, z⟩, up⟩
+
+/-- **The loop over the groups, for up to `2^16` lines, lengths up to `2^40`, and up to `2^20`
+places on both sides of a line of the input.** A line of the output has no such places. -/
+theorem uniform_groups_met (lines length size s1 s2 : W64) (hn : lines.toNat ≤ 2^16)
+    (l0 : 0 < length.toNat) (hl : length.toNat ≤ 2^40) (h1 : s1.toNat ≤ 2^20)
+    (h2 : s2.toNat ≤ 2^20) (hs : size.toNat ≤ s1.toNat + s2.toNat + 1) :
+    ∃ (h : Heap) (ib ob : W64), UniformGroups.pre [ib, ob, lines, length, size] h ∧
+      UniformGroups.width h ib = length.toNat + s1.toNat + s2.toNat ∧
+      UniformGroups.width h ob = length.toNat ∧ ∀ a, h.rd a = true → 2^41 ≤ a := by
+  obtain ⟨b, hb⟩ : ∃ b : Nat, b = 2^41 := ⟨_, rfl⟩
+  obtain ⟨G, hG⟩ : ∃ G, G = lines.toNat/16 := ⟨_, rfl⟩
+  obtain ⟨I, hI⟩ : ∃ I, I = G*(length.toNat + s1.toNat + s2.toNat) := ⟨_, rfl⟩
+  obtain ⟨O, hO⟩ : ∃ O, O = G*length.toNat := ⟨_, rfl⟩
+  have i1 : I ≤ 2^12*(2^40 + 2^20 + 2^20) := by rw [hI]; exact Nat.mul_le_mul (by omega) (by omega)
+  have o1 : O ≤ 2^12*2^40 := by rw [hO]; exact Nat.mul_le_mul (by omega) hl
+  obtain ⟨ib, hi⟩ := word (n := b) (by omega)
+  obtain ⟨ob, ho⟩ := word (n := b + 48) (by omega)
+  obtain ⟨di, hx⟩ := word (n := b + 96) (by omega)
+  obtain ⟨dq, hy⟩ := word (n := b + 96 + 8*(16*I)) (by omega)
+  obtain ⟨L, hL⟩ : ∃ L, L = 96 + 8*(16*I) + 8*(16*O) := ⟨_, rfl⟩
+  have top : b + L ≤ 2^64 := by omega
+  obtain ⟨l, el⟩ : ∃ l, l = [di, 1#64, length, 1#64, s1, s2, dq, 1#64, length, 1#64, 0#64, 0#64] :=
+    ⟨_, rfl⟩
+  have ll : l.length = 12 := by rw [el]; rfl
+  obtain ⟨h, hh⟩ : ∃ h, h = (ones b L).fill 8 b l := ⟨_, rfl⟩
+  have up : ∀ a, h.rd a = true → 2^41 ≤ a := by rw [hh]; exact above hb
+  have ar {p n : Nat} {v : Bool} (lo : b ≤ p) (hi : p + 8*n ≤ b + L) : h.Array 8 p n v := by
+    rw [hh]; exact (inside lo hi top).fill
+  have fi (j : Nat) (lt : j < 6) : UniformGroups.field h ib j = l.getD j 0#64 := by
+    unfold UniformGroups.field
+    rw [hi, hh]
+    exact listed (by omega) top (by omega)
+  have fo (j : Nat) (lt : j < 6) : UniformGroups.field h ob j = l.getD (6 + j) 0#64 := by
+    unfold UniformGroups.field
+    rw [ho, hh, show b + 48 + 8*j = b + 8*(6 + j) by omega]
+    exact listed (by omega) top (by omega)
+  have d0 : UniformGroups.data h ib = di := (fi 0 (by decide)).trans (by rw [el]; rfl)
+  have d1 : UniformGroups.data h ob = dq := (fo 0 (by decide)).trans (by rw [el]; rfl)
+  have wi : UniformGroups.width h ib = length.toNat + s1.toNat + s2.toNat := by
+    unfold UniformGroups.width
+    rw [fi 2 (by decide), fi 4 (by decide), fi 5 (by decide), el]; rfl
+  have wo : UniformGroups.width h ob = length.toNat := by
+    unfold UniformGroups.width
+    rw [fo 2 (by decide), fo 4 (by decide), fo 5 (by decide), el]; rfl
+  refine ⟨h, ib, ob, ⟨by omega, fun _ => ?_⟩, wi, wo, up⟩
+  exact {
+    l0 := l0
+    si := by rw [hi]; exact ar (Nat.le_refl _) (by omega)
+    so := by rw [ho]; exact ar (by omega) (by omega)
+    wi := by rw [wi]; omega
+    wo := Nat.le_of_eq wo.symm
+    ai := by rw [d0, hx, wi, ← hG, ← hI]; exact ar (by omega) (by omega)
+    ao := by rw [d1, hy, wo, ← hG, ← hO]; exact ar (by omega) (by omega)
+    ap := by rw [d0, d1, hx, hy, wi, wo, ← hG, ← hI, ← hO]; exact .inl (by omega)
+    ti := by rw [hi, d1, hy, wo, ← hG, ← hO]; exact .inl (by omega)
+    to := by rw [ho, d1, hy, wo, ← hG, ← hO]; exact .inl (by omega) }
 
 /-- **The correlation, for up to 16 lines, sizes up to `2^20`, lengths up to `2^40` and each kind of
 filter.** -/

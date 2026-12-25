@@ -765,6 +765,12 @@ The hypotheses, besides those of every theorem on this page:
 - The `16 * G` lines of the input buffer can be read, and those of the output buffer read and written.
 - The output buffer meets neither the input buffer nor the two structs.
 
+These hypotheses can hold together. `uniform_groups` for [x86-64](../AsIf/X86/Lines/Witness.lean) and for
+[AArch64](../AsIf/AArch64/Lines/Witness.lean) gives a state right before the call in which all of them hold,
+with 40 lines (two groups and 8 lines more), 100 results in a line and `size` 5. `uniform_groups_met` in
+[Witness.lean](../AsIf/Machine/Lines/Witness.lean) gives the buffers and the structs for up to 2^16 lines,
+lengths to 2^40 and up to 2^20 doubles on each side of a line of the input buffer.
+
 #### Limits of this result
 
 - **It is about the bytes of one compiler,** the pinned Clang 23.1.5, for x86-64 Linux and for

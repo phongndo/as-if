@@ -4,30 +4,37 @@ import AsIf.X86.Lines.CorrLanes
 import AsIf.X86.Lines.CorrelateGroup
 import AsIf.X86.Lines.CorrelateLine
 import AsIf.X86.Lines.UniformGroup
+import AsIf.X86.Lines.UniformGroups
 import AsIf.X86.Lines.UniformLine
 import AsIf.Machine.Lines.Witness
 
 /-!
-The theorems about the seven functions for lines and lanes in the x86-64 image are about something:
-for each there is a state in which all their hypotheses hold.
+The theorems about the seven functions for lines and lanes in the x86-64 image, and about the loop
+over the groups in the image of the ndimage filter, are about something: for each there is a state
+in which all their hypotheses hold.
 -/
 
 namespace AsIf.X86.Lines.Witness
 
 open AsIf.Machine AsIf.Machine.Sym AsIf.Math64 AsIf.Machine.Lines.Witness
 
-/-- There is a call of `d` with all hypotheses of `Fn`, for arguments and a heap with `want`. -/
-def Met (d : HCallee) (want : List W64 → Heap → Prop) : Prop :=
+/-- With the image `P` there is a call of `d` with all hypotheses of `Fn`, for arguments and a heap
+with `want`. -/
+def MetIn (P : List Chunk) (d : HCallee) (want : List W64 → Heap → Prop) : Prop :=
   ∃ (E : Env) (s : State) (R : Rest) (h : Heap) (args : List W64),
     s.pc = E.base + BitVec.ofNat 64 d.call.id ∧
-      Ready X64.abi [text, rodata] E d.call.frame (R.of s) ∧ Args s d.call.args args ∧
+      Ready X64.abi P E d.call.frame (R.of s) ∧ Args s d.call.args args ∧
       h.In R s ∧ d.pre args h ∧ want args h
 
-theorem met {d : HCallee} {want : List W64 → Heap → Prop} {args : List W64} {h : Heap}
-    (hc : Call.plain X64.abi d.call = true) (len : args.length = d.call.args.length)
-    (p : d.pre args h) (w : want args h) (up : ∀ a, h.rd a = true → 2^41 ≤ a) : Met d want := by
-  obtain ⟨E, s, R, pc, r, a, i⟩ := exists_start X64.abi [text, rodata] d.call args 0x1f80#64 h
-    (by decide +kernel) (by decide +kernel) X64.plain hc len up
+/-- The same for the image of the loops over arrays. -/
+abbrev Met := MetIn [text, rodata]
+
+theorem met {P : List Chunk} {d : HCallee} {want : List W64 → Heap → Prop} {args : List W64}
+    {h : Heap} (hc : Call.plain X64.abi d.call = true) (len : args.length = d.call.args.length)
+    (p : d.pre args h) (w : want args h) (up : ∀ a, h.rd a = true → 2^41 ≤ a)
+    (hP : separate 0x10000 P = true := by decide +kernel) : MetIn P d want := by
+  obtain ⟨E, s, R, pc, r, a, i⟩ := exists_start X64.abi P d.call args 0x1f80#64 h
+    hP (by decide +kernel) X64.plain hc len up
   exact ⟨E, s, R, h, args, pc, r, a, i, p, w⟩
 
 theorem uniform_line : Met UniformLine.self fun _ _ => True := by
@@ -37,6 +44,17 @@ theorem uniform_line : Met UniformLine.self fun _ _ => True := by
 theorem uniform_group : Met UniformGroup.self fun _ _ => True := by
   obtain ⟨h, i, o, p, up⟩ := uniform_group_met 100#64 5#64 (by decide) (by decide) (by decide)
   exact met (args := [i, o, 100#64, 5#64]) (h := h) (by decide) rfl p trivial up
+
+/-- The numbers of lines, of results in a line, and of numbers in a mean are these. -/
+def Sizes (lines length size : W64) (args : List W64) (_ : Heap) : Prop :=
+  args.drop 2 = [lines, length, size]
+
+/-- For 40 lines, which are two groups of 16 and 8 lines more, with 100 results each. -/
+theorem uniform_groups : MetIn [Ndimage.text, Ndimage.rodata] Ndimage.UniformGroups.self
+    (Sizes 40#64 100#64 5#64) := by
+  obtain ⟨h, i, o, p, -, -, up⟩ := uniform_groups_met 40#64 100#64 5#64 2#64 2#64 (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact met (args := [i, o, 40#64, 100#64, 5#64]) (h := h) (by decide) rfl p rfl up
 
 /-- The filter of the call has `k` in its field `symmetric`. -/
 def Has (k : W64) (args : List W64) (h : Heap) : Prop :=

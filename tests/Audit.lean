@@ -3287,12 +3287,14 @@ run_cmd do
 #print axioms AsIf.Machine.Lines.Witness.correlate_met
 #print axioms AsIf.Machine.Lines.Witness.uniform_line_met
 #print axioms AsIf.Machine.Lines.Witness.uniform_group_met
+#print axioms AsIf.Machine.Lines.Witness.uniform_groups_met
 #print axioms AsIf.Machine.Lines.Witness.columns_met
 #print axioms AsIf.Machine.Lines.Witness.cross_met
 #print axioms AsIf.Machine.Lines.Witness.lanes_met
 #print axioms AsIf.Machine.Lines.Witness.block_met
 #print axioms AsIf.X86.Lines.Witness.uniform_line
 #print axioms AsIf.X86.Lines.Witness.uniform_group
+#print axioms AsIf.X86.Lines.Witness.uniform_groups
 #print axioms AsIf.X86.Lines.Witness.correlate_line
 #print axioms AsIf.X86.Lines.Witness.correlate_group
 #print axioms AsIf.X86.Lines.Witness.corr_columns
@@ -3300,6 +3302,7 @@ run_cmd do
 #print axioms AsIf.X86.Lines.Witness.corr_lanes
 #print axioms AsIf.AArch64.Lines.Witness.uniform_line
 #print axioms AsIf.AArch64.Lines.Witness.uniform_group
+#print axioms AsIf.AArch64.Lines.Witness.uniform_groups
 #print axioms AsIf.AArch64.Lines.Witness.correlate_line
 #print axioms AsIf.AArch64.Lines.Witness.correlate_group
 #print axioms AsIf.AArch64.Lines.Witness.corr_columns
