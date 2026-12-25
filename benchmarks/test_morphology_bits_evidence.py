@@ -35,7 +35,7 @@ from morphology_bits_cells import (
     seconds,
     title,
 )
-from parts import load_parts, save
+from parts import HOST, load_parts, save
 from trial import digest
 
 sys.path.insert(0, str(Path(__file__).with_name("scipy_ndimage")))
@@ -54,8 +54,8 @@ CONTROL = title(CONTROLS[0])
 SAME = "distance_transform_op", "rank_filter"
 LISTED = "".join(f"{name}\n" for name in SAME)
 ARTIFACTS = {
-    **{name: "a" * 64 for name in (*driver.SOURCES, *driver.PYTHON, *driver.NOTES)},
-    **{name: f"{i}" * 64 for i, name in enumerate(driver.MODULES)},
+    **{name: "a" * 64 for name in (*driver.SOURCES, *driver.NOTES)},
+    **reader.TIMED,
     "build/morphology/unchanged": digest(LISTED.encode()),
 }
 
@@ -100,7 +100,7 @@ def session(cpu):
                     key: {
                         "input_sha256": "i",
                         "output_sha256": "o",
-                        "place": PLACES[seed],
+                        "place": PLACES[seed] - ("mirrored" in name),
                         "inputs": reader.INPUTS[name],
                         "left_out": [],
                     }
@@ -270,6 +270,35 @@ class Parts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing seed"):
                 load_parts(out / "unchecked.tar.gz")
 
+    def test_reader_refuses_a_missing_try(self):
+        """A forged part with its excluded tries, through save and load_parts."""
+        number = min(range(PARTS), key=lambda i: len([*reader.schedule(plan(i))]))
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            forge(out / "0", [*reader.schedule(plan(number))])
+            for tries in ((0, 1, 2), (0, 2), (1,)):
+                shutil.rmtree(out / "rejected", ignore_errors=True)
+                for turn in tries:
+                    place = out / f"rejected/0-{turn}"
+                    place.mkdir(parents=True)
+                    found = {"status": "excluded", "reason": HOST[0]}
+                    (place / "manifest.json").write_text(json.dumps(found))
+                root = out / f"archive-{len(tries)}"
+                root.mkdir()
+                path = root / "morphology-bits-11.tar.gz"
+                save(out, 1, path, check=lambda files: files)
+                with (
+                    self.subTest(tries=tries),
+                    mock.patch.object(reader, "ROOT", root),
+                    mock.patch.object(reader, "CPUS", (11,)),
+                ):
+                    if tries == (0, 1, 2):
+                        [(cpu, parts, excluded)] = reader.sessions()
+                        self.assertEqual((cpu, len(parts), excluded), (11, 1, 3))
+                    else:
+                        with self.assertRaisesRegex(ValueError, "try is missing"):
+                            next(reader.sessions())
+
     def test_reader_takes_whole_sessions_only(self):
         good = [session(11), session(14)]
         artifacts, controls, found = reader.read(good, "abc")
@@ -359,7 +388,24 @@ class Parts(unittest.TestCase):
         def version(name):
             return lambda m: m["packages"].update({name: "9.9"})
 
+        def another(name):
+            """Another file in the stamp and in what ran, so that all parts still agree."""
+
+            def change(m):
+                m["artifacts"][name] = "b" * 64
+                for path, entry in m["libraries"].items():
+                    if Path(path).name.rpartition("-s")[0] == Path(name).stem:
+                        entry["sha256"] = "b" * 64
+
+            return change
+
+        self.assertEqual({*reader.TIMED}, {*driver.MODULES, *driver.PYTHON})
+        for path in (reader.MEMORY, reader.COUNTS):  # both are about the same build
+            lines = json.loads(path.read_text())["stamp"]
+            stamp = dict(reversed(line.split()) for line in lines)
+            self.assertLessEqual(reader.TIMED.items(), stamp.items())
         for change, why in (
+            *((another(n), f"{n} is not the file of this study") for n in reader.TIMED),
             (module, "not that of the build"),
             (listed, "not those of the build"),
             (version("scipy"), "another SciPy"),
@@ -413,10 +459,23 @@ class Parts(unittest.TestCase):
         def strange(m):
             m["libraries"]["build/other-s11.so"] = {"sha256": "b" * 64}
 
+        def mirrored(at):
+            def change(m):
+                for key, run in m["runs"].items():
+                    if "-mirrored-" in key:
+                        run["place"] = at
+
+            return change
+
         for spoil, why in (
             (first(lambda m: m["functions"].popitem()), "functions of each call"),
             (lambda found: found[0][1].pop(), "^parts$"),
             (first(lambda m: m.update(revision="xyz")), "wrong revision"),
+            # Only the beginning is that of the study
+            (all_parts(lambda m: m.update(revision="abcd")), "wrong revision"),
+            (all_parts(mirrored(77)), "mirrored.*place of the image"),
+            # The place of an image that is not mirrored
+            (all_parts(mirrored(PLACES[SEEDS[0]])), "mirrored.*place of the image"),
             (first(lambda m: m.update(schedstat="none")), "scheduler counters"),
             (first(strange), "unexpected module"),
             (another_entry, "changed"),
@@ -1008,6 +1067,98 @@ def pretend(place, version):
 
 class Addresses(unittest.TestCase):
     """A changed function is found behind an address too, and one that only moved is no change."""
+
+    def test_an_incomplete_listing_cannot_match_itself(self):
+        image = object.__new__(addresses.Object)
+        image.data = [b"\xeb\x01\xc3\x90\xc3"]
+        image.names, image.links = [".text"], {}
+        image.places = [("next", addresses.FUNCTION, 0, 2, 3)]
+        image.code = {".text": {0: (2, image.data[0][:2], "jmp\t0x3")}}
+
+        def describe():
+            return image.function("start", addresses.FUNCTION, 0, 0, 2)
+
+        # The jump lands one byte inside the next function.
+        self.assertEqual(describe(), (b"\xeb\x00", [(1, 1, "next", 1)]))
+        image.code[".text"].clear()
+        self.assertNotEqual(describe(), describe())
+
+    def test_relocation_bytes_after_a_displacement(self):
+        for prefix, width in ((b"\x80\x3d", 1), (b"\x66\x81\x3d", 2), (b"\x81\x3d", 4)):
+            with self.subTest(width=width):
+                raw = (
+                    prefix
+                    + (37).to_bytes(4, "little")
+                    + (127).to_bytes(width, "little")
+                )
+                target = len(raw) + 37
+                text = f"cmp\t$0x7f, 0x25(%rip) # {target:#x}"
+                self.assertEqual(
+                    addresses.distance(raw, text, len(raw)), (len(prefix), 4, target)
+                )
+
+    def test_ambiguous_names_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            obj = root / "a.o"
+            obj.touch()
+            listing = "Disassembly of section .text:\n 0: c3\tretq\n"
+            (root / "a.o.txt").write_text(2 * listing)
+            with (
+                pretend(root, "LLVM version 23.1.5"),
+                self.assertRaisesRegex(ValueError, "two sections"),
+            ):
+                addresses.instructions(obj)
+            (root / "b.o").touch()
+            first = SimpleNamespace(functions={"f": (b"x", [])}, variables=[])
+            second = SimpleNamespace(functions={}, variables=[("f", 1)])
+            for other, reason in (
+                (first, "two functions"),
+                (second, "function and a variable"),
+            ):
+                with (
+                    mock.patch.object(addresses, "Object", side_effect=[first, other]),
+                    self.assertRaisesRegex(ValueError, reason),
+                ):
+                    addresses.load(root)
+
+    def test_data_dependencies_follow_the_initial_value(self):
+        image = object.__new__(addresses.Object)
+        image.names = [".text", ".data"]
+        image.data = [b"", b"\x01"]
+        image.links = {}
+        image.symbols = [("counter", addresses.OF_THREAD, 1, 0, 1)]
+        with (
+            mock.patch.object(addresses, "instructions", return_value={}),
+            mock.patch.object(unchanged.Object, "__init__", return_value=None),
+        ):
+            addresses.Object.__init__(image, Path("tls.o"))
+        self.assertEqual(image.variables, [("counter", (1, b"\x01"))])
+        self.assertEqual(
+            image.goal((0, 1, 0, 0), 4, "f"), (("counter", (1, b"\x01")), 0)
+        )
+
+        def outside():
+            return image.first("x", addresses.VARIABLE, 2, 0, 1)
+
+        self.assertNotEqual(outside(), outside())
+        image.symbols = [("bss", addresses.VARIABLE, 1, 0, 8)]
+        image.data[1] = b""
+        self.assertEqual(image.variable(1, 0)[-1], [8])
+        image.names = ["", ".text"]
+        image.places = [("foo", addresses.FUNCTION, 1, 0, 4)]
+        image.symbols = [("label", 0, 1, 1, 0)]
+        self.assertEqual(image.goal((0, 1, 0, 0), 4, "f"), ("foo", 1))
+        table = SimpleNamespace(
+            functions={"f": (b"x", [])}, variables=[("v", [(0, "f")])]
+        )
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(addresses, "Object", return_value=table),
+        ):
+            root = Path(folder)
+            (root / "a.o").touch()
+            self.assertEqual(addresses.load(root)["v"][1], [(0, None, "f", 0)])
 
     def test_finds_changes_behind_addresses(self):
         methods = "four", "jump", "one", "other", "pointer", "thread", "two"

@@ -24,7 +24,18 @@ from trial import digest
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "05e0b2851e3446e869baa5591ee4d79e07c0fed5"
+# The files that are timed: the two of SciPy's wheel as `stock`, and those that morphology.sh makes.
+# With another build in every part the parts would still agree with each other.
+TIMED = {
+    "build/morphology/morphology-stock.py": "5361c28977347a3bc4ba1240aea0b341a72a803498a5600506c9964a61eeb9ad",
+    "build/morphology/morphology-again.py": "74b9bdc88c549da903a71c82c8619f1303ebf13952debde71b3638ac60c86ba4",
+    "build/morphology/morphology-pass.py": "9650c21eb5aa73bcc701f6b498425bb033efd4795eccd1ce180ef89a7e630ae7",
+    "build/morphology/nd_image-stock.so": "adb8dd67507f4bc775f1ff66b3c2107673967620e36ceb6405612b188b6873ad",
+    "build/morphology/nd_image-again.so": "b3e0851c3c20c11704a95f6c9818441d40e76f414578b515712dedd241c9839c",
+    "build/morphology/nd_image-pass.so": "944ba201cf7f6483f3028e04a981e27017b15d282799121053f1acc02f74dd4f",
+    "build/morphology/nd_image-pass-alt.so": "2c6093cfbc2eec66469b2f6c073a2107744354a191975a01f55f036ffc27a669",
+}
 BUILD = "stock", "again"  # SciPy's main branch with documented.patch, against the wheel
 LAYOUTS = 2 * len(SEEDS)
 PLANNED = {title(cell) for cell, _ in plan()}
@@ -159,6 +170,11 @@ def sessions():
     """The parts of both sessions, and how many were excluded for their host."""
     for cpu in CPUS:
         parts, excluded = load_parts(ROOT / f"morphology-bits-{cpu}.tar.gz")
+        for part in range(len(parts)):
+            # parts.py counts the tries of a part from 0 on. A hole means that one was taken away.
+            tries = sorted(r["try"] for r in excluded if r["part"] == part)
+            whole = tries == [*range(len(tries))]
+            require(whole, f"CPU {cpu}, part {part}: an excluded try is missing")
         yield cpu, parts, len(excluded)
 
 
@@ -190,9 +206,12 @@ def read(found, revision):
         for lib, name in RECORDED.items():
             timed = f" {first['packages'].get(name)}"
             require(LIBRARIES[lib].endswith(timed), f"another version of {name}")
+        for path, sha in TIMED.items():
+            same = first["artifacts"].get(path) == sha
+            require(same, f"{path} is not the file of this study")
         for i, m in enumerate(parts):
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
-            require(m["revision"].startswith(revision), "wrong revision")
+            require(m["revision"] == revision, "wrong revision")
             require(m["schedstat"] == "thread-self", "scheduler counters")
             for field in ("artifacts", "packages", "unchanged"):
                 require(m[field] == first[field], f"parts differ in {field}")
@@ -205,8 +224,10 @@ def read(found, revision):
                 require(not left or pair[0] in OTHERS, f"{key}: left out")
                 same = outputs.setdefault((name, seed, *left), words)
                 require(same == words, f"{key}: outputs")
-                if not name.endswith("mirrored"):  # its first element is the last one
-                    require(s["place"] == PLACES[seed], f"{key}: place of the image")
+                # The first element of a mirrored image is its last one in memory, and 512 x 512
+                # elements are a multiple of 4,096. So it lies one byte before the usual place.
+                at = PLACES[seed] - name.endswith("mirrored")
+                require(s["place"] == at, f"{key}: place of the image")
                 every = s["inputs"] + len(left)
                 require(every == INPUTS[name], f"{key}: number of inputs")
                 run = s | {"of": (number, seed, pair[1])}
