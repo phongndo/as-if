@@ -399,7 +399,11 @@ def ends(check, r, _):
                 before = check.uses
                 check.same(when, form, tz=tz, unit=unit)
                 looked, good = check.uses > before, end in inside
-                if tz in (None, datetime.UTC) and looked != good:
+                # A nonzero fixed offset reserves two days at both ends.
+                # Every endpoint sampled here is at most one day from an end.
+                if tz in offsets:
+                    good = False
+                if (tz in (None, datetime.UTC) or tz in offsets) and looked != good:
                     check.differs((form, tz, unit, end), good, looked)
 
 
@@ -604,7 +608,7 @@ def limits(check, r, _):
     yes = "%b %d, %Y", "%B", "%A", "%I:%M %p", "%j", "%x", "%-d. %b %%", "%p", "%e %h"
     no = (
         *("%Y-%m-%d", "%Y%m%d %H:%M:%S.%f", "", "%%", "%b %H", "%p %S", "%c", "%b %Z"),
-        *("%b %f", "%z %a", "%d %p", "%s", "%Q %b", "%b %", "%Ey", None, 5),
+        *("%b %f", "%z %a", "%d %p", "%s", "%Q %b", "%b %", "%Ey", "%5b", None, 5),
     )
     cases = [(n, n) for n in (0, 1, 999, 1000, 1001)]
     cases += [(n, 1000) for n in (1001, 3999, 4000, 4001, 10000)]
@@ -680,6 +684,8 @@ DEFECTS = (
 )  # fmt: skip
 # These change no text, but how often the patch looks for equal dates or asks a time zone.
 COSTS = (
+    ("accept a field width", "limits", f"[-_0^#]*[{DATE}]", f"[-_0^#]*[0-9]*[{DATE}]"),
+    ("a two-hour margin for local times", "ends", MARGIN, MARGIN.replace("2 * per_day", "per_day // 12")),
     ("missing values count for the limit", "limits", "count < 1000 or count < i8values.size / 4", "False"),
     ("a margin without a time zone", "ends", ZONE, f"        lower, upper = lower + 2 * per_day, upper - 2 * per_day\n{ZONE}"),
     ("every time zone asked twice", "questions", OTHERS, ""),

@@ -13,6 +13,7 @@ from pandas_strftime_cells import (
     EXPECTED,
     FORMATS,
     HOSTS,
+    LIMIT,
     ONCE,
     PARTS,
     SEEDS,
@@ -38,7 +39,7 @@ SOURCES = tuple(
 COMPARISONS = "benchmarks/pandas_strftime_cells.py"
 CELLS = "416ce3dc0118bda0b4b963fd2fe6566981fbc9ba60c2d88f4bcb25fd69d23bbf"
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "274661fc2f4a256bf5aa9277f719d5683b23f6f0"
 LAYOUTS = len(HOSTS) * len(SEEDS)
 OLD = "dt.strftime"
 LOSS = 0.95
@@ -341,6 +342,40 @@ def slowest(runs):
     return f"{text}, from 1,000 rows on: {slower(ratios, more)}."
 
 
+def fastest(runs):
+    """The gains, which the page gives beside the losses."""
+    day, month, clock = (
+        "{:.1f} to {:.1f}".format(
+            *span(runs[f"{name}-random-100000"], "median_speedup")
+        )
+        for name in ("day", "month", "clock")
+    )
+    return (
+        f"With 100,000 rows of ten years it is {day} times as fast for `{FORMATS['day']}`, "
+        f"{month} for `{FORMATS['month']}` and {clock} for `{FORMATS['clock']}`"
+    )
+
+
+def short(runs):
+    """What the page says of columns at the limit in which there is little to format or to share."""
+
+    def more(*names):
+        some = [
+            (r["candidate_ns_per_unit"] - r["baseline_ns_per_unit"]) * LIMIT / 1000
+            for name in names
+            for r in runs[name]
+        ]
+        low, high = (max(0, round(f(some))) for f in (min, max))
+        return f"{low} to {high} µs more" if low < high else f"{high} µs more"
+
+    empty = more("day-few-1000", "day-none-1000")
+    yield f"1,000 rows of which all or 99% are missing take {empty}"
+    yield (
+        "With a format of the time, 1,000 rows that each have another minute take "
+        f"{more('clock-minutes-1000')}"
+    )
+
+
 def today(text):
     """What the page says of the ways that a user has today, from the output of two runs."""
     require("OTHER TEXTS" not in text, "a way gave other texts")
@@ -395,9 +430,9 @@ def main():
     weak = lost["accident"] + lost["small loss"] + lost["expected loss"]
     ways = list(today((ROOT / "pandas-strftime-today.txt").read_text()))
     print(*ways, sep="\n")
-    once = slowest(runs)
-    print(once)
-    says(PAGE, [*rows, *ways, once, *(f"`{name}`" for name in weak)])
+    first = [fastest(runs), slowest(runs), *short(runs)]
+    print(*first, sep="\n")
+    says(PAGE, [*rows, *ways, *first, *(f"`{name}`" for name in weak)])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,56 @@
+pandas 3.2.0.dev0+984.gda086f8, pyarrow 27.0.0, 100,000 random times of ten years
+%b %d, %Y, dt.strftime: 1704.1 ns, equal
+%b %d, %Y, dt.strftime with the patch: 87.9 ns, equal
+%b %d, %Y, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%b %d, %Y, datetime.strftime in a loop: 979.6 ns, equal
+%b %d, %Y, each day once, with factorize and take: 72.0 ns, equal
+%B %Y, dt.strftime: 1676.6 ns, equal
+%B %Y, dt.strftime with the patch: 30.0 ns, equal
+%B %Y, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%B %Y, datetime.strftime in a loop: 969.5 ns, equal
+%B %Y, each day once, with factorize and take: 71.4 ns, equal
+%B %Y, month_name, day_name and year: 55.6 ns, equal
+%B, dt.strftime: 1650.3 ns, equal
+%B, dt.strftime with the patch: 32.3 ns, equal
+%B, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%B, datetime.strftime in a loop: 941.0 ns, equal
+%B, each day once, with factorize and take: 74.2 ns, equal
+%B, month_name, day_name and year: 10.3 ns, equal
+%A, dt.strftime: 1660.1 ns, equal
+%A, dt.strftime with the patch: 27.9 ns, equal
+%A, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%A, datetime.strftime in a loop: 940.2 ns, equal
+%A, each day once, with factorize and take: 74.0 ns, equal
+%A, month_name, day_name and year: 7.9 ns, equal
+%I:%M %p, dt.strftime: 1688.9 ns, equal
+%I:%M %p, dt.strftime with the patch: 49.7 ns, equal
+%I:%M %p, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%I:%M %p, datetime.strftime in a loop: 972.2 ns, equal
+pandas 3.2.0.dev0+984.gda086f8, pyarrow 27.0.0, 100,000 random times of ten years
+%b %d, %Y, dt.strftime: 1738.0 ns, equal
+%b %d, %Y, dt.strftime with the patch: 88.6 ns, equal
+%b %d, %Y, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%b %d, %Y, datetime.strftime in a loop: 995.1 ns, equal
+%b %d, %Y, each day once, with factorize and take: 73.3 ns, equal
+%B %Y, dt.strftime: 1712.7 ns, equal
+%B %Y, dt.strftime with the patch: 30.8 ns, equal
+%B %Y, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%B %Y, datetime.strftime in a loop: 981.8 ns, equal
+%B %Y, each day once, with factorize and take: 72.9 ns, equal
+%B %Y, month_name, day_name and year: 56.0 ns, equal
+%B, dt.strftime: 1685.7 ns, equal
+%B, dt.strftime with the patch: 32.8 ns, equal
+%B, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%B, datetime.strftime in a loop: 956.7 ns, equal
+%B, each day once, with factorize and take: 75.1 ns, equal
+%B, month_name, day_name and year: 10.5 ns, equal
+%A, dt.strftime: 1687.3 ns, equal
+%A, dt.strftime with the patch: 28.1 ns, equal
+%A, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%A, datetime.strftime in a loop: 951.4 ns, equal
+%A, each day once, with factorize and take: 75.0 ns, equal
+%A, month_name, day_name and year: 8.0 ns, equal
+%I:%M %p, dt.strftime: 1719.6 ns, equal
+%I:%M %p, dt.strftime with the patch: 51.0 ns, equal
+%I:%M %p, pyarrow.compute.strftime: does not run here, Cannot locate or parse timezone 'UTC': discover_tz_dir failed to find zoneinfo
+%I:%M %p, datetime.strftime in a loop: 988.9 ns, equal

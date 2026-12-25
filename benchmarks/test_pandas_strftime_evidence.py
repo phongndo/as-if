@@ -492,7 +492,7 @@ class Reader(unittest.TestCase):
 
         said, out = run()
         self.assertEqual(
-            len(said), len(reader.ROWS) + 6 + 1 + 10
+            len(said), len(reader.ROWS) + 6 + 4 + 10
         )  # ten are expected to lose
         self.assertIn(reader.CELLS, out)
         self.assertEqual(run(lambda _: None, "--history"), (said, out))
@@ -587,6 +587,20 @@ class Decisions(unittest.TestCase):
                 for name in ("day-few-10000", "day-none-100000", "clock-minutes-1000"):
                     self.assertNotEqual(reader.judge(name, rows), "expected loss")
 
+    def test_the_plan_names_the_limits(self):
+        plan = Path(reader.__file__).with_name("pandas-strftime-plan.md").read_text()
+
+        def limits(text):
+            found = re.findall(r"\| (\d+) \|$", text, re.MULTILINE)
+            return [int(n) for n in found]
+
+        wanted = list(reader.PRIMARY.values())
+        self.assertEqual(limits(plan), wanted)
+        for n in wanted:
+            self.assertNotEqual(
+                limits(plan.replace(f"| {n} |", f"| {n + 1} |")), wanted
+            )
+
     def test_what_the_page_says_first(self):
         def said(change=lambda runs: None):
             runs = {
@@ -601,13 +615,16 @@ class Decisions(unittest.TestCase):
                 for c in cells()
             }
             change(runs)
-            return reader.slowest(runs)
+            return reader.fastest(runs), reader.slowest(runs), *reader.short(runs)
 
         first = (
             "With a day or a week in the format it is slower wherever each day occurs "
             "once, from 1,000 rows on: by "
         )
-        self.assertEqual(said(), f"{first}2%, up to 0.1 ms for 10,000 rows.")
+        fast, slow, *little = said()
+        self.assertEqual(slow, f"{first}2%, up to 0.1 ms for 10,000 rows.")
+        self.assertTrue(fast.endswith("and 1.0 to 1.0 for `%I:%M %p`"), fast)
+        self.assertEqual([s.rsplit(" take ")[1] for s in little], ["10 µs more"] * 2)
 
         def lower(runs):
             runs["day-third-3100"][7]["median_speedup"] = 0.946
@@ -616,7 +633,22 @@ class Decisions(unittest.TestCase):
             runs["day-daily-1000"][2]["candidate_ns_per_unit"] = 3000.0  # 1,000 rows
 
         # 1 / 0.946 is 1.057, so the call takes 5.7% more time
-        self.assertEqual(said(lower), f"{first}2 to 6%, up to 0.3 ms for 10,000 rows.")
+        self.assertEqual(
+            said(lower)[1], f"{first}2 to 6%, up to 0.3 ms for 10,000 rows."
+        )
+
+        def others(runs):
+            runs["month-random-100000"][5]["median_speedup"] = 47.04
+            runs["day-few-1000"][1]["candidate_ns_per_unit"] = 1003.6
+            runs["day-none-1000"][2]["candidate_ns_per_unit"] = 990.0
+            runs["clock-minutes-1000"][3]["candidate_ns_per_unit"] = 1054.1
+
+        fast, _, empty, clock = said(others)
+        self.assertIn(
+            " 1.0 to 1.0 times as fast for `%b %d, %Y`, 1.0 to 47.0 for", fast
+        )
+        self.assertTrue(empty.endswith("are missing take 0 to 10 µs more"), empty)
+        self.assertTrue(clock.endswith("another minute take 10 to 54 µs more"), clock)
 
     def test_report_names_every_loss(self):
         fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}

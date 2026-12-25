@@ -191,6 +191,7 @@ evidence-records:
 	python3 -B benchmarks/sklearn_ranking_evidence.py
 	python3 -B benchmarks/pandas_windows_evidence.py
 	python3 -B benchmarks/pandas_dates_evidence.py
+	python3 -B benchmarks/pandas_strftime_evidence.py
 	python3 -B benchmarks/r_dist_evidence.py
 	python3 -B benchmarks/pandas_corr_evidence.py
 	python3 -B benchmarks/accumulate_evidence.py

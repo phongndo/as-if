@@ -1,14 +1,16 @@
 # Dates as text in pandas
 
 A patch to pandas formats each different day only once in `dt.strftime("%b %d, %Y")` and its like, and hands the text to all rows of that day. The texts are the same.
-With a day or a week in the format it is slower wherever each day occurs once, from 1,000 rows on: by 1 to 6%, up to 0.3 ms for 10,000 rows. There it looks for equal days and finds none.
+With 100,000 rows of ten years it is 19.5 to 19.7 times as fast for `%b %d, %Y`, 54.3 to 55.1 for `%B %Y` and 33.5 to 33.9 for `%I:%M %p`, in [two official sessions](#results) against pandas' main.
+With a day or a week in the format it is slower wherever each day occurs once, from 1,000 rows on: by 1 to 5%, up to 0.2 ms for 10,000 rows. There it looks for equal days and finds none.
 A format that shows no more than the month, the weekday or the time of day can gain there too. In a daily series at midnight, for example, `%I:%M %p` has a single text.
 
-**The official sessions of the [plan](../benchmarks/pandas-strftime-plan.md) have not run yet**, so the two numbers above are from its rehearsal, and the page has no other times.
-With 100,000 rows of ten years, `%B` takes … ns a row instead of …, but `month_name` takes …. `%A` takes … ns a row instead of …, but `day_name` takes …. Those two methods exist today, and they are faster than the patch.
+**All four primary comparisons passed** under the [plan](../benchmarks/pandas-strftime-plan.md) on one thread of a Ryzen 9 9950X. The [reader](../benchmarks/pandas_strftime_evidence.py) also records ten expected losses and one small loss. Run `python3 -B benchmarks/pandas_strftime_evidence.py --history` with the full history in jj to verify the thresholds at the timed revision.
+With 100,000 rows of ten years, `%B` takes 32 to 33 ns a row instead of 1,650 to 1,686, but `month_name` takes 10. `%A` takes 28 ns a row instead of 1,660 to 1,687, but `day_name` takes 8. Those two methods exist today, and they are faster than the patch.
 
 It gains nothing for formats that mix the date with the time, for fewer than 1,000 rows, for columns that are more than three quarters missing, and for some [time zones](#what-it-does).
-A short column with nearly nothing in it is slower too, by some microseconds, because the look at the format and the count of the missing values show there. So is a format of the time if each row has another minute, which is possible up to 1,440 rows.
+Two kinds of short columns are slower too. 1,000 rows of which all or 99% are missing take 3 to 4 µs more, because the look at the format and the count of the missing values show there.
+With a format of the time, 1,000 rows that each have another minute take 31 to 50 µs more. That is possible up to 1,440 rows.
 
 [Patch](../benchmarks/pandas/strftime.patch) ·
 [Tests](../tests/pandas_strftime.py) ·
@@ -20,15 +22,15 @@ A short column with nearly nothing in it is slower too, by some microseconds, be
 build/pandas-strftime/venv/bin/python -B benchmarks/pandas_strftime.py --today
 ```
 
-Nanoseconds a row for 100,000 random times of ten years, one thread: the lower and the higher of two runs, one after each session on its core. The output will be kept, and the reader makes this table from it. Every way must give the same texts.
+Nanoseconds a row for 100,000 random times of ten years, one thread: the lower and the higher of two runs, one after each session on its core. The output is [kept](../benchmarks/evidence/pandas-strftime-today.txt), and the reader makes this table from it. Every way must give the same texts.
 
 | | `%b %d, %Y` | `%B %Y` | `%B` | `%A` | `%I:%M %p` |
 |---|---:|---:|---:|---:|---:|
-| dt.strftime | … | … | … | … | … |
-| dt.strftime with the patch | … | … | … | … | … |
-| datetime.strftime in a loop | … | … | … | … | … |
-| each day once, with factorize and take | … | … | … | … | |
-| month_name, day_name and year | | … | … | … | |
+| dt.strftime | 1,704 to 1,738 | 1,677 to 1,713 | 1,650 to 1,686 | 1,660 to 1,687 | 1,689 to 1,720 |
+| dt.strftime with the patch | 88 to 89 | 30 to 31 | 32 to 33 | 28 | 50 to 51 |
+| datetime.strftime in a loop | 980 to 995 | 970 to 982 | 941 to 957 | 940 to 951 | 972 to 989 |
+| each day once, with factorize and take | 72 to 73 | 71 to 73 | 74 to 75 | 74 to 75 | |
+| month_name, day_name and year | | 56 | 10 | 8 | |
 
 The fourth way is the trick of the patch in three lines of a user's code, for a column without missing values:
 
@@ -38,7 +40,7 @@ codes, found = days.factorize()
 texts = pd.Series(found.strftime("%b %d, %Y").take(codes))
 ```
 
-In our trial it was a little faster than the patch for `%b %d, %Y`, and the plain loop was faster than `dt.strftime` is today. The patch was the fastest for `%B %Y` and `%I:%M %p`. So a user who knows of this need not wait for the patch. It is for the call that people write.
+It is a little faster than the patch for `%b %d, %Y`, and the plain loop is faster than `dt.strftime` is today. The patch is the fastest for `%B %Y` and `%I:%M %p`. So a user who knows of this need not wait for the patch. It is for the call that people write.
 `pyarrow.compute.strftime` could not be timed here.
 
 ## What it does
@@ -83,30 +85,35 @@ This argument is in prose and rests on glibc. On other systems a field may read 
 
 ## Results
 
-Not yet. The table will give the lowest and the highest median of the runs in both sessions. Above 1 the patch is faster.
+Two sessions on 2026-12-24, on CPU 11 and then CPU 14, at revision `274661fc`: 660 runs of 30 paired blocks, 55 comparisons, equal texts in every pair. The table has the lowest and the highest median of the runs in both. Above 1 the patch is faster.
 
 | Column | Times as fast as pandas' main |
 |---|---:|
-| 100,000 rows, `%b %d, %Y` | … |
-| 100,000 rows, `%B %Y` | … |
-| 100,000 rows, `%I:%M %p` | … |
-| 100,000 rows, a sum for each `%b %Y` with `groupby` | … |
-| 20,000 rows and five columns, `to_csv` with `%d-%b-%Y` | … |
-| 10,000 rows, five formats that show a day or less | … |
-| 10,000 rows, `%b %d, %Y`, one year, 500 days, a tenth missing, or US time | … |
-| 1,000 rows, `%B %Y`, `%A`, or all at midnight with `%I:%M %p` | … |
-| 1,000 rows, `%b %d, %Y`, one year | … |
-| 1,000 rows, `%b %d, %Y`, ten years | … |
-| Fewer than 1,000 rows | … |
-| Date and time in one format | … |
-| Formats without a name | … |
-| Each day once, all rows or a quarter, a third or half of them filled | … |
-| 1,000 rows, each minute once | … |
-| 1,000 rows, all or 99% of them missing | … |
-| Nine tenths missing, and more rows with all or 99% missing | … |
+| 100,000 rows, `%b %d, %Y` | 19.53 to 19.73 |
+| 100,000 rows, `%B %Y` | 54.25 to 55.08 |
+| 100,000 rows, `%I:%M %p` | 33.48 to 33.94 |
+| 100,000 rows, a sum for each `%b %Y` with `groupby` | 40.82 to 41.74 |
+| 20,000 rows and five columns, `to_csv` with `%d-%b-%Y` | 2.69 to 2.71 |
+| 10,000 rows, five formats that show a day or less | 2.77 to 45.86 |
+| 10,000 rows, `%b %d, %Y`, one year, 500 days, a tenth missing, or US time | 2.52 to 18.18 |
+| 1,000 rows, `%B %Y`, `%A`, or all at midnight with `%I:%M %p` | 5.62 to 20.21 |
+| 1,000 rows, `%b %d, %Y`, one year | 2.52 to 2.55 |
+| 1,000 rows, `%b %d, %Y`, ten years | 1.10 to 1.11 |
+| Fewer than 1,000 rows | 0.99 to 1.00 |
+| Date and time in one format | 1.00 to 1.00 |
+| Formats without a name | 0.99 to 1.01 |
+| Each day once, all rows or a quarter, a third or half of them filled | 0.95 to 0.99 |
+| 1,000 rows, each minute once | 0.97 to 0.98 |
+| 1,000 rows, all or 99% of them missing | 0.94 to 0.96 |
+| Nine tenths missing, and more rows with all or 99% missing | 0.98 to 1.00 |
 
-Ten comparisons are expected to lose, and the page names them whatever the sessions give. In eight, with `%b %d, %Y`, each day occurs once: `day-daily-1000`, `day-daily-10000`, `day-half-2000`, `day-half-10000`, `day-third-3100`, `day-third-10000`, `day-quarter-4000` and `day-quarter-10000`.
-Two have 1,000 rows with 1% or nothing filled: `day-few-1000` and `day-none-1000`. The plan sets a floor for each.
+Ten comparisons were expected to lose, and the plan has the page name them whatever the sessions give. In eight, with `%b %d, %Y`, each day occurs once: `day-daily-1000`, `day-daily-10000`, `day-half-2000`, `day-half-10000`, `day-third-3100`, `day-third-10000`, `day-quarter-4000` and `day-quarter-10000`.
+Two have 1,000 rows with 1% or nothing filled: `day-few-1000` and `day-none-1000`. The plan has a floor for each, and no run was below it.
+
+Other comparisons with one run below 0.95 in a session, which the plan allows as an accident: none.
+Other comparisons in which nothing can be gained and whose median over all runs is below 0.98: `clock-minutes-1000`.
+
+`python3 -B benchmarks/pandas_strftime_evidence.py --show` prints all 55 from the archives of [CPU 11](../benchmarks/evidence/pandas-strftime-11.tar.gz) and [CPU 14](../benchmarks/evidence/pandas-strftime-14.tar.gz).
 
 ## Which calls run it
 
@@ -131,12 +138,14 @@ The other checks have
 - all time zones around six changes of the clock, and a count of how often each is asked for an offset, which must not be more than with the old code;
 - random formats, tables, and whole calls of pandas with each kind of text column.
 
-`--defects` plants 26 errors, one at a time, and each must be found. Nineteen change a text or an error. The other seven only cost time: the patch looks for equal days or asks a time zone where it should not, or does not look where it should. Two further changes do neither, and must not be found.
+[`--defects`](../tests/pandas_strftime.py) plants 28 errors, one at a time, and each must be found. Nineteen change a text or an error. The other nine test when the fast path runs. In these cases the patch looks for equal days or asks a time zone where it should not, or does not look where it should. Two further changes do neither, and must not be found.
 
 In the six folders and files of pandas' own tests that `--own` runs, no test has 1,000 values with a slow field, so they pass without testing the patch at all. [strftime-tests.patch](../benchmarks/pandas/strftime-tests.patch) adds tests in pandas' form. `--own` runs both kinds with both versions of the method, and the added ones also
 with each of the 19 planted errors that change a text. Each must make them fail.
 
-These are samples, not a proof for all inputs. The proof is only the argument above.
+Two additional controls cover gaps found in review. The fast path must skip a field with a width such as `%5b`. With a fixed offset it must leave a two-day margin at both ends of the date range. The checks detect accepting a field width and shortening the margin to two hours.
+
+The tests cover sampled inputs. The argument above is informal. We have no machine-checked proof of the Python or the compiled code.
 
 **What the tests did not see at first.** An earlier form of them missed three planted errors. `%z` and `%Z` counted as a day went unseen, because no column had two offsets on one day. `%c` went unseen, because no day occurred with two times.
 A lost shape went unseen, because the last line of the method was not tested. A fourth planted error did nothing and was replaced. No check looked at mostly missing columns, for which the patch was slower than pandas at first. The texts were right there, so only timing could show it.
