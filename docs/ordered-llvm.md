@@ -115,8 +115,25 @@ guard cannot detect a translation unit compiled for SSE2 and retargeted later.
 
 This check was added after the timing. The [archive reader](../benchmarks/ordered_evidence.py)
 pins the measured compiler. With the check, every timed object and both linked
-timers rebuilt byte for byte. The `normalize_rows` machine code has SHA-256
+timers rebuilt byte for byte. The [build rule](../benchmarks/ordered.mk) extracts
+`.text.normalize_rows` **before linking**. That section has SHA-256
 `d62f30d51852620a76ea4b4f7748f78775bef166a5f717fccd423f5aa6676b2a`.
+
+After linking, the symbol is `loop_optimized`. Its 1,760 bytes differ from
+the section only inside the four-byte displacement at offset `0x27`, where
+the object has a PC-relative relocation for a constant. The
+[linked check](../benchmarks/timed_code.py) verifies each library against its
+archive and compares each function with its own digest.
+
+| Library | SHA-256 of the linked function |
+| --- | --- |
+| [ordered](../benchmarks/evidence/ordered.tar.gz) | `a25610be3ea4f799f356e5405b4b9a3289468f8d5b59ac41262705e16a10b906` |
+| [ordered-alt](../benchmarks/evidence/ordered-alt.tar.gz) | `31aea2007e9a48efd0157f886a29929028d271a29d2e84fd3d3faf0006b7b8b3` |
+
+[Repeat the comparison](running.md#matching-timed-code) with the recorded
+builds. The byte comparison alone cannot show which branches ran, prove the
+referenced constant correct or transfer a result about a portable row loop
+to either optimized image.
 
 ## A second use of the bound
 

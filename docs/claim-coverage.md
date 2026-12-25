@@ -40,6 +40,7 @@ explains what to do when a result changes.
 | 001 | Model | Exhaustive | None | Does C rounding put every input on the grid used in the proof? |
 | 002a, 002b | Model | Exhaustive | None | Distinguish lifted inputs from the unlifted hardware sweep. Check both signs near the flush threshold. |
 | 002c | Bytes | None | None | Change the tie constant and the row tail separately. Check the return and write bounds. |
+| 002d | Bytes | Sample | None | Change the mapped routine or the selected address in the [dispatch replay](bf16.md#which-routine-was-timed). The original timer has no call trace. |
 | 003 | Bytes | Exhaustive | None | Can a different driver select different instructions after capture? |
 | 007a, 008c | Model | None | None | Challenge each rounding step at an exact midpoint. Separate the known precision bound from its sharpness. |
 | 007b | History | None | None | Try software floating point and a target without legal vector widths. |

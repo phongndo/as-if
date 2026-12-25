@@ -19,6 +19,22 @@ need jj.
 `nix develop .#oracle` holds only the compilers, FLINT and MPFR.
 `nix develop .#alive` adds Alive2 and Bitwuzla for the [undefined-value check](refinement.md).
 
+## Matching timed code
+
+From the pinned shell, run `python3 -B benchmarks/timed_code.py` for the
+offline checks on [BF16](bf16.md#which-routine-was-timed) and
+[ordered sums](ordered-llvm.md). These check archive identities and symbol
+sizes. The unit tier exercises the same checks, including damaged records.
+
+On the reference Linux x86-64 host with AVX-512 BF16, build the Lean modules
+with `make proof` and use the original outputs of `make bench-bf16 ordered-bench`
+or identical rebuilds. Keep copies of archived builds before rebuilding.
+Run `python3 -B benchmarks/timed_code.py --linked`. The check requires both
+library layouts of both studies and `build/loop-optimized.o.body`. A different
+build, missing file or unsupported processor leaves the linked check open.
+The command runs one BF16 row per layout without timing it. The ordered
+function is inspected on disk only.
+
 ## Quick checks
 
 Run `make claim-review` to check every [claim classification](claim-coverage.md)
