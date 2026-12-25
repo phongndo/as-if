@@ -1686,6 +1686,9 @@ import AsIf.Machine.Lines.Correlate
 import AsIf.Machine.Lines.Columns
 import AsIf.Machine.Lines.Corr
 import AsIf.Machine.Lines.Witness
+import AsIf.Machine.Lines.Square
+import AsIf.Machine.Lines.Mean
+import AsIf.Machine.Lines.MeanWitness
 import AsIf.X86.Lines.Image
 import AsIf.X86.Lines.UniformLine
 import AsIf.X86.Lines.UniformGroup
@@ -1695,6 +1698,11 @@ import AsIf.X86.Lines.CorrColumns
 import AsIf.X86.Lines.CorrCross
 import AsIf.X86.Lines.CorrLanes
 import AsIf.X86.Lines.Witness
+import AsIf.X86.Lines.SerialSum
+import AsIf.X86.Lines.Apply
+import AsIf.X86.Lines.Tree
+import AsIf.X86.Lines.RmsRows
+import AsIf.X86.Lines.RmsWitness
 import AsIf.AArch64.Lines.Image
 import AsIf.AArch64.Lines.UniformLine
 import AsIf.AArch64.Lines.UniformGroup
@@ -1704,6 +1712,11 @@ import AsIf.AArch64.Lines.CorrColumns
 import AsIf.AArch64.Lines.CorrCross
 import AsIf.AArch64.Lines.CorrLanes
 import AsIf.AArch64.Lines.Witness
+import AsIf.AArch64.Lines.SerialSum
+import AsIf.AArch64.Lines.Apply
+import AsIf.AArch64.Lines.Tree
+import AsIf.AArch64.Lines.RmsRows
+import AsIf.AArch64.Lines.RmsWitness
 import AsIf.Machine.Lines.UniformGroups
 import AsIf.X86.Lines.Ndimage
 import AsIf.X86.Lines.UniformGroups

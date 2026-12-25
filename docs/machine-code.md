@@ -607,6 +607,62 @@ The theorems are about these three functions in this image. They are not about t
 not about the entry of the kernel that [the study](pandas-corr.md) measures. `as_if_corr_lanes` takes its
 arguments in one struct and changes `state` and `count` in place, which the `.pyx` source does not do.
 
+#### Square mean of a row
+
+The same two directories have a theorem `right` for `as_if_rms_ordered_rows` and for the three functions that it calls:
+
+| Function | What it does | Module | Contract |
+|---|---|---|---|
+| `as_if_mean_serial_sum` | adds the squares of a row one after the other | `SerialSum` | `Square.serial` in [Square.lean](../AsIf/Machine/Lines/Square.lean) |
+| `as_if_mean_tree` | adds them in 32 lanes, then the lanes in pairs, then the rest of the row | `Tree` | `Square.treed` in the same file |
+| `as_if_mean_apply` | multiplies the row by one factor | `Apply` | `Square.apply` in the same file |
+| `as_if_rms_ordered_rows` | leaves `x[i] * (1 / sqrt (mean + eps))` in `y[i]` | `RmsRows` | `Square.rms` in [Mean.lean](../AsIf/Machine/Lines/Mean.lean) |
+
+`mean` is the binary64 sum of the squares, added in the order of the row, divided by `n` and rounded to
+binary32. The squares, the factor and the products are binary32, and each step rounds to nearest. The
+code adds the squares in lanes first. It takes this sum only if a bound for the error shows that the sum
+in the order of the row has the same mean, and else it adds them again in that order. `guard_mean` in
+`Mean.lean` proves that this test is right. The theorem holds for every row, also with infinities and
+NaNs. Each float of `y` is the one of the contract, or both are a NaN, and all other memory that the
+caller has is as before.
+
+The hypotheses, besides those of every theorem on this page:
+
+- The code may read the row `x` and write the row `y`, and neither goes past the end of the address space.
+- `x` and `y` are one row, or they do not overlap.
+
+The length can be any unsigned number of 32 bits. The hypotheses can hold together: `rms_rows` in
+[RmsWitness.lean](../AsIf/X86/Lines/RmsWitness.lean) has a state right before the call for each length, with
+one row and with two.
+
+The image has the portable branch of [square_mean.h](../kernels/square_mean.h). The branches with AVX2 and
+AVX-512 are other machine code and have no theorem from bytes, and neither has a copy of the function that
+a compiler puts into another function.
+
+[lines.py](../tests/machine/lines.py) has 3 or 4 changes of one instruction for each function and machine, 26 in
+all, and for each loop at least one inside of it or at its end. A run on 24 December 2026 with `lines.py`
+`bd7d965379fa` and `bytes.py` `f4c4f84249b6` found all 26 and refused none, and the 8 runs without a change passed.
+Runs before it had other changes. They refused none, and for 9 of them Lean gave up at one of its limits. These
+are **unknown**, not found:
+
+| Function | Machine | Offset | Change without a result | On concrete numbers |
+|---|---|---|---|---|
+| `as_if_rms_ordered_rows` | x86-64 | `0x221c` | `lea` of `n - 2`, not `n - 1` | not run |
+| `as_if_rms_ordered_rows` | x86-64 | `0x225a` | `jne` to `je` | another result |
+| `as_if_rms_ordered_rows` | x86-64 | `0x222c` | `cmovae` to `cmovb` | not run |
+| `as_if_mean_serial_sum` | x86-64 | `0x101d` | `inc` to `dec` | a fault |
+| `as_if_mean_tree` | x86-64 | `0x1109` | a load at -120, not at -124 | another result |
+| `as_if_mean_tree` | x86-64 | `0x112b` | a load at -112, not at -116 | another result |
+| `as_if_mean_tree` | x86-64 | `0x1149` | a load at -104, not at -108 | another result |
+| `as_if_rms_ordered_rows` | AArch64 | `0x3e1c` | `sub` of 2, not 1 | not run |
+| `as_if_rms_ordered_rows` | AArch64 | `0x3e50` | `b.ne` to `b.eq` | another result |
+
+The last column is about the runs of [LinesConcrete.lean](../tests/machine/LinesConcrete.lean), as for the
+[line filters](#line-filters). "A fault" says that the changed code reads memory that it may not read. The
+three changes that were not run are in the test of the two bounds for the mean, and no numbers are known for
+which they give another result. Read by hand, the one at `0x222c` only makes the function add the squares
+in the order of the row more often. So that code may be right, and then no test can find the change.
+
 ### Quantized weights
 
 [kernels/quant_image](../kernels/quant_image/library.c) has three small functions. Two are
@@ -743,12 +799,15 @@ A run on 24 December 2026 found 6 of the 8 on each machine, and both runs withou
 refused none, which would be a stop of the executor at the change. For the other two Lean gave up
 at its limit of heartbeats. They are **unknown**, not found:
 
-| Machine | Offset | Change without a result |
-|---|---|---|
-| x86-64 | `0x10c6` | `addpd` to `subpd` |
-| x86-64 | `0x1227` | `subpd` to `addpd` |
-| AArch64 | `0x3ea0` | `fadd` to `fsub` |
-| AArch64 | `0x3f50` | `fsub` to `fadd` |
+| Machine | Offset | Change without a result | On concrete numbers |
+|---|---|---|---|
+| x86-64 | `0x10c6` | `addpd` to `subpd` | another result |
+| x86-64 | `0x1227` | `subpd` to `addpd` | another result |
+| AArch64 | `0x3ea0` | `fadd` to `fsub` | another result |
+| AArch64 | `0x3f50` | `fsub` to `fadd` | another result |
+
+The last column is about the runs of [LinesConcrete.lean](../tests/machine/LinesConcrete.lean), as for the
+[line filters](#line-filters): the theorem is false for the changed code.
 
 So **no run shows that these proofs refuse a swap of an addition and a subtraction**. The changes of one
 bit each are not run yet on either machine.

@@ -5,18 +5,20 @@ Run from the repository root in the pinned shell. It builds the modules of the t
     python3 -B tests/machine/lines.py [--arch x86|arm64] [--jobs N] [--timeout S] [--list]
                                       [FUNCTION ...]
 
-The bytes are those of AsIf/X86/ImageLoop.lean and AsIf/AArch64/ImageLoop.lean, and the theorem about
-a function is AsIf.X86.Lines.FUNCTION.right or AsIf.AArch64.Lines.FUNCTION.right. UniformGroups is a
-function of ImageNdimage.lean, and its theorem has Ndimage in place of Lines. For each function
-the first case changes nothing, and the theorem must pass. Each other case is one of CHANGES below:
-one instruction becomes another one of the same length, and the theorem must fail.
+The bytes are those of AsIf/X86/ImageLoop.lean and AsIf/AArch64/ImageLoop.lean, and the theorem
+about a function is AsIf.X86.Lines.FUNCTION.right or AsIf.AArch64.Lines.FUNCTION.right.
+UniformGroups is a function of ImageNdimage.lean, and its theorem has Ndimage in place of Lines.
+For each function the first case changes nothing, and the theorem must pass. Each other case is one
+of CHANGES below: one instruction becomes another one of the same length, and the theorem must
+fail.
 
-The three modules between the image and the theorem are compiled again in a private directory, with
-links to the other built modules, as in bytes.py. A change counts as found only if the module read
-the new bytes and the theorem or a part of its proof is missing. If Lean gives up at a limit, the
-case is LIMIT, and this is unknown and not a defect found. If the executor of AsIf/Machine/Sym.lean
-stops in the changed code and not in the unchanged one, the case is refused: no proof can get past
-such a place, so this is not a defect found either.
+The modules from the image to the theorem are compiled again in a private directory, with links to
+the other built modules, as in bytes.py. For RmsRows these are also the modules of the functions
+that it calls, which must pass. A change counts as found only if the module read the new bytes and
+the theorem or a part of its proof is missing. If Lean gives up at a limit, the case is LIMIT, and
+this is unknown and not a defect found. If the executor of AsIf/Machine/Sym.lean stops in the
+changed code and not in the unchanged one, the case is refused: no proof can get past such a place,
+so this is not a defect found either.
 
 These are chosen changes and not a sample. A failure shows that the proof needs the instruction. It
 does not show that the changed code is wrong.
@@ -100,6 +102,32 @@ CHANGES = {
                 "a load 8 bytes further on",
             ),
         ],
+        "SerialSum": [
+            (0x1023, "75e7", "74e7", "jne: je"),
+            (0x1019, "c5fb58c1", "c5fb5cc1", "vaddsd: vsubsd"),
+            (0x100C, "c5fa100c8f", "c5fa100c8e", "a load from [rsi+4*rcx], not rdi"),
+        ],
+        "Apply": [
+            (0x15AC, "75ee", "74ee", "jne: je"),
+            (0x159C, "c5fa590c8f", "c5fa590c8e", "a factor from [rsi+4*rcx], not rdi"),
+            (
+                0x15A1,
+                "c5fa110c8e",
+                "c5fa110c8f",
+                "a result goes to [rdi+4*rcx], not rsi",
+            ),
+        ],
+        "Tree": [
+            (0x1040, "488d477c", "488d4778", "lea rax, [rdi+124]: 120"),
+            (0x1485, "83f91f", "83f91e", "cmp ecx, 31: 30"),
+            (0x1138, "c53b58c0", "c53b5cc0", "vaddsd: vsubsd"),
+            (0x1546, "83e0e0", "83e0f0", "and eax, -32: -16"),
+        ],
+        "RmsRows": [
+            (0x2256, "c5f82ec1", "c5f82ec0", "vucomiss of xmm0 with itself, not xmm1"),
+            (0x2275, "c5fb5ec1", "c5fb59c1", "vdivsd: vmulsd"),
+            (0x228B, "c5fa104c240c", "c5fa104c2408", "epsilon from [rsp+8], not 12"),
+        ],
     },
     "arm64": {
         "UniformLine": [
@@ -150,6 +178,27 @@ CHANGES = {
             (0x3D3C, "838040fd", "838440fd", "a load from [x4+0x108], not 0x100"),
             (0x3DC0, "84200091", "84400091", "add x4, x4, #8: #16"),
             (0x3D0C, "ad010f8b", "ad01098b", "add x13, x13, x15: x9"),
+        ],
+        "SerialSum": [
+            (0x2F34, "61ffff54", "60ffff54", "b.ne: b.eq"),
+            (0x2F20, "014440bc", "018440bc", "x0 moves by 8, not 4"),
+            (0x2F24, "080500f1", "080900f1", "subs x8, x8, #1: #2"),
+        ],
+        "Apply": [
+            (0x33AC, "81ffff54", "80ffff54", "b.ne: b.eq"),
+            (0x339C, "014440bc", "018440bc", "x0 moves by 8, not 4"),
+            (0x33A8, "214400bc", "218400bc", "x1 moves by 8, not 4"),
+        ],
+        "Tree": [
+            (0x2F60, "08000191", "08100191", "add x8, x0, #64: #68"),
+            (0x2FDC, "3f7d0071", "3f790071", "cmp w9, #31: #30"),
+            (0x30DC, "0415432d", "0495432d", "two loads from [x8+0x1c], not 0x18"),
+            (0x32EC, "29681b12", "296c1c12", "and w9, w1, #0xffffffe0: #0xfffffff0"),
+        ],
+        "RmsRows": [
+            (0x3E4C, "0020211e", "0020201e", "fcmp of s0 with itself, not s1"),
+            (0x3E6C, "0018611e", "0008611e", "fdiv: fmul"),
+            (0x3E7C, "0141201e", "2141201e", "epsilon from s9, not s8"),
         ],
     },
 }
@@ -206,7 +255,7 @@ def run(arch, image, function, change, timeout):
     isa = machine.ISA[arch][0]
     module, name = f"AsIf.{isa}.Lines.{function}", f"{image.space}.{function}.right"
     again, rest = machine.between(image.module, module)
-    if again != [image.module, image.program, module]:
+    if again[:2] != [image.module, image.program] or again[-1] != module:
         raise machine.Unknown(f"other modules than expected: {' '.join(again)}")
     at, size = (change[0], len(change[1]) // 2) if change else (image.offset["text"], 1)
     look = f"{image.space}.text.piece {at} {size}"

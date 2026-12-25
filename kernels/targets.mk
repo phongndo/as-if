@@ -999,7 +999,7 @@ machine-bytes-ci: proof
 machine-lines:
 	python3 -B tests/machine/lines.py
 
-# For the changes at which Lean gives up there: the changed loop gives another result on concrete arrays.
+# For changes at which Lean gives up there: the changed loop gives another result on concrete arrays.
 .PHONY: machine-lines-concrete
 check: machine-lines-concrete
 machine-lines-concrete: proof
