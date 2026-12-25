@@ -1384,6 +1384,7 @@ import AsIf.Machine.Math32.BesselCuts
 import AsIf.Machine.Math32.BesselRange
 import AsIf.Machine.Math32.Lambert
 import AsIf.Machine.Math32.Normcdf
+import AsIf.Machine.Math32.BesselLast
 import AsIf.X86.Tables32
 import AsIf.X86.Popcount
 import AsIf.X86.QuantColumns.Arith
@@ -1535,6 +1536,7 @@ import AsIf.X86.Math32.LambertW0f
 import AsIf.X86.Math32.Normcdff
 import AsIf.X86.Math32.Y0f
 import AsIf.X86.Math32.Y1f
+import AsIf.X86.Math32.J0f
 import AsIf.AArch64.Math32.BesselInvSqrtNorm
 import AsIf.AArch64.Math32.Coshf
 import AsIf.AArch64.Math32.Df
@@ -1674,6 +1676,7 @@ import AsIf.AArch64.Math32.LambertW0f
 import AsIf.AArch64.Math32.Normcdff
 import AsIf.AArch64.Math32.Y0f
 import AsIf.AArch64.Math32.Y1f
+import AsIf.AArch64.Math32.J0f
 import AsIf.AArch64.ImageLoop
 import AsIf.AArch64.ImageNdimage
 import AsIf.AArch64.ImageQuant

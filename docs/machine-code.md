@@ -347,14 +347,14 @@ each function in the two files `Calls32.lean`. A program that includes the heade
 because the compiler puts these functions into their callers. No theorem here is about that code.
 
 [Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are
-proved for 98 public functions with one result and for `sincosf`, on both machines. The 98 are
+proved for 99 public functions with one result and for `sincosf`, on both machines. The 99 are
 `expf`, `exp2f`, `exp10f`, `expm1f`, `exp2m1f`, `exp10m1f`, `logf`, `log2f`, `log10f`, `log1pf`,
 `log2p1f`, `log10p1f`, `sinf`, `cosf`, `tanf`, `sinpif`, `cospif`, `tanpif`, `asinf`, `acosf`,
 `atanf`, `asinpif`, `acospif`, `atanpif`, `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `atanhf`,
 `erfinvf`, `cbrtf`, `rsqrtf`, `rcbrtf`, `sigmoidf`, `siluf`, `geluf`, `gelu_tanhf`, `softplusf`,
 `logsigmoidf`, `mishf`, `softsignf`, `eluf`, `seluf`, `erff`, `erfcf`, `erfcxf`, `normcdff`,
 `logndtrf`, `logerfcf`, `logitf`, `normcdfinvf`, `cloglogf`, `invcloglogf`, `erfcinvf`, `tgammaf`,
-`lgammaf`, `digammaf`, `trigammaf`, `y0f`, `y1f`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`,
+`lgammaf`, `digammaf`, `trigammaf`, `j0f`, `y0f`, `y1f`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`,
 `k0ef`, `k1ef`, `e1f`, `e1ef`, `log1mexpf`, `invsoftplusf`, `lambert_w0f`, `dawsnf`, `sincf`,
 `exprelf`, `log1p_div_xf`, `tanh_over_xf`, `atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`,
 `tanh_derivf`, `coshm1f`, `logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
@@ -369,9 +369,9 @@ memory. `Sincos32` in the same file says that each is right, if the two places c
 written and are apart from the program and the stack frame. If they overlap, only the cosine is
 right. No function here calls the C library, so there is no assumption about it.
 [Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
-states to which the theorem applies, for every argument word. The other 2 public functions have no
-final theorem yet: `j0f` and `j1f`. No test in this repository changes the binary32 bytes yet; the
-one for the binary64 images is [above](#changed-bytes).
+states to which the theorem applies, for every argument word. The other public function, `j1f`, has
+no final theorem yet. No test in this repository changes the binary32 bytes yet; the one for the
+binary64 images is [above](#changed-bytes).
 
 #### How a proof is made
 
@@ -414,6 +414,7 @@ with the definition. On the way it keeps the set of values that each word can ha
 | `Erf`, `Erfinv` | The error function and its inverses |
 | `Reflect`, `SineRange` | The distance to the nearest integer in the reflection formulas, and that the sine there is not zero |
 | `AtanRecip`, `Bessel`, `BesselUp`, `Dawsn`, `DawsnRange`, `DigammaCall`, `E1e`, `ExpRels`, `GammaCall`, `GammaMask`, `Lambert`, `Lgamma`, `LgammaCall`, `LogerfcFacts`, `LogitFacts`, `Normcdf`, `Tgamma`, `TgammaCall`, `TrigMask`, `Trigamma` | Rules for one or two functions each |
+| `BesselLast` | The definitions of `j0f` and `j1f`, split behind the table of hard cases |
 | `BesselRange` | The result of `i1ef` without its sign is not a NaN, for each argument behind the table |
 | `BesselCuts` | The definitions of `y0f`, `y1f` and `i1ef`, split behind the table of hard cases and behind the quadrant of the phase |
 | `Scale`, `ScaleTail` | `asif_mc_scale_df_pow2`, whose two files are written by hand |
