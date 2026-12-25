@@ -116,8 +116,9 @@ comes from a second copy of the executor in Lift.lean, `Diag.run`, which no proo
 and requires the same ends and the right place in the message. Then it takes five cases out of the
 second copy, one at a time, and requires that the function for that case fails.
 `stops.py --library`, which is run by hand, compares the two for the programs of `lift_program`,
-`short_program` and `ptx_lift` in the library, each with three amounts of fuel: its own, 7 and 60.
-It does not compare the functions with `lift_loops`.
+`short_program` and `ptx_lift` in the library, each with three amounts of fuel: its own, 7 and 60. A
+run on 24 December 2026 made 1830 comparisons and found no difference. It does not compare the
+functions with `lift_loops`.
 
 ### Limits
 
@@ -222,6 +223,92 @@ Each of the 157 functions of an image has its theorem about the bytes, and `byte
 function. What is missing is the test that the theorem fails for a changed byte. A
 change that is found shows that the proof needs the byte. It does not show that the
 changed code is wrong.
+
+### The AArch64 images without a Mac
+
+The words in the Lean files come from the library that Apple's linker made. `make image64-arm64`
+links it again and compares all of it with the Lean files, on disk and in memory. It needs that
+linker, so it runs by hand on a Mac.
+
+`make image64-arm64-object` runs on any host and in CI. Clang makes the object file for
+`arm64-apple-macos14` there, and [image64_object.py](../tools/image64_object.py) compares each
+function in the Lean files with it, word by word.
+
+The object files are made in each run and never stored. The library for the Lean files was linked
+from a compile of the same sources with the same flags: both go through `compile_object` in
+[image64.py](../tools/image64.py). Another version of Clang than 23.1.5 stops the check. If the
+sources, the flags or the code that Clang makes of them change, the words differ and the check
+fails. Nothing differs:
+
+| Image | Functions | Equal words | Calls | Words for an address | Bytes of constants |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Binary64 | 157 | 6,262 | 528 | 204 | 13,488 |
+| Binary32 | 148 | 18,062 | 1,591 | 834 | 33,176 |
+| Leaf functions | 3 | 78 | 0 | 0 | 0 |
+| Loops over arrays | 12 | 1,074 | 5 | 0 | 0 |
+| Checks of quantized weights | 3 | 42 | 0 | 0 | 0 |
+| The uniform filter of SciPy | 1 | 131 | 0 | 0 | 0 |
+| All | 324 | 25,649 | 2,124 | 1,038 | 46,664 |
+
+In the object file 3,162 of the words have a relocation, and the linker fills them in. The check
+compares the instruction and its target:
+
+- 2,124 are calls. In Lean each one has to go to the function that the relocation names.
+- 1,038 belong to the address of a constant or of a slot for an import, two for each address. The
+  object file has `adrp` with `add` or `ldr` there. Apple's linker makes `adr` or a load from an
+  address out of one, and `nop` out of the other. The registers have to be the same. At the address
+  in Lean all bytes of the constant have to be there, and if the constant has a name in Lean, it has
+  to be the one with that name.
+- Each byte of the constants in Lean has to belong to a constant that some instruction uses.
+- A relocation of another kind, or in another form than these, is refused. None is skipped.
+
+The check takes the places of the functions and of the constants from the Lean files. So these are
+covered on a Mac only:
+
+- that Apple's linker chooses these places and writes these words;
+- the padding behind the last function;
+- the imports. Here a slot only has to be the one that Lean names after `calloc`, `free` or `abort`.
+  That the loader puts the address of this function there is compared on a Mac;
+- the file of the library, and its memory in a program that loads it.
+
+The linked code has also run on a Mac, by hand. The [record](../tests/isa/math32-image.json) of the
+binary32 image has all 2³² inputs of each function, so each of its calls and constants that some
+input reaches was used there. For the other images the command `compare` of
+[image64_test.py](../tests/isa/image64_test.py) runs the functions, most of them on samples, and no
+result of it is kept for AArch64. No test counts which calls and constants have run, and CI repeats
+none of these runs.
+
+The object files hold 64 functions that Lean does not have, 49 for binary64 and 15 for binary32. The
+reason is how the images are made: `library.c` compiles the headers without `static` and with
+`always_inline` in place of `inline`. So Clang writes each small helper as a function of its own,
+although every caller has it inlined. No other function refers to one of them, and `-dead_strip`
+removes them from the library. The check finds the same functions from the relocations, beginning at
+the exported ones and at those with the attribute `used`, and requires that Lean has all others. In
+detail:
+
+- binary32, small helpers: `asif_df_2prod`, `asif_df_2sum`, `asif_df_fast2sum`, `asif_mc_f2u`,
+  `asif_mc_recip_gap`, `asif_mc_sig`, `asif_mc_u2f`, `asif_mc_up64`;
+- binary32, the C text behind the functions with the ending `_regs`, which return in registers what
+  the header returns through a pointer: `asif_bessel_payne_hanek_source`,
+  `asif_exp2_df_core_source`, `asif_exp_df_scaled_source`, `asif_mc_payne_hanek_source`,
+  `asif_mc_sincos_reduced_source`, `asif_mc_trig_reduce_source`, `asif_tgamma_pos_df_source`;
+- binary64, small helpers: `asif_m64_acosh_special`, `asif_m64_add_odd`, `asif_m64_atan2_edge`,
+  `asif_m64_atan2_limit`, `asif_m64_atan_series`, `asif_m64_atan_turn`, `asif_m64_cbrt_above`,
+  `asif_m64_d2u`, `asif_m64_dd_add`, `asif_m64_dd_div`, `asif_m64_dd_mul`, `asif_m64_dd_mul_d`,
+  `asif_m64_dd_norm`, `asif_m64_dd_sqrt`, `asif_m64_div_size`, `asif_m64_dyadic`,
+  `asif_m64_exact_code`, `asif_m64_exp_near`, `asif_m64_f2u`, `asif_m64_fast_two_sum`,
+  `asif_m64_fixed_mul`, `asif_m64_half_turns`, `asif_m64_halves`, `asif_m64_hyper_level`,
+  `asif_m64_hypot_above`, `asif_m64_hypot_sum`, `asif_m64_lead`, `asif_m64_ln_abs`,
+  `asif_m64_ln_reduce`, `asif_m64_ln_tail`, `asif_m64_ln_twice`, `asif_m64_log1p_ratio`,
+  `asif_m64_mid`, `asif_m64_mul_high`, `asif_m64_pow_tail`, `asif_m64_rsqrt_above`,
+  `asif_m64_shift_mod`, `asif_m64_shift_odd`, `asif_m64_split32`, `asif_m64_split64`,
+  `asif_m64_to_fix`, `asif_m64_turn_bits`, `asif_m64_two_prod`, `asif_m64_two_sum`, `asif_m64_u2d`,
+  `asif_m64_u2f`, `asif_m64_wide_mod`, `asif_m64_widen32`, `asif_m64_zeros`.
+
+The check fails if a function is only on one side, if its size differs, or if it has no word to
+compare. Each run also plants defects and requires that all are refused: one changed bit in the text
+of each Lean file, in the target of a call, in an address and in a constant, a relocation of an
+unknown kind, a function without code, and nothing at all.
 
 ## Results
 
@@ -400,7 +487,8 @@ Lean.
 Nothing besides what the theorems for binary64 need, and the following files, which have the same role
 as those for binary64:
 
-- the two images, whose bytes [image64.py](../tools/image64.py) compares with the linked libraries;
+- the two images, whose bytes [image64.py](../tools/image64.py) compares with the linked libraries
+  ([on AArch64 on a Mac only](#the-aarch64-images-without-a-mac));
 - the entries, the argument registers and the stack frames in `Calls32.lean`, for the public
   functions. A wrong frame or register there makes a theorem about another call. For a helper such an
   error cannot give a wrong final theorem: it is used on both sides, in the proof of the helper and in

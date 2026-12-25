@@ -123,6 +123,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | Archived Zen 5 states for the instructions of the Q4 tiles, no AVX-512 needed | `make x86-zmm-record` |
 | The same inputs on this CPU | `make x86-zmm` |
 | Changed instructions of the checks of quantized weights: the theorems have to fail | `make quant-defects` |
+| Code of the AArch64 images against object files from Clang, no Mac needed | `make image64-arm64-object` |
 
 ## Arithmetic and compiler passes
 

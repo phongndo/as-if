@@ -1007,8 +1007,10 @@ machine-lines-concrete: proof
 
 # The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
 # what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.
-.PHONY: image64-x86 image64-arm64
-check: image64-x86
+# `image64-arm64-object` compares its code with object files, which Clang makes on any host. It leaves out what the
+# linker does, and it plants its own defects.
+.PHONY: image64-x86 image64-arm64 image64-arm64-object
+check: image64-x86 image64-arm64-object
 image64-x86: | build
 	python3 -B tools/image64.py check --arch x86 --width 64
 	python3 -B tests/isa/image64_test.py defects --arch x86 --width 64
@@ -1040,6 +1042,9 @@ image64-arm64: | build
 	python3 -B tools/image64.py check --arch arm64 --width ndimage
 	python3 -B tests/isa/image64_test.py defects --arch arm64 --width ndimage
 	python3 -B tests/isa/image32_record.py --arch arm64
+
+image64-arm64-object:
+	python3 -B tools/image64_object.py
 
 # The linked functions against plain C. On x86-64 this runs code with AVX-512 and VNNI.
 .PHONY: image-compare-x86 image-compare-arm64
