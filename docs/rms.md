@@ -78,6 +78,8 @@ Ryzen 9 9950X has `divss`, `divsd`, `sqrtss` and `sqrtsd`.
 * 4,194,304 generated cases per width passed boundary checks for each
   cut, also under Clang's undefined-behavior sanitizer (`-O2
   -fsanitize=undefined -fno-sanitize-recover=all`).
+  The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+  which [hides it from UBSan](compiler-audit.md).
 * For each of the 2,139,095,041 nonnegative binary32 thresholds through
   infinity, check a divisor of 320 and a second divisor drawn from a
   permutation of the positive finite codes. The lower endpoint must pass

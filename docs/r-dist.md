@@ -96,7 +96,7 @@ The C code and the bit counts are not proved. These are tested:
 | Check | Covers | Does not cover |
 |---|---|---|
 | `r_dist_bits.py kernel` | 12,000 drawn matrices with 134,683,512 pairs in each of six builds, and 1,200 with 13,307,388 under the address and undefined-behavior sanitizers: GCC and Clang, x86-64, v3 and v4, and GCC without vectors. All six methods, infinities, NaNs of any payload, subnormals, overflow, matrices without columns, the number of warnings | It is a sample |
-| `r_dist_bits.py defects` | All 11 planted errors are caught, with R's flags | |
+| `r_dist_bits.py defects` | All 11 planted errors are caught, with R's flags. The build with the sanitizers stops at a planted signed overflow | |
 | `r_dist_bits.py inside` | Checksums of whole results inside R, both targets and link orders, attributes included. 300 pairs against the distance of the two rows alone | It is a sample |
 | `make check` of R 4.6.2 | Examples, specific and regression tests pass for stock R and for the patch alike, and so do the 23 test files of the stats package | R skips the parts that need recommended packages, which this build does not have |
 

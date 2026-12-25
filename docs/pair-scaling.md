@@ -89,7 +89,10 @@ All 693,192 comparisons passed on z, M5 Pro CPU and Metal with
 the replacement. The small regression now also covers reversed
 operand order, integer shift limits, cancellation to a subnormal
 followed by scaling up, and a sum that would overflow before scaling
-down. It passed on z with undefined behavior sanitization. The
+down. It passed on z with undefined behavior sanitization.
+The compiler of that run was not recorded. Signed overflow counts as not tested: Nix's Clang
+passes `-fwrapv` and its GCC `-fno-strict-overflow`, and both [hide it from UBSan](compiler-audit.md).
+The
 [filter audit](../tests/oracle/filters.py) additionally checks the
 text of both scaling routines across C, Metal and generated CUDA after
 normalizing the type names, CLZ intrinsic and CUDA annotations. This

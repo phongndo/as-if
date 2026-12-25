@@ -16,7 +16,7 @@ team-isa: proof build/team-isa
 TEAM_TEST := tests/kernels/team.c tests/kernels/dot_reference.h tests/kernels/ggml_text.h \
 	$(TEAM_HEADERS) $(FIXED_HEADERS) build/fixed.o $(LLAMA_LIB)
 TEAM_FLAGS := $(ROW_CC) -Ibuild -pthread $(LLAMA_INC)
-TEAM_SAN := -O2 -fsanitize=address,undefined -fno-sanitize-recover=all
+TEAM_SAN := -O2 -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all
 build/test-team: $(TEAM_TEST) build/team.o
 	$(TEAM_FLAGS) $< build/team.o build/fixed.o $(LLAMA_LINK) -ldl -o $@
 

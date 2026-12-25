@@ -73,7 +73,11 @@ bytes of the 15 assembly symbols and the compiled library dot in the
 two optimized layouts, the sanitizer driver and the two pthread tests.
 On z, Clang 23.1.5, `-O3 -march=native -fno-fast-math -ffp-contract=off
 -fno-lto`, plus `-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`
-for the sanitizer build. The sanitizer covers our C, leaving assembly
+for the sanitizer build. That build could not report signed overflow: Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md). The targets now add `-fno-wrapv`. The `team-sanitize` tests passed again.
+The [sanitized driver](../benchmarks/team_check.py) also passed the teacher
+and generation checks with one through eight workers under the corrected flags.
+The sanitizer covers our C, leaving assembly
 and the upstream shared objects uninstrumented.
 
 | Driver | SHA-256 on z |

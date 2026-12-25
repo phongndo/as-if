@@ -13,7 +13,7 @@ build/signed-avx512: $(SIGNED_SRC) | build
 build/signed-gcc: $(SIGNED_SRC) | build
 	gcc $(SIGNED_CC) $(SIGNED_AVX512) $< -lm -o $@
 build/signed-sanitize: $(SIGNED_SRC) | build
-	clang $(SIGNED_CC) -DAS_IF_SIGNED_FMA=0 -O1 -g -fsanitize=address,undefined \
+	clang $(SIGNED_CC) -DAS_IF_SIGNED_FMA=0 -O1 -g -fsanitize=address $(UNDEFINED) \
 		-fno-sanitize-recover=all $< -lm -o $@
 
 build/signed-fma-%: $(SIGNED_SRC) | build

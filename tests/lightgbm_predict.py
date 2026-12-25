@@ -57,6 +57,7 @@ BLOCK, HEADER, API = (
     "src/application/block_predictor.hpp",
     "src/c_api.cpp",
 )
+KNOWN = "if (feature.first < num_feature_"
 TINY = "dst[j] = std::fabs(value) <= kZeroThreshold ? 0.0 : value;"
 # name, check that finds it, file, old text, new text
 DEFECTS = (
@@ -76,6 +77,8 @@ DEFECTS = (
     ("not-cleared", "words", BLOCK, "buffer[num_feature * j + feature.first] = 0.0;", ""),
     ("block-table", "words", BLOCK, "get_block(first, size,", "get_block(begin, size,"),
     ("block-rows", "words", BLOCK, "get_row(first + j)", "get_row(begin + j)"),
+    ("lost-row", "words", BLOCK, "(num_rows) * (share + 1) / num_shares)", "(num_rows) / num_shares * (share + 1))"),
+    ("wide-sparse", "words", BLOCK, f"{KNOWN}) {{\n              buffer", f"{KNOWN} + (j + 1 < size)) {{\n              buffer"),
     ("average", "words", BLOCK, "if (model_->average_output_) {", "if (false) {"),
     ("transform", "words", BLOCK, "  if (is_raw_score) {", "  if (true) {"),
     ("linear", "words", BLOCK, "if (tree->is_linear()) {", "if (false) {"),
@@ -89,6 +92,20 @@ DEFECTS = (
     ("columns-limit", "paths", BLOCK, "(1 << 16) / num_feature_", "(1 << 17) / num_feature_"),
     ("halves-limit", "paths", HEADER, "max_rows_ >= 2 * kMinRows", "max_rows_ >= kMinRows"),
 )  # fmt: skip
+
+
+class Filled:
+    """numpy for LightGBM's Python package, with NaN where an array holds what the memory held."""
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+    @staticmethod
+    def empty(shape, dtype=float):
+        return np.full(shape, np.nan if np.dtype(dtype).kind == "f" else 0, dtype)
+
+
+basic.np = Filled()
 
 
 def load(path):
@@ -222,12 +239,13 @@ def forms(x):
 def by_pointers(booster, x, kind, threads):
     """LGBM_BoosterPredictForMats takes a pointer for each row. Python has no way to it."""
     count = booster.num_trees() if kind == 2 else booster.num_model_per_iteration()
-    answer, size = np.zeros(len(x) * count), ctypes.c_int64(0)
+    answer, size = np.full(len(x) * count, np.nan), ctypes.c_int64(0)
     table = (ctypes.c_void_p * len(x))(*(row.ctypes.data for row in x))
     plain = map(ctypes.c_int, (1, len(x), x.shape[1], kind, 0, -1))
     basic._safe_call(
         basic._LIB.LGBM_BoosterPredictForMats(
-            *(booster._handle, table, *plain, f"num_threads={threads}".encode()),
+            *(booster._handle, table, *plain),
+            f"num_threads={threads} predict_disable_shape_check=true".encode(),
             *(ctypes.byref(size), ctypes.c_void_p(answer.ctypes.data)),
         )
     )
@@ -269,8 +287,13 @@ def predictions(r, x, trees, everything):
         given = plain | more
         yield f"{given}", lambda b, given=given: b.predict(x, **given)
     narrow, wide = x[:, : max(1, x.shape[1] - 2)], np.hstack([x, x[:, :3]])
-    yield "narrow", lambda b: b.predict(narrow, **plain)
-    yield "wide", lambda b: b.predict(wide, **plain)
+    for width, some in (("narrow", narrow), ("wide", wide)):
+        for form, table in forms(some):
+            yield f"{width} {form}", lambda b, table=table: b.predict(table, **plain)
+        yield (
+            f"{width} pointers",
+            lambda b, some=some: by_pointers(b, some, 0, threads),
+        )
 
 
 class Pair:
@@ -330,6 +353,15 @@ def words(old, new, seed, count):
         model = lightgbm.train(given, lightgbm.Dataset(x, y), 30)
         text = model.model_to_string()
         pair = Pair(libraries, model_str=text)
+        if not more:
+            # At 30 trees, 160 rows per worker just meet the work threshold.
+            # The odd last row is left at the NaN sentinel if the partition
+            # divides the row count before multiplying by the share number.
+            rows = x[: 2 * (WORK // 30) + 1]
+            uneven = [
+                ("321 rows, 2 threads", lambda b, rows=rows: by_pointers(b, rows, 0, 2))
+            ]
+            yield from both("uneven shares", pair, uneven)
         some = predictions(r, x[: r.integers(200, 700)].copy(), 30, True)
         if "linear_tree" in more:  # contributions do not exist for these
             some = (s for s in some if "pred_contrib" not in s[0])

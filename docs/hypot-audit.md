@@ -120,7 +120,10 @@ Apple Clang 21.0.0 the scalar and NEON paths passed the same file.
 Both builds used `-std=c11 -O3 -fno-fast-math -ffp-contract=off -fno-lto`
 with `-march=x86-64-v4` or `-mcpu=native`. The same files also passed
 at `-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all`
-with `float-cast-overflow` added on Zen 5. The complete stream has SHA-256
+with `float-cast-overflow` added on Zen 5.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv` and its GCC
+`-fno-strict-overflow`, and both [hide it from UBSan](compiler-audit.md).
+The complete stream has SHA-256
 `f0ae6a3ae86cd1f8e6be6054038f1a48aae2dc2420a9979f8fc049f608dc354c`.
 The numerical theorem covers all inputs. This run is a sample and has no
 timing.

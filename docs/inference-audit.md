@@ -496,7 +496,10 @@ uses [synthetic inventories](../tests/kernels/check_vulkan_queue.c),
 including nine devices with the sole compute family at index 16 on
 device 8. Missing devices, mismatched kinds, incomplete enumeration
 and absent compute queues are rejected. The stub also passed
-`clang -O1 -fsanitize=address,undefined` on the 9950X. The strict synthetic
+`clang -O1 -fsanitize=address,undefined` on the 9950X.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
+The strict synthetic
 suite and pinned model comparison still passed after the change.
 These tests exercise bounds and selection. They do not imply
 physical access to an installation with that many queues.

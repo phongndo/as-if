@@ -1,4 +1,6 @@
-"""Time lleaves and treelite against LightGBM without and with the patch: the first table of docs/lightgbm-predict.md.
+"""Time lleaves and treelite against LightGBM without and with the patch.
+
+The table of docs/lightgbm-predict.md comes from an earlier program, with two more models and on LightGBM main.
 
 usage: PYTHONPATH=build/lightgbm/compilers taskset -c 11 build/lightgbm/venv/bin/python benchmarks/lightgbm/compilers.py OUT.json
 Run it after `build.sh lleaves`, on a quiet host. One thread, raw scores, the medians of 5 rounds with the tools in turn.

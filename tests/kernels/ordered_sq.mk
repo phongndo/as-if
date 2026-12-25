@@ -2,7 +2,7 @@ SQ_INPUTS := tests/kernels/ordered_sq.c tests/kernels/ordered_sq_visits.c
 SQ_DEPS := $(SQ_INPUTS) kernels/ordered_sq.h kernels/x86_64/ordered_sq.h tests/kernels/ordered_sq.mk Makefile
 SQ_X86 := -march=x86-64 -mavx2 -mfma -mpclmul -mpopcnt
 SQ_REPLAY := python3 -BO tests/kernels/ordered_sq.py
-SQ_SAN := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+SQ_SAN := -O1 -g -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all
 
 build/sq-portable: $(SQ_DEPS) | build
 	clang $(FLAGS) -Ikernels -DAS_IF_SQ_PORTABLE $(SQ_INPUTS) -lm -o $@

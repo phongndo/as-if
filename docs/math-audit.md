@@ -205,7 +205,10 @@ source SHA-256 values were
 
 GCC 16.2.0 and Clang 23.1.5 on z also passed that file in scalar and
 AVX-512 modes at `-O3`. Clang at `-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`
-reported no errors in either mode. Common command for these checks
+reported no errors in either mode.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
+Common command for these checks
 (replace the compiler, optimization and optional `-DSCALAR` as needed)
 
 ```sh

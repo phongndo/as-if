@@ -129,7 +129,10 @@ only hashes. The reference also gives the nine digests. The test uses flat
 storage for strided arrays, checks every digest and rejects nonfinite
 residuals. With the mutation above it fails both the digest and per-word
 checks. It also passes with address and undefined-behavior sanitizers on Zen
-5. See the [run guide](running.md#scientific-reference-replay).
+5.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
+See the [run guide](running.md#scientific-reference-replay).
 
 The [revised JAX paths](jax-audit.md#what-changed-and-what-was-tested)
 passed this comparison in both arithmetic modes on CPU. The standard-library

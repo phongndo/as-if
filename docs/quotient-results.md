@@ -156,7 +156,10 @@ to differences; `wide` retains the double `0.3` division.
 the disassembly, and the actual inputs for all nine suites. A separate
 `-O2 -fsanitize=undefined -fsanitize-trap=all` build of the C++ runtime
 loops, C masked controls and integer oracle linked with the same five
-literal objects passed another 48,314 protected calls. These are
+literal objects passed another 48,314 protected calls.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
+These are
 empirical checks. The Lean proofs cover the mathematical algorithms
 and reflected fixture expressions, excluding the timing code, compiler
 implementation, general loop translation and native execution.

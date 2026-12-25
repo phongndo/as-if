@@ -265,7 +265,10 @@ make check replay divide-native
   includes a 32×32 exceptional grid, every binary16 and BF16 encoding in
   both positions, and neighborhoods of rounded products. This is a sample
   of the Cartesian product. An additional UBSan build of the C driver
-  passed. LLVM 23.1.5 issued 1,248 static `vdiv*` instructions in stock
+  passed.
+  The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+  which [hides it from UBSan](compiler-audit.md).
+  LLVM 23.1.5 issued 1,248 static `vdiv*` instructions in stock
   and zero in the transformed object. ELF `.text` grew from 60,411 to
   93,440 bytes across these separate functions. No timing is inferred.
 

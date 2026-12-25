@@ -265,7 +265,7 @@ build/nv-vnni: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
 build/nv-gcc: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
 	gcc $(NV_OPTIONS) $< -o $@
 build/nv-sanitize: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
-	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -o $@
+	clang $(NV_OPTIONS) -O1 -g -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all $< -o $@
 Q8_INPUTS := tests/inference/nv_q8.c kernels/nv_q8.h kernels/nvfp4.h tests/inference/targets.mk Makefile
 Q8_REPLAY := python3 -BO tests/inference/inkling/test_q8.py
 build/nvq8-portable: $(Q8_INPUTS) | build
@@ -277,7 +277,7 @@ build/nvq8-vnni: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
 build/nvq8-gcc: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
 	gcc $(NV_OPTIONS) $< -lm -o $@
 build/nvq8-sanitize: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
-	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -lm -o $@
+	clang $(NV_OPTIONS) -O1 -g -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all $< -lm -o $@
 build/nv-peak.so: tests/inference/nv_peak.c kernels/nv_q8_guard.h tests/inference/targets.mk Makefile | build
 	clang $(FLAGS) -Ikernels -shared -fPIC $< -o $@
 .PHONY: nvfp4-peak-all
@@ -317,7 +317,7 @@ build/nvq8-direct: $(DIRECT_INPUTS) | build
 build/nvq8-direct-gcc: $(DIRECT_INPUTS) | build
 	gcc $(DIRECT_OPTIONS) $(filter %.c,$^) -lm -o $@
 build/nvq8-direct-sanitize: $(DIRECT_INPUTS) | build
-	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $(filter %.c,$^) -lm -o $@
+	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all $(filter %.c,$^) -lm -o $@
 .PHONY: nvfp4-direct nvfp4-scope
 ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: nvfp4-scope

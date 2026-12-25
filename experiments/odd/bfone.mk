@@ -10,7 +10,7 @@ BFONE_LLC := llc -O3 -relocation-model=pic -filetype=obj
 BFONE_TWO := build/bfone-v3-two.o build/bfone-zen-two.o
 BFONE_PACKED := build/bfone-v3-packed.o build/bfone-zen-packed.o
 BFONE_CONTROLS := $(BFONE_TWO) $(BFONE_PACKED)
-BFONE_UB := -O2 -fsanitize=undefined -fsanitize-trap=all
+BFONE_UB := -O2 $(UNDEFINED) -fsanitize-trap=all
 
 $(BFONE_PACKED) $(BFONE_PACKED:.o=-ub.o): build/bfone-%.o: $(ODD_DIR)/packed.c $(BFONE_DEPS) | build
 	clang $(FLAGS) -march=$(if $(filter v3-%,$*),x86-64-v3,znver5) -fno-math-errno -fPIC \

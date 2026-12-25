@@ -230,6 +230,13 @@ that this is the place of the arrays in memory: main against itself gave 0.96 th
   repeat a measurement, and the study does not show how much the gains depend on where a loop begins. The build on Arm above has other code at other places, and it gains as well.
 - **The builds seldom got their arrays at equal places in memory.** We noticed this too after the study was finished: in most comparisons the results, and often the inputs, began at other places
   within a page of 4,096 bytes in one build than in the other. We did not measure what that changes. So a ratio from 0.94 to 1.06 says neither gain nor loss. The gains of the headline are far outside of that range.
+- **Nix's compilers added hardening options and frame pointers to all our builds.** Without them, in an exploratory run with two short repeats
+  ([times](../benchmarks/evidence/hardening.json), [reader](../benchmarks/hardening_evidence.py)), the ratios in the tables above change by at most 7%, most of
+  all that of `cumsum` of 20 x 100,000 against main, which falls by 6% to 7%, except for `maximum` of `float16`, for which these three runs measured 0.95 to
+  1.20 with the options and 1.21 to 1.30 without them. No loss goes away, and `int32`, 100 x 40, every second column from the last on, reaches only 0.81 to 0.82
+  times the speed of the pull request instead of 0.85 to 0.86. `cumsum` of 2 x 1,000, a cell of the archived sessions that no table shows, is 7.5 to 7.8 times
+  as fast as main instead of 8.8 to 9.0, because NumPy's own code takes 21% to 23% longer with the options, while the gains of `cumsum` and `cumprod` of 1,000 x
+  32, not shown either, rise.
 - One thread. NumPy's accumulate has no threads.
 - The library functions were timed in processes that keep their memory. With glibc's defaults page faults
   can hide the gain, see above.

@@ -47,11 +47,11 @@ linking machine results to real functions. It can take hours and needs the
 pinned Mathlib dependencies.
 
 ```sh
-make image64-x86 image-compare-x86 image64-arm64-object
+make image64-x86 image64-arm64-object
 make proof-coverage replay proof-real
 ```
 
-On Apple silicon run `make image64-arm64 image-compare-arm64` to check the
+On Apple silicon run `make image64-arm64` to check the
 linked Mac library. An object comparison on Linux leaves the Mac linker open.
 Check [decoder tests on x86](x86-micro.md) and [Arm](arm-micro.md) separately.
 Only a sample of instructions and operands was exercised. The [exhaustive
@@ -162,7 +162,8 @@ also depend on that caller.
 
 **Reproduce.** After the proof run, check the archives from [CPU 11](../benchmarks/evidence/ndimage-lines-11.tar.gz)
 and [CPU 14](../benchmarks/evidence/ndimage-lines-14.tar.gz) and challenge
-the helper on both architectures.
+the helper on both architectures. Run `make image64-x86 image-compare-x86`
+on x86 Linux and `make image64-arm64 image-compare-arm64` on Apple silicon.
 
 ```sh
 python3 -B benchmarks/ndimage_lines_evidence.py

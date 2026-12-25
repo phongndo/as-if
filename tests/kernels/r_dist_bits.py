@@ -1,7 +1,7 @@
 """Check R's dist() with blocks of pairs against R 4.6.2.
 
 kernel   compares every bit of the patched distance.c with R's own on drawn matrices, in several builds.
-defects  plants an error in the patched file, one at a time. The kernel test must fail each time.
+defects  plants an error in the patched file, one at a time. The kernel test must fail each time, and its build with sanitizers at a signed overflow.
 inside   compares checksums of whole results inside R, for the libraries of benchmarks/r_dist/build.sh.
          The library with two columns in the wrong order must fail.
 
@@ -26,8 +26,9 @@ BUILDS = (
     ("gcc", "-fno-openmp", "-fno-tree-vectorize"),
     ("clang",),
     ("clang", "-march=x86-64-v3"),
-    ("gcc", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"),
-)
+    # -fno-wrapv, because the compilers of Nix define signed overflow, and then it is not reported
+    ("gcc", "-fsanitize=address,undefined", "-fno-wrapv", "-fno-sanitize-recover=undefined"),
+)  # fmt: skip
 # Name, text and replacement in the patched file
 COUNT = "dev >= 0. ? 1. : 0.; dev = dev > 0. ? dev : 0.;\t\\\n\ts[j][i] += dev * dev;"
 DEFECTS = (
@@ -43,6 +44,7 @@ DEFECTS = (
     ("the wrong bit", "<< (k % 64)", "<< (k % 63)"),
     ("the diagonal block starts too late", "((j) + 1) / 8 * 8", "((j) + 8) / 8 * 8"),
 )  # fmt: skip
+OVERFLOW = ("return !any;", "{ static volatile int big = 0x7fffffff; big = big + 1; } return !any;")  # fmt: skip
 
 
 def build(built, patched, out, compiler, flags, workdir):
@@ -122,7 +124,10 @@ def defects(built, text):
         print(name)
         if kernel(built, wrong, 1500, BUILDS[:1]):
             raise ValueError(f"not caught: {name}")
-    print(f"{len(DEFECTS)} planted defects caught")
+    # A signed overflow changes no result, so only the build with the sanitizers sees it
+    if text.count(OVERFLOW[0]) != 1 or kernel(built, text.replace(*OVERFLOW), 1500, BUILDS[-1:]):  # fmt: skip
+        raise ValueError("not caught: a signed overflow")
+    print(f"{len(DEFECTS)} planted defects and a signed overflow caught")
 
 
 def results(built, library, workdir):

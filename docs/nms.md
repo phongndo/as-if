@@ -295,7 +295,10 @@ checked 82,408 scan calls and 6,018,142 returned indices with read-only
 inputs, guard pages at either end, output canaries, shuffled permutations,
 lengths 1–257 and selected larger lengths through 4,097. Invalid sizes
 and schedules were also rejected. The same tests passed with
-`-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`. Score
+`-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`.
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
+Score
 guards also check signed-zero ties and inject an inversion or a
 signaling NaN at each position through length 257 and selected lengths
 up to 1,024. The [dispatcher tests](../benchmarks/nms_check.py) matched

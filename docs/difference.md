@@ -92,6 +92,8 @@ width matched Lean, and 1,048,576 per width matched integer arithmetic.
 An `-O2 -fsanitize=undefined -fno-sanitize-recover=all` build gave the
 same observation stream (SHA-256
 `0d4f6f92be7cf70f646eeb3b61a63610f411751ecf77239a236cf07bd5c8ed95`).
+The original run left signed overflow unchecked. Nix's Clang passes `-fwrapv`,
+which [hides it from UBSan](compiler-audit.md).
 The sweep agreed on 25,769,803,776 probe pairs, of which 14,970,055,318
 exceeded one half and 6,442,385,402 exceeded one. The binary contains
 separate `vsubss`, `vdivss` and `vfmsub231ss` instructions for the

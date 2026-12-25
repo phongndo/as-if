@@ -2,7 +2,7 @@ MEAN_SRC := tests/kernels/square_mean.c
 MEAN_DEPS := tests/kernels/mean_io.h kernels/square_mean.h tests/kernels/square_mean.mk Makefile
 MEAN_CC := $(FLAGS) -fno-math-errno -Ikernels
 MEAN_REPLAY := python3 -BO tests/kernels/square_mean.py
-MEAN_SAN := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+MEAN_SAN := -O1 -g -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all
 
 define mean_build_matrix
 build/$(1)-portable: $(2) $(MEAN_DEPS) | build

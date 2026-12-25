@@ -5,6 +5,9 @@ SHELL := bash
 
 EX := experiments/quantize257
 FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
+# The pinned compiler wrappers enable signed wrapping. Restore ordinary C
+# semantics in the UBSan builds so the signed overflow check can fire.
+UNDEFINED := -fsanitize=undefined -fno-wrapv
 export LEAN_NUM_THREADS ?= 4
 # all, rest or I/N, see tools/replay_shards.py
 REPLAY_SHARD ?= all
@@ -192,6 +195,7 @@ evidence-records:
 	python3 -B benchmarks/sklearn_ranking_evidence.py
 	python3 -B benchmarks/pandas_windows_evidence.py
 	python3 -B benchmarks/pandas_dates_evidence.py
+	python3 -B benchmarks/lightgbm_screens.py
 	python3 -B benchmarks/pandas_strftime_evidence.py
 	python3 -B benchmarks/r_dist_evidence.py
 	python3 -B benchmarks/pandas_corr_evidence.py
@@ -264,3 +268,18 @@ include tests/cross/scale.mk
 include tests/inference/targets.mk
 include benchmarks/columns.mk
 include tools/ci.mk
+
+# Require both compilers to diagnose the control and stop its execution.
+UNDEFINED_TESTS := $(addprefix build/,test-product-ubsan greedy-sanitize test-greedy-sanitize retained-sanitize test-team-sanitize \
+	team-sanitize dispatch-sanitize readout-sanitize bfone-census-ubsan bfone-precision-ubsan bfone-v3-two-ub.o bfone-zen-two-ub.o bfone-v3-packed-ub.o \
+	bfone-zen-packed-ub.o test-bfone-ubsan test-fixed-ubsan nv-sanitize nvq8-sanitize nvq8-direct-sanitize sq-sanitize signed-sanitize \
+	mean-sanitize scale-sanitize)
+$(UNDEFINED_TESTS): build/undefined-seen
+build/undefined-seen: tests/kernels/overflow.c Makefile | build
+	set -e; for cc in clang gcc; do \
+		$$cc $(FLAGS) $(UNDEFINED) -fno-sanitize-recover=all $< -o build/overflow; \
+		if ./build/overflow 2> build/overflow.txt || ! grep 'signed integer overflow' build/overflow.txt; then \
+			echo "$$cc does not stop at a signed overflow" >&2; exit 1; \
+		fi; \
+	done
+	touch $@

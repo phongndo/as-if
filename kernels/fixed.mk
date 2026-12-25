@@ -13,7 +13,7 @@ FIXED_HEADERS := tests/kernels/fixed_text.h tests/kernels/live.h kernels/x86_64/
 FIXED_DEPS := tests/kernels/fixed.c tests/kernels/dot_reference.h $(FIXED_HEADERS) build/fixed.o kernels/fixed.mk
 FIXED_TEST := build/test-fixed build/test-fixed-ubsan
 $(FIXED_TEST): $(FIXED_DEPS)
-	clang $(FLAGS) -Ibuild $(if $(filter %-ubsan,$@),-O2 -fsanitize=undefined -fsanitize-trap=all) \
+	clang $(FLAGS) -Ibuild $(if $(filter %-ubsan,$@),-O2 $(UNDEFINED) -fsanitize-trap=all) \
 		$< build/fixed.o -o $@
 
 build/fixed-isa: tests/isa/fixed.c tests/isa/tile.S $(FIXED_HEADERS) build/fixed.o kernels/fixed.mk

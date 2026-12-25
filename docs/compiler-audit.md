@@ -366,8 +366,11 @@ fault.
   more negative input, `x=−h−2^-106`, the upper bound `1+x+x²/2` is strictly
   below `1−h`. This proves that the cut for `RN64(exp(x))<1` is `x<−h`.
 * **Test undefined behavior.** The same driver evaluated
-  `INT32_MIN + (−5000)`. The Nix Clang wrapper supplies `-fwrapv`, which hid
-  it from UBSan. Use `-fno-wrapv` when testing for overflow here.
+  `INT32_MIN + (−5000)`. The Nix wrappers supply `-fwrapv` for Clang and
+  `-fno-strict-overflow` for GCC, which hid it from UBSan. Use `$(UNDEFINED)` of the [Makefile](../Makefile)
+  when testing for overflow here. It adds `-fno-wrapv`, and
+  `make build/undefined-seen` fails unless a planted overflow stops a
+  program of each compiler with a report.
 
 [The target-format driver](../tests/llvm/rounded.h) now computes each
 elementary function with GNU MPFR at 24 or 53 significand bits, with the

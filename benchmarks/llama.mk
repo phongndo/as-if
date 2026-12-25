@@ -103,7 +103,7 @@ build/test-product: $(PRODUCT_TEST) build/product.o
 	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS $< benchmarks/matrix.c build/product.o $(MATRIX_TILES) $(LLAMA_LINK) -ldl -o $@
 
 build/test-product-ubsan: $(PRODUCT_TEST) experiments/matrix/product.c
-	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS -O2 -fsanitize=undefined -fsanitize-trap=all \
+	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS -O2 $(UNDEFINED) -fsanitize-trap=all \
 		$< benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(LLAMA_LINK) -ldl -o $@
 
 .PHONY: matrix-ubsan
@@ -190,7 +190,7 @@ $(GREEDY_BINS): $(GREEDY_COMMON) $(GREEDY_IMPL) $(MATRIX_DEPS)
 		$(GREEDY_LINK) -o $@
 
 build/greedy-sanitize: $(GREEDY_COMMON) $(MATRIX_TILES) $(MATRIX_DEPS) benchmarks/matrix.c experiments/matrix/product.c
-	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all \
 		$(GREEDY_DRIVER) benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(GREEDY_LINK) -o $@
 
 .PHONY: greedy-text
@@ -213,7 +213,7 @@ greedy-sanitize: build/greedy-sanitize build/greedy-plain build/smol-stock
 	python3 -B benchmarks/greedy_check.py --cpu $(TILES_CPU) --stage sanitize
 
 build/test-greedy build/test-greedy-sanitize: tests/kernels/greedy.c $(GREEDY)/verify.c $(GREEDY)/verify.h benchmarks/llama.mk | build
-	$(ROW_CC) $(if $(filter %-sanitize,$@),-O2 -fsanitize=address -fsanitize=undefined -fno-sanitize-recover=all) \
+	$(ROW_CC) $(if $(filter %-sanitize,$@),-O2 -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all) \
 		$< $(GREEDY)/verify.c -o $@
 
 .PHONY: greedy-native greedy-isa
@@ -237,7 +237,7 @@ build/retained: $(RETAINED_DEPS) $(GREEDY_IMPL) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) $< $(GREEDY_IMPL) $(SMOL_LIBS) -o $@
 
 build/retained-sanitize: $(RETAINED_DEPS) $(MATRIX_TILES) $(MATRIX_DEPS) benchmarks/matrix.c experiments/matrix/product.c
-	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address $(UNDEFINED) -fno-sanitize-recover=all \
 		$< benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(SMOL_LIBS) -o $@
 
 .PHONY: retained-text retained-isa retained-check retained-sanitize retained-swaps

@@ -5,7 +5,7 @@ ODD_DEPS := $(ODD_DIR)/targets.mk Makefile
 ODD_OBJS := build/odd-stock.o build/odd-opt.o build/odd-controls.o
 
 build/bfone-census build/bfone-census-ubsan: tests/llvm/bfone_census.c tests/llvm/odd_oracle.h $(ODD_DEPS) | build
-	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 -fsanitize=undefined -fsanitize-trap=all) $< -lm -o $@
+	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 $(UNDEFINED) -fsanitize-trap=all) $< -lm -o $@
 	llvm-objdump -dr $@ > $@.dis
 	grep -Eq 'vfm(add|sub)[0-9]+ss' $@.dis
 
@@ -27,7 +27,7 @@ bfone-census-ubsan: build/bfone-census-ubsan
 
 build/bfone-precision build/bfone-precision-ubsan: tests/llvm/bfone_precision.c \
 		tests/llvm/odd_oracle.h $(ODD_DEPS) | build
-	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 -fsanitize=undefined -fsanitize-trap=all) $< -lm -o $@
+	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 $(UNDEFINED) -fsanitize-trap=all) $< -lm -o $@
 	llvm-objdump -dr $@ > $@.dis
 	grep -Eq 'vfm(add|sub)[0-9]+sd' $@.dis
 	grep -q 'fmaf128' $@.dis
