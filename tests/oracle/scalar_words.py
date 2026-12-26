@@ -103,7 +103,7 @@ def sources():
             )
         ),
     ]
-    return {str(p): sha(p) for p in paths}
+    return {str(Path(p).resolve().relative_to(image64.ROOT)): sha(p) for p in paths}
 
 
 def table_size(function, args):
