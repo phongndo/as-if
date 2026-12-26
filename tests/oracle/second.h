@@ -15,9 +15,11 @@
 //   Dawson             Rybicki's sum, a series, or the tail expansion
 //   algebraic          integer roots and quotients with a sticky bit
 //
-// eval(f, x, P) aims for well over P/2 correct bits. That is an estimate, not a
-// proved bound. second.cpp measures it. Special values at zeros, poles and
-// infinities follow the contract in domain.h, so those are not independent.
+// eval(f, x, P) targets a binary32 rounding decision. It can replace
+// an extreme tail by a surrogate and exact algebra uses a fixed grid.
+// The difference between evaluations at two precisions is an empirical
+// diagnostic. It cannot bound the error relative to the real function.
+// Zeros, poles and infinities follow the conventions of domain.h.
 #pragma once
 #include <cmath>
 #include <cstdint>

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import core_math
 import scalar_record
+import second_domain as domain
+import second_midpoints
 from cases import FUNCTIONS, SOURCE, corpus, corrections
 from revisions import CURRENT, FLAGS, ORACLE, PLAN
 from scalar_words import CFLAGS, check_revision, now, require, sha
@@ -20,10 +22,29 @@ from scalar_words import CFLAGS, check_revision, now, require, sha
 PROGRAM = Path("build/oracle-second")
 WIDE = Path("build/oracle-second-v4")
 NAMES = [name for name in FUNCTIONS if name[:-1] not in core_math.NAMES]
-SAMPLES = 20000
-BESSEL = {"j0f", "j1f", "y0f", "y1f"}
+SAMPLES = domain.SAMPLES
+BESSEL = domain.BESSEL
 ROUTES = ("formula", "special", "nan_block", "polynomial", "extreme", "wave")
-COUNTS = ("inputs", "wrong", "unresolved", "signaling", "formula", "nodes", *ROUTES[1:])
+BOUNDARY_FIELDS = ("boundaries", "rejected", "ties", "tie_positive", "tie_negative")
+COUNTS = (
+    "inputs",
+    "wrong",
+    "unresolved",
+    "signaling",
+    "formula",
+    "nodes",
+    *ROUTES[1:],
+    *BOUNDARY_FIELDS,
+)
+PANEL = {
+    "inputs": 12360,
+    "rows": 187716,
+    "outside": 19023,
+    "nonfinite": 61446,
+    "accepted": 10241,
+    "rejected": 97006,
+    "ties": 2,
+}
 FAULTS = {
     "input": "missing candidate",
     "repeat": "argument order",
@@ -67,6 +88,9 @@ def sources():
                 "apple_domain.py",
                 "second.cpp",
                 "second.h",
+                "second_bounds.h",
+                "second_domain.py",
+                "second_midpoints.py",
                 "second_run.py",
             )
         ),
@@ -130,7 +154,7 @@ def expected():
     return result
 
 
-def tally(name, line, *, full=True, wrong=0, signaling=0):
+def tally(name, line, *, full=True, wrong=0, signaling=0, rejected=0):
     require(type(line) is str, f"{name} sweep")
     match = re.fullmatch(
         name
@@ -145,7 +169,13 @@ def tally(name, line, *, full=True, wrong=0, signaling=0):
         counts["inputs"] == (1 << (32 if full else 16))
         and sum(counts[r] for r in ROUTES) == counts["inputs"]
         and counts["wrong"] == wrong
+        and counts["rejected"] == rejected
         and counts["signaling"] == signaling
+        and rejected <= counts["boundaries"] <= counts["inputs"]
+        and (
+            name in second_midpoints.NAMES
+            or not any(counts[k] for k in BOUNDARY_FIELDS)
+        )
         and not counts["unresolved"]
         and (not counts["wave"] or name in BESSEL),
         f"{name} bad comparison counts {counts}",
@@ -163,13 +193,27 @@ def tally(name, line, *, full=True, wrong=0, signaling=0):
             <= 65536 * 3413 * 18,
             f"{name} impossible reference routes",
         )
+        algebraic = name in second_midpoints.NAMES
+        ordinary = (1 << 32) - sum(domain.predict(name))
+        require(
+            counts["boundaries"] == (ordinary if algebraic else 0)
+            and (not algebraic or counts["extreme"] == 0)
+            and counts["ties"] == (2 if name == TIE[0] else 0)
+            and counts["tie_positive"] == (TIE[1] if name == TIE[0] else 0)
+            and counts["tie_negative"]
+            == (TIE[1] | domain.SIGN if name == TIE[0] else 0),
+            f"{name} midpoint coverage or witnesses",
+        )
+        minimum = domain.forced_formula(name)
         if name in BESSEL:
             # Large, finite magnitudes. Negative Y inputs are outside the domain.
             tail = (0x7F800000 - 0x4B000000) * (2 if name.startswith("j") else 1)
             require(
-                counts["wave"] <= tail <= counts["wave"] + counts["formula"],
+                counts["wave"] <= tail,
                 f"{name} Bessel tail",
             )
+            minimum += tail - counts["wave"]
+        require(counts["formula"] >= minimum, f"{name} impossible formula count")
     return counts
 
 
@@ -222,6 +266,14 @@ def diagnostics(program):
         "checked=1 wrong=1 unresolved=0\n",
         "signaling corpus",
     )
+    for fault, row in (
+        ("truncated", "sigmoidf"),
+        ("overflow", "sigmoidf 100000000"),
+        ("extra", "sigmoidf 00000000 0"),
+    ):
+        out, err = execute(program, "words", data=f"sigmoidf 00000000\n{row}", status=1)
+        require(not out and err == "Incomplete second reference (word record)\n", fault)
+        faults[fault] = "word record"
     return faults | {"signal": "signaling=1", "words": "7f800001"}
 
 
@@ -260,7 +312,20 @@ def controls(program, name):
         )
         require(out.endswith("\n"), "missing sweep output")
         signaling = int(numbers.get(word, 0) & 0x7FFFFFFF == 0x7F800000)
-        tally(name, out[:-1], full=False, wrong=1, signaling=signaling)
+        # An ordinary input of the algebraic subset must also fail the
+        # independent boundary test. The other inputs are outside its scope.
+        regular = (
+            name in second_midpoints.NAMES
+            and second_midpoints.result(name, word) is not None
+        )
+        tally(
+            name,
+            out[:-1],
+            full=False,
+            wrong=1,
+            signaling=signaling,
+            rejected=int(regular),
+        )
         m = re.fullmatch(
             rf"{name} x={word:08x} got=([0-9a-f]{{8}}) want=([0-9a-f]{{8}})\n", err
         )
@@ -292,6 +357,8 @@ def quick(program, jobs):
             zip(NAMES, pool.map(lambda n: controls(program, n), NAMES), strict=True)
         )
     faults = diagnostics(program)
+    panel = second_midpoints.check(program)
+    require(panel == PANEL, "unexpected midpoint panel coverage")
     print(
         f"{count} corpus rows agree, {sum(caught.values())} planted errors"
         f" caught in {len(caught)} functions",
@@ -301,7 +368,13 @@ def quick(program, jobs):
         f"Second reference rejected {len(faults)} faults in coverage, margins and NaN handling",
         flush=True,
     )
+    print(
+        f"Integer boundaries matched {panel['rows']} cases for {panel['inputs']} inputs, "
+        f"{panel['ties']} exact ties",
+        flush=True,
+    )
     return {
+        "panel": panel,
         "corpus": count,
         "corpus_sha256": hashlib.sha256(data.encode()).hexdigest(),
         "planted": caught,

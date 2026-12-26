@@ -82,7 +82,7 @@ oracle-port-sweep: build/oracle-port-sweep
 build/oracle-second: build/oracle-portable.o
 build/oracle-second-v4: SECOND_ISA := -march=x86-64-v4
 build/oracle-second-v4: build/oracle-candidate.o
-build/oracle-second build/oracle-second-v4: $(ORACLE)/second.cpp $(ORACLE)/second.h $(ORACLE)/functions.inc tests/sweep_threads.h $(ORACLE)/targets.mk
+build/oracle-second build/oracle-second-v4: $(ORACLE)/second.cpp $(ORACLE)/second.h $(ORACLE)/second_bounds.h $(ORACLE)/functions.inc tests/sweep_threads.h $(ORACLE)/targets.mk
 	clang++ -std=c++20 $(ORACLE_FLAGS) -O3 $(SECOND_ISA) -pthread $< $(filter %.o,$^) $$(pkg-config --cflags --libs mpfr gmp) -lm -o $@
 
 .PHONY: oracle-second oracle-second-sweep

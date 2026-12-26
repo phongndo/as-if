@@ -7,7 +7,8 @@ at a time. Integer poles below 2^23 need a separate count.
 
 from functools import cache
 
-from second_run import BESSEL, SAMPLES
+BESSEL = {"j0f", "j1f", "y0f", "y1f"}
+SAMPLES = 20000
 
 SIGN = 1 << 31
 HALF = 0x3F000000
@@ -102,6 +103,30 @@ def predict(name):
     elif name == "sincf":
         special += 2 * (sparse + INF - INTEGRAL)
     return special, block
+
+
+def forced_formula(name):
+    """Count regular words sharing a terminal block with a special endpoint.
+
+    Isolated special values start aligned blocks. A partially filled block
+    at a domain limit ends in a run of invalid words. Both force subdivision.
+    In each binade with integer poles, the spacing is a power of two. The
+    first pole in a block is therefore always at the left endpoint.
+    """
+    limits, isolated = tails(name), points(name)
+    blocks = {word & ~31 for word in isolated}
+    for sign, first in enumerate(limits):
+        if first % 32:
+            blocks.add(sign * SIGN + (first & ~31))
+    forced = sum(
+        w not in isolated and w % SIGN < limits[w // SIGN]
+        for base in blocks
+        for w in range(base, base + 32)
+    )
+    sides = {"sincf": 2, "digammaf": 1, "trigammaf": 1}.get(name, 0)
+    return forced + sides * sum(
+        (1 << k) * min(31, (1 << (23 - k)) - 1) for k in range(23)
+    )
 
 
 def sample(index):

@@ -9,6 +9,7 @@
 // at 160 to 5,120 bits. The margins are empirical. Count each route.
 //
 // use: second words [MASK] < (function hexword) ...   compare and report
+//      second midpoints < (function x candidate) ...  signs at rounding boundaries
 //      second check COUNT THREADS                      measure the margins
 //      second sweep THREADS FUNCTION [WORD [MASK]]     all inputs of a function
 //      second fault NAME                             negative control
@@ -16,6 +17,7 @@
 // for every row of `words`, or for the input WORD of a sweep, which then covers
 // only the block of 2^16 inputs around WORD.
 #include "second.h"
+#include "second_bounds.h"
 #include "../sweep_threads.h"
 #include <atomic>
 #include <bit>
@@ -24,6 +26,8 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
+#include <string>
 #include <xmmintrin.h>
 
 using namespace second;
@@ -436,8 +440,38 @@ static struct {
   std::atomic<uint32_t> next;
   std::atomic<uint64_t> inputs, wrong, unknown, nodes, signaling, route[Routes];
   std::atomic<uint64_t> raw[64], quiet;
+  std::atomic<uint64_t> boundsCount, rejected, ties, positive, negative;
   std::atomic<bool> completed[1u << (32 - Bits)];
 } sweep;
+
+// Compare all ordinary inputs of the six algebraic functions again,
+// independently of the reference's route or the polynomial verdict.
+// Keep the count and the two tie witnesses separate from the route sum.
+static void checkBounds(Function f, uint32_t base, const uint32_t *got) {
+  // The least positive subnormal is ordinary for all six functions.
+  if (!bounds::applies(f, 1))
+    return;
+  uint32_t tested = 0, rejected = 0;
+  for (uint32_t i = 0; i < 1u << Bits; ++i) {
+    const uint32_t w = base + i;
+    if (!bounds::applies(f, w))
+      continue;
+    ++tested;
+    if ((got[i] & 0x7fffffff) >= 0x7f800000) {
+      ++rejected;
+      continue;
+    }
+    const auto v = bounds::decide(f, w, got[i]);
+    if (!v.accept)
+      ++rejected;
+    else if (!v.lower || !v.upper) {
+      ++sweep.ties;
+      (w >> 31 ? sweep.negative : sweep.positive) |= w;
+    }
+  }
+  sweep.boundsCount += tested;
+  sweep.rejected += rejected;
+}
 
 static void *sweepWork(void *) {
   if (!nearest())
@@ -467,6 +501,7 @@ static void *sweepWork(void *) {
       judge(job, base);
     if (n.inputs != calls)
       incomplete("missing comparison");
+    checkBounds(sweep.f, base, got);
     if (sweep.completed[chunk].exchange(true))
       incomplete("duplicate chunk");
     if (!nearest())
@@ -570,6 +605,8 @@ static void checkSample(Function f, uint32_t w, Sample &row, uint32_t lane) {
   auto distance = [&](const Real &u) {
     return mpfr_get_d(one<mpfr_abs>(u - good).v, MPFR_RNDN);
   };
+  // A diagnostic for agreement between these evaluations only. They
+  // share identities, far tails and, for algebraic results, a fixed grid.
   double size = std::abs(mpfr_get_d(good.v, MPFR_RNDN));
   if (std::isfinite(size) && size > 0x1p-400) {
     double e = distance(v) / size;
@@ -666,7 +703,7 @@ static int studyMargins(uint32_t count, unsigned threads) {
     printf("%s samples=%u special=%u extreme=%u split=%u", names[f], s.visited, s.special,
            s.extreme, s.split);
     printf(" words=%016" PRIx64 " ordered=%016" PRIx64, s.words, s.ordered);
-    s.lost.report("lost_bits");
+    s.lost.report("precision_delta");
     s.poly.report("polynomial");
     s.direct.report("wave");
     printf("\n");
@@ -676,14 +713,42 @@ static int studyMargins(uint32_t count, unsigned threads) {
   return 0;
 }
 
-static int compareWords(uint32_t mask) {
-  char name[64];
+static uint32_t wordAt(const char *p) {
   uint32_t w;
+  auto r = std::from_chars(p, p + 8, w, 16);
+  if (r.ec != std::errc() || r.ptr != p + 8)
+    incomplete("word record");
+  return w;
+}
+
+static int compareWords(uint32_t mask, bool boundaries) {
   uint64_t n = 0, wrong = 0, unknown = 0;
-  while (scanf("%63s %" SCNx32, name, &w) == 2) {
-    Function f = Function(lookup(name));
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    const auto i = line.find(' ');
+    if (i == std::string::npos || line.size() != i + (boundaries ? 18 : 9) ||
+        line.find('\0') != std::string::npos || (boundaries && line[i + 9] != ' '))
+      incomplete("word record");
+    line[i] = '\0';
+    const char *name = line.c_str();
+    const auto f = Function(lookup(name));
     if (!covered(f))
       return 2;
+    const uint32_t w = wordAt(name + i + 1);
+    if (boundaries) {
+      const uint32_t got = wordAt(name + i + 10);
+      printf("%s %08x %08x ", name, w, got);
+      if (!bounds::applies(f, w))
+        puts("outside");
+      else if ((got & 0x7fffffff) >= 0x7f800000)
+        puts("nonfinite");
+      else {
+        const auto v = bounds::decide(f, w, got);
+        printf("lower=%d upper=%d accept=%d\n", v.lower, v.upper, v.accept);
+      }
+      ++n;
+      continue;
+    }
     uint32_t got = bits(candidate(f, real(w))) ^ mask;
     auto want = decide(f, real(w));
     n++;
@@ -693,9 +758,13 @@ static int compareWords(uint32_t mask) {
              want ? "" : " unresolved");
     }
   }
+  if (std::cin.bad() || !std::cin.eof() || !n)
+    incomplete("word record");
+  if (boundaries)
+    return 0;
   printf("checked=%" PRIu64 " wrong=%" PRIu64 " unresolved=%" PRIu64 "\n", n, wrong,
          unknown);
-  return !n || wrong || unknown || !feof(stdin) || ferror(stdin) || !nearest();
+  return wrong || unknown || !nearest();
 }
 
 static int compareRange(unsigned threads) {
@@ -722,6 +791,10 @@ static int compareRange(unsigned threads) {
          sweep.route[Special].load(), sweep.route[NaNBlock].load(),
          sweep.route[Interpolation].load(), sweep.route[Extreme].load(),
          sweep.route[PhaseWave].load());
+  printf(" boundaries=%" PRIu64 " rejected=%" PRIu64 " ties=%" PRIu64
+         " tie_positive=%" PRIu64 " tie_negative=%" PRIu64,
+         sweep.boundsCount.load(), sweep.rejected.load(), sweep.ties.load(),
+         sweep.positive.load(), sweep.negative.load());
   if (!sweep.plant) {
     printf(" quiet=%" PRIu64 " raw=", sweep.quiet.load());
     for (auto &sum : sweep.raw)
@@ -729,7 +802,7 @@ static int compareRange(unsigned threads) {
   }
   printf("\n");
   const uint64_t all = sweep.plant ? 1ull << Bits : 1ull << 32;
-  return sweep.inputs != all || sweep.wrong || sweep.unknown || sweep.signaling;
+  return sweep.inputs != all || sweep.wrong || sweep.unknown || sweep.signaling || sweep.rejected;
 }
 
 static unsigned number(const char *text, int radix = 10) {
@@ -763,7 +836,9 @@ int main(int argc, char **argv) {
     return compareRange(1);
   }
   if (!strcmp(mode, "words") && argc <= 3)
-    return compareWords(argc > 2 ? number(argv[2], 16) : 0);
+    return compareWords(argc > 2 ? number(argv[2], 16) : 0, false);
+  if (!strcmp(mode, "midpoints") && argc == 2)
+    return compareWords(0, true);
   prepare();
   if (!strcmp(mode, "check") && argc == 4) {
     const uint32_t count = number(argv[2]);
