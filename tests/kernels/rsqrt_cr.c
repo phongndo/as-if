@@ -23,6 +23,9 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef __SSE__
+#include <xmmintrin.h>
+#endif
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -259,6 +262,13 @@ static void tails(const uint32_t *edges, size_t m) {
 }
 #endif
 
+// Phase p places rank i in lane i % 16 with word
+// i XOR p XOR (p << (4 + i % 16)). The low nibble recovers the lane.
+// The high mask changes only mantissa bits. Across the 16 phases every
+// word occupies each lane once, with all positive normals still using
+// the vector path. The normal smoke test has no phase.
+static unsigned phase = 16;
+
 static void run(size_t n) {
     if (n < 1 || n > STEP) abort();
     memset(out, 0xa5, sizeof(float) * n); // Negative finite poison, invalid even on NaNs.
@@ -274,6 +284,15 @@ static void run(size_t n) {
 #endif
     for (size_t i = 0; i < n; ++i) {
         uint32_t x = bits(in[i]), y = bits(out[i]);
+        if (phase < 16) {
+            unsigned lane = (x & 15u) ^ phase;
+            uint32_t rank = (x ^ phase) ^ (phase << (lane + 4));
+            if (rank != checked || lane != i % 16) {
+                fprintf(stderr, "rsqrt layout %u ordinal=%" PRIu64 " lane=%u word=%08" PRIx32 "\n",
+                        phase, checked, lane, x);
+                exit(1);
+            }
+        }
         if (!valid(x, y)) {
             fprintf(stderr, "rsqrt %s x=%08" PRIx32 " got=%08" PRIx32 "\n", DRIVER, x, y);
             exit(1);
@@ -284,16 +303,20 @@ static void run(size_t n) {
 
 static void sweep(uint64_t start, uint64_t end) {
     for (uint64_t off = start; off < end; off += STEP) {
-        for (uint32_t i = 0; i < STEP; i++) in[i] = from((uint32_t)off + i);
+        for (uint32_t i = 0; i < STEP; i++) {
+            uint32_t word = (uint32_t)off + i;
+            if (phase < 16) word ^= (phase << (4 + i % 16)) | phase;
+            in[i] = from(word);
+        }
         run(STEP);
     }
 }
 
 int main(int argc, char **argv) {
     if (fegetround() != FE_TONEAREST) return 1;
-#ifdef DIRECT_ROOT
+#if defined(__SSE__)
     if ((_mm_getcsr() & 0xffc0) != 0x1f80) {
-        fputs("direct root requires RN, traps masked, FTZ and DAZ off\n", stderr);
+        fputs("inverse root requires RN, traps masked, FTZ and DAZ off\n", stderr);
         return 2;
     }
 #endif
@@ -301,16 +324,25 @@ int main(int argc, char **argv) {
 #ifdef UNSCALED
     negative_control();
 #endif
-    if (argc == 2 && !strcmp(argv[1], "--full-avx512") && strcmp(DRIVER, "avx512")) {
+    int vector = argc >= 2 && !strcmp(argv[1], "--full-avx512");
+    if (vector && strcmp(DRIVER, "avx512")) {
         fputs("rsqrt full vector sweep requires the AVX-512 driver\n", stderr);
         return 2;
     }
-    if (argc == 2 && (!strcmp(argv[1], "--full") || !strcmp(argv[1], "--full-avx512"))) {
+    if ((argc == 2 && !strcmp(argv[1], "--full")) || (vector && argc <= 3)) {
+        phase = 0;
+        if (argc == 3) {
+            char *end;
+            unsigned long p = strtoul(argv[2], &end, 10);
+            if (argv[2][0] < '0' || argv[2][0] > '9' || *end || p > 15) return 2;
+            phase = (unsigned)p;
+        }
         sweep(0, UINT64_C(1) << 32);
         if (checked != UINT64_C(1) << 32) return 1;
 #ifdef UNSCALED
         checked_estimates(INF - 1, M - 1);
 #endif
+        if (vector) printf("rsqrt full phase=%u lanes=16\n", phase);
         printf("rsqrt %s raw words=%" PRIu64 " integer failures=0\n", DRIVER, checked);
         return 0;
     }
