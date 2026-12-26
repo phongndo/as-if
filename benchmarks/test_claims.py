@@ -21,7 +21,7 @@ class Review(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        for folder in ("docs", "tools", "benchmarks"):
+        for folder in ("docs", "tools", "benchmarks", "real"):
             (self.root / folder).mkdir()
         for name in claims.POLICY:
             (self.root / name).write_text("Shared assumptions\n")
@@ -232,13 +232,21 @@ class Review(unittest.TestCase):
             "real": chain[:2],
             "tests/Check.lean": (),
         }.items():
-            self.assertEqual(
-                list(claims.impact(findings, target, self.root)), [("CLM-001", route)]
-            )
+            expected = [("CLM-001", route)]
+            if target == "real":
+                # The subproject has its own toolchain and package pins.
+                expected.insert(0, ("POLICY", ()))
+            self.assertEqual(list(claims.impact(findings, target, self.root)), expected)
         self.assertFalse(claims.affected(findings, "AsIf/C.lean", self.root))
         self.assertFalse(list(claims.impact(findings, "AsIf/CA.lean", self.root)))
         with self.assertRaises(ValueError):
             list(claims.impact(findings, "..", self.root))
+        self.save_review()
+        (self.root / "AsIf/CA.lean").write_text("def y := 2\n")
+        self.assertEqual(claims.verify(self.root), 1)
+        (self.root / "AsIf/C.lean").write_text("def x := 2\n")
+        with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+            claims.verify(self.root)
 
     def test_native_include_paths(self):
         # Include a cycle, an ambiguous header staged without its parent
@@ -248,6 +256,7 @@ class Review(unittest.TestCase):
             "tests/cuda/panel.cu": (
                 '#error do not compile\n#include "../shared.h"\n'
                 '#include "local.h"\n#import "ext/staged.cuh"\n'
+                '#include "../../build/ext/staged.cuh"\n#include "../../.local/tmp.h"\n'
                 '#include <foreign.h>\n#include "../../../external.h"\n'
             ),
             "tests/shared.h": ' # include "cuda/panel.cu"\n#include "core/entry.inc"\n',
@@ -259,6 +268,7 @@ class Review(unittest.TestCase):
             "kernels/ext/leaf.S": "",
             "tests/ext/staged.cuh": "",
             "build/ext/staged.cuh": "",
+            ".local/tmp.h": "",
             "other/staged.cuh": "",
             "foreign.h": "",
         }.items():
@@ -281,9 +291,23 @@ class Review(unittest.TestCase):
                     list(claims.impact(findings, target, self.root)),
                     [("CLM-001", tuple(map(Path, ("tests/cuda/panel.cu", *tail))))],
                 )
-        for path in ("foreign.h", "other", "kernels/local.h", "build"):
+        for path in ("foreign.h", "other", "kernels/local.h", "build", ".local"):
             self.assertFalse(list(claims.impact(findings, path, self.root)))
         self.assertFalse(claims.affected(findings, "core/op.h", self.root))
+        self.save_review()
+        (self.root / "build/ext/staged.cuh").write_text("#error stale\n")
+        self.assertEqual(claims.verify(self.root), 1)
+        # Introducing a nearer header hides both suffix matches. All three
+        # can have identical bytes and the set of paths must still change.
+        local = self.root / "tests/cuda/ext/staged.cuh"
+        local.parent.mkdir()
+        local.write_bytes((self.root / "tests/ext/staged.cuh").read_bytes())
+        with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+            claims.verify(self.root)
+        local.unlink()
+        (self.root / "kernels/ext/leaf.S").write_text(".byte 1\n")
+        with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+            claims.verify(self.root)
 
     def test_python_import_paths(self):
         # A reader reaches helpers by script-local name and by package
@@ -333,9 +357,123 @@ class Review(unittest.TestCase):
         self.assertFalse(routes("tests/data/scores.py"))
         self.assertFalse(routes("tests/costs.py"))
         self.assertFalse(claims.affected(findings, "tests/case/helper.py", self.root))
+        hashes = dict(claims.file_hashes(findings, self.root))["CLM-001"]
+        self.assertEqual(list(hashes), sorted(hashes))
+        self.assertEqual(
+            set(hashes),
+            {
+                *chain,
+                Path("benchmarks/costs.py"),
+                Path("tests/data/__init__.py"),
+                Path("record.json"),
+            },
+        )
+        for path, digest in hashes.items():
+            self.assertEqual(
+                hashlib.sha256((self.root / path).read_bytes()).digest(), digest
+            )
+        self.save_review()
+        (self.root / "tests/data/score.py").unlink()
+        with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+            claims.verify(self.root)
         reader.write_text("from . import\n")
         with self.assertRaisesRegex(ValueError, "cannot index imports"):
             routes("tests/data")
+        with self.assertRaisesRegex(ValueError, "cannot index imports"):
+            claims.verify(self.root)
+
+    def test_scoped_search_paths(self):
+        self.add_reader().write_text(
+            "import tests.kernels.check\nfrom tests.other import unrelated\n"
+        )
+        for name, body in {
+            "tests/kernels/check.py": "from ci_receipts import expected\nfrom . import local\n",
+            "tools/ci_receipts.py": "raise RuntimeError('do not run')\n",
+            "tools/local.py": "",
+            "tools/scoped.py": "",
+            "tests/other/unrelated.py": "import scoped\n",
+            "unrelated/ci_receipts.py": "",
+            "build/ci_receipts.py": "",
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        findings = claims.load(self.root)
+        result = dict(claims.file_hashes(findings, self.root))["CLM-001"]
+        self.assertEqual(
+            set(result),
+            set(
+                map(
+                    Path,
+                    (
+                        "benchmarks/check.py",
+                        "record.json",
+                        "tests/kernels/check.py",
+                        "tests/other/unrelated.py",
+                        "tools/ci_receipts.py",
+                    ),
+                )
+            ),
+        )
+        self.save_review()
+        (self.root / "tools/ci_receipts.py").write_text("expected = 'stale'\n")
+        with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+            claims.verify(self.root)
+
+    def test_leaf_contract_inputs(self):
+        table = Path("tools/leaf-contracts.txt")
+        source = Path("kernels/x86_64/leaf.S")
+        proof = Path("AsIf/X86/Leaf.lean")
+        model = Path("AsIf/X86/Model.lean")
+        self.register.write_text(
+            self.register.read_text().replace("record.json", str(table))
+        )
+        for name, body in {
+            table: f"as_if_leaf {'a' * 64} {source} AsIf.X86.Leaf AsIf.X86.Leaf.correct\n",
+            source: "ret\n",
+            proof: "import AsIf.X86.Model\n",
+            model: "def step := 0\n",
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        findings = claims.load(self.root)
+        self.assertEqual(
+            set(dict(claims.file_hashes(findings, self.root))["CLM-001"]),
+            {table, source, proof, model},
+        )
+        for item, route in ((source, (table, source)), (model, (table, proof, model))):
+            self.assertEqual(
+                list(claims.impact(findings, str(item), self.root)),
+                [("CLM-001", route)],
+            )
+            self.save_review()
+            with (self.root / item).open("a") as out:
+                out.write("\n")
+            with self.assertRaisesRegex(ValueError, "for CLM-001$"):
+                claims.verify(self.root)
+
+    def test_changed_reader_dependency(self):
+        # An unchanged command can read a different rounding rule and
+        # still print the expected summary for the retained measurements.
+        reader = self.add_reader()
+        helper = reader.with_name("rounding.py")
+        helper.write_text("def nearest(x): return round(x)\n")
+        reader.write_text("import rounding\n" + reader.read_text())
+        with self.register.open("a") as out:
+            out.write(
+                "| CLM-002 | Other | Sampled | CPU | [run](../record.json) | read |\n"
+            )
+        with self.coverage.open("a") as out:
+            out.write("| 002 | None | Sample | None | Word | Change a bit. |\n")
+        self.save_review()
+        helper.write_text("def nearest(x): return int(x + 0.5)\n")
+        with (
+            patch("subprocess.run") as run,
+            self.assertRaisesRegex(ValueError, "for CLM-001$"),
+        ):
+            claims.replay("CLM-001", self.root)
+        run.assert_not_called()
 
     def test_one_observation_per_id(self):
         original = self.coverage.read_text()

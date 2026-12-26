@@ -63,7 +63,7 @@ each proposed shortcut independently of the C and Lean implementations.
 | `RN(√x) < y` equals `x < RN(y²)` ([study](root.md)) | `x = 40100001`, `y = 3fc00001` | true | false |
 | `RN(1/RN(√x))` equals `RN(1/√x)` ([study](rsqrt-cr.md)) | `x = 3f800001` | `3f800000` | `3f7fffff` |
 | Widening the squares to binary64 gives the rounded norm ([study](hypot-audit.md)) | `4b100bfd`, `454007fe` | `4b100bfe` | `4b100bfd` |
-| The wider sum and root determine which neighbor wins ([study](norm-cells.md)) | `3f80010f`, `39b505b3` | `3f800110` | `3f80010f` |
+| The wider sum and root determine which neighbor wins ([three-way collision](norm-cells.md#three-inputs-with-the-same-intermediates)) | (`3f80010f`, `39b505b3`) and (`3f7fd774`, `3d13c842`) | Both cast to `3f800110` | `3f80010f` and `3f800110` |
 | Comparing the same formula at two precisions reveals its error ([study](algebraic-midpoints.md)) | `softsignf 80008021` | zero | nonzero |
 | A reciprocal seed error of exactly `4097u − 4098u²` is small enough ([study](staged-root.md)) | denominator `3fffffff`, seed `3f000801` | `3f000000` | `3f000001` |
 | Two binary32 words hold every product error ([study](product-errors.md)) | `00000001 × 3f000000` | product 0, error 0 | 2⁻¹⁵⁰ |
@@ -90,7 +90,8 @@ the exact product is 1 − 2⁻¹⁰⁴. Rounding it to 1 before adding −1 giv
 In the root comparison the competing calculation squares the threshold.
 The inverse-root row takes a single rounding of the real reciprocal root
 as its reference. Code whose contract requires the staged result must
-preserve the other column. In the final row neither order is privileged.
+preserve the other column. In the quantized dot example the contract must
+say whether to follow the Arm order or the x86 order.
 
 The next two studies test an error bound and count how often a shortcut fails.
 
@@ -107,6 +108,12 @@ The next two studies test an error bound and count how often a shortcut fails.
 
 | False statement | Counterexample | Study |
 |---|---|---|
+| A clean regression and a clean generated sample rule out a coefficient error | Changing one `atanhf` coefficient leaves both reports clean. Four complete packets expose all four wrong words | [AVX-512 and NEON controls](math-audit.md#four-errors-missed-by-two-test-suites) |
+| Matching bytes identify the intended entry point | AXPBY and top-two expert merge have identical bodies on two targets. Substituting the other theorem fails the symbol audit | [Object proofs](multi-arch.md#from-an-elf-symbol-to-an-execution-theorem) |
+| Checking every reported lane proves the returned length | Report one after computing the masks. The old driver passes on all six modes | [Four missed changes](multi-arch.md#four-changes-the-old-driver-missed) |
+| Two length requests identify any legal rule | At capacity 16 change just request 30 from 16 to 15. The shorter strategy sees the same answers | [Vector lengths](vector-policy.md) |
+| The right theorem names and a successful kernel replay establish the intended result | Replace `S(x,y,z)` by `S(x,y,x)`. The equation at `z = x` is unchanged. The independent audit rejects the changed source | [Five altered statements](refinement.md#follow-one-ir-module-through-both-checks) |
+| A second freeze that passes a poison check preserves the comparison | Split the input of `sqrt(x) ≤ −1` between the residual and the validity test. The result can be true | [Frozen comparisons](refinement.md#when-a-second-freeze-changes-the-result) |
 | Every sign and order proves SIMD lane independence | Broadcast lane zero of a packet containing the same magnitudes. All answers agree. Rotate eight distinct answers to expose the error | [Mixed norm packets](norm-cells.md#what-the-binaries-returned) |
 | Comparing every emitted row proves all search work ran | At precision ten omit the last interval. Its only candidate misses. The emitted rows stay identical and the count of checked lanes changes | [Two searches](norm-cells.md#two-enumerations) |
 | A permutation check on the input counter proves the argument reached the call unchanged | Substitute `+0` for `−0` before all three `exp2f` calls. The output words, interval sums and input counters agree | [Argument check](scalar-words.md#a-correct-answer-to-the-wrong-question) |

@@ -243,6 +243,15 @@ observation invalidates a result.
 | 144b | Model | Mixed | None | Low quotient bits and the interval of preserving constants, first failures on both sides and their multiplicities | Shift the constant far enough to hide a quotient change at one input. Clear eleven bits at exponent 230 or set all ten at exponent 234. Drop the low result bit. |
 | 144c | Model | Sample | None | Worst-case number of adaptive questions to determine agreement with every product slice | Try using one query to exclude both neighbors of the last window while reserving the other query to distinguish the top bit. |
 | 144d | Model | Sample | None | All trig product observations, and the worst-case number of questions to verify their equality | Change the view by 2^128 and ask only at the first and last exponents. Flip low bits 13 and 14 together after testing each in isolation. |
+| 144e | Model | None | None | The accepting path length with an explicit promise on the hidden table | Keep the leading word zero and try any third trig question. Find two product increments in one half interval. In the shared problem try to see the upper neighbor one shift earlier. |
+
+### When can a rewrite reuse a frozen operand?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 145a | Model | None | None | One bit per invocation with a single source witness for all uses of that bit | At a fixed prestate, try to assemble a tuple outside the legal set. Test membership in that set as a Boolean observation. Check that a legal target choice exists. |
+| 145b | IR | Sample | None | Exact argument attributes, one live freeze per argument, unmasked returned bit and separate masked result | Strengthen just one argument to noundef or duplicate the last read through a second freeze. Try replacing the inclusive literal by its successor. Delete a named theorem before replay. |
+| 145c | IR | Sample | None | Returned comparison bit for each choice, with and without a restriction on the denominator | Make the two freezes choose different words. Check whether their recombination lies in the legal set. Test the source on every allowed choice before calling the target answer impossible. |
 
 ### Narrow formats
 
@@ -337,6 +346,7 @@ observation invalidates a result.
 | 025t | Translation | None | None | Binary32 shifted exponentials, shifted logarithms and the log ratio | The exact ties of `exp2m1f` at +25 and −25 must round to `4c000000` and `bf800000`. |
 | 025u | Translation | None | None | Binary32 radian trigonometric values and normalized sinc | At −1, `sincf` must return +0. At −0 it must return 1. |
 | 025v | Translation | None | None | Binary32 gamma, log absolute gamma, digamma and trigamma | At −1, gamma and digamma must give NaN, while trigamma and log absolute gamma must give +∞. |
+| 025w | None | Mixed | None | Exact mismatching input, candidate and reference words, including the lane in which each occurred | Change the header and rerun the live comparison. A rejection due only to source identity cannot count as observing any wrong word. |
 | 110a | Translation | None | None | Binary64 cube root and reciprocal square root, including signed zeros | `cbrt(−0)` must preserve −0 and `rsqrt(−0)` must produce −∞. |
 | 110b | Translation | None | None | Singly rounded binary32 product plus addend and sign of exact zero | Test `fmaf(−0, 1, −0)` against exact cancellation of nonzero terms. The zeros must have opposite signs. |
 | 110c | Translation | None | None | Exact binary32 truncated remainder and rounded two-dimensional norm | `fmodf(1, −0)` must give NaN and `fmodf(1, +∞)` must return 1. |
@@ -411,8 +421,12 @@ observation invalidates a result.
 | ID | Proof | Execution | Timing | Observable | Challenge |
 | --- | --- | --- | --- | --- | --- |
 | 024a | Bytes | None | None | Active-lane results and stores of the decoded CPU leaves | At VLEN 128 and request 5, lengths 3 and 4 can both be legal. Check which leaf theorems permit the shorter length. |
-| 024b | None | Emulation | None | Stored lane words, integer dot results and norm masks for 41 leaves per target | Blame `rmsnorm_scale` for a mutation in `rmsnorm_sq` in the same assembly file. The driver report must be rejected. |
+| 024b | None | Emulation | None | Stored lane words, integer dots, active masks and RVV norm lengths | Blame `rmsnorm_scale` for a mutation in `rmsnorm_sq` in the same assembly file. The driver report must be rejected. |
 | 024c | History | None | None | Residual NaN bits and active vector lengths across instruction sets | For `7f7fffff × 40000000`, the residual is `ffc00000` on x86 and `7fc00000` on Arm and emulated RVV. |
+| 024d | Bytes | None | None | The literal code of a named symbol and the original execution predicate with all binders | Swap the AXPBY and top-two merge proofs while preserving their bytes, or decode one program and silently evaluate another. |
+| 024e | None | Emulation | None | Which lanes the guard reports and the arrays after one strip or several blocks | Return one after writing all masks. With request two the prefixes still agree. Alternatively overwrite a wrong extra store in the next strip. |
+| 024f | Model | None | None | All answers of one hidden deterministic e32,m1 function | Change a single unqueried legal response. At capacity 16 change request 30 from 16 to 15 and leave the response to 17 intact. |
+| 024g | Model | Emulation | None | The ordered queries and replies on both paths through each trace | Relabel two CPUs or change a reply outside the short path. The trace comparison must still catch the change. |
 | 092 | History | None | None | Root-leaf result words under changed MXCSR rounding and denormal settings | With MXCSR `5f80` and input `3f800001`, both leaves gave `3f800000` in place of `3f7fffff`. |
 | 093 | History | None | None | Exactness of binary32 TwoSum and TwoProd residuals | At `20000001 × 20000001` the product rounds to `00800002` and the exact residual 2⁻¹⁷² is too small for binary32. |
 
@@ -521,7 +535,7 @@ observation invalidates a result.
 | 120g | Bytes | Mixed | None | Nearest integer and two Boolean results for all scales of a quantized row | The `nearest_int` formula gives −4,194,304 for +4,194,304, one above the proved range. This counterexample concerns the formula. |
 | 120h | None | Mixed | None | Compared TPU outputs, mismatches and inputs left open by false flags | An estimate for `erff` cannot stand in for a full sweep. The archive must contain 23 completed unary sweeps. |
 | 120i | Bytes | Sample | None | Filtered line words and the number of complete lines processed in groups of 16 | For 15 lines the function must return zero without reading either buffer. For 17 it must process exactly 16. |
-| 120j | Bytes | Exhaustive | None | Low 32 bits of each unary return and the two `sincosf` stores | Alias the two `sincosf` destinations. Only the cosine survives the overlap guarantee. |
+| 120j | Bytes | Exhaustive | None | Low 32 bits by NaN class, both `sincosf` stores for disjoint destinations and only cosine on overlap. Hardware checks use normalized digests and a separate store comparison (CLM-120e). | Alias the destinations. Distinguish the x86 raw-word sweep in CLM-136a from digest agreement on both architectures. |
 | 120k | Bytes | Sample | None | Ordered Q4 tile output words for one or eight tokens | At eight tokens, reduce the output stride from 16 to 15 words. The disjoint-row condition no longer follows. |
 | 120l | Bytes | Sample | None | Five binary64 correlation sums and the count of valid pairs per lane | Make a lane mean infinite and then supply a missing partner. A zero-factor update can differ from skipping the row. |
 | 120m | Bytes | Sample | None | Ordered square mean and scaled binary32 row elements | Exercise an empty row in place. The mean must be +0 and the function must write no output elements. |

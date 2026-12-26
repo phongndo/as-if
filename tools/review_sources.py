@@ -8,8 +8,9 @@ from functools import cache
 from pathlib import Path
 
 if __package__:
-    from tools import lean_sources
+    from tools import leaf_contracts, lean_sources
 else:
+    import leaf_contracts
     import lean_sources
 
 
@@ -38,6 +39,39 @@ INCLUDE = re.compile(
     re.MULTILINE,
 )
 
+# Some drivers prepend a source directory to sys.path or stage scripts
+# together. Keep these search roots scoped to that package or script. A
+# checkout-wide basename search would couple unrelated modules named record.
+SEARCH_PATHS = {
+    "benchmarks/folds_arm.py": ("tests/colab",),
+    "benchmarks/numpy_accumulate": ("benchmarks",),
+    "benchmarks/pandas_windows.py": ("benchmarks/pandas",),
+    "benchmarks/scipy_ndimage": ("benchmarks",),
+    "benchmarks/timed_code.py": ("tools",),
+    "benchmarks/xla_sorts": ("benchmarks",),
+    "tests/colab": ("benchmarks",),
+    "tests/cross": ("tools", "kernels/tpu"),
+    "tests/inference": ("benchmarks",),
+    "tests/inference/inkling": ("tools",),
+    "tests/isa": ("tools", "tests/cross"),
+    "tests/kernels": ("benchmarks", "benchmarks/duckdb", "tools"),
+    "tests/machine": ("tools",),
+    "tests/morphology_bits.py": ("benchmarks/scipy_ndimage",),
+    "tests/ndimage_zoom.py": ("benchmarks",),
+    "tests/rank_lines.py": ("benchmarks/rank_lines",),
+    "tools/certify_readout.py": ("benchmarks",),
+    "tools/check_readout_bindings.py": ("benchmarks",),
+    "tools/hlo64.py": ("kernels/tpu",),
+}
+
+
+def is_source(path: Path) -> bool:
+    return path.suffix in SOURCES or path == leaf_contracts.TABLE
+
+
+def source_directory(name):
+    return not name.startswith(".") and name != "build"
+
 
 def includes(root: Path, path: Path, index):
     """Resolve literal includes without invoking a compiler or evaluating macros.
@@ -63,7 +97,7 @@ def includes(root: Path, path: Path, index):
 def native_index(root: Path):
     files = defaultdict(list)
     for folder, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "build"]
+        dirs[:] = [d for d in dirs if source_directory(d)]
         for filename in names:
             if Path(filename).suffix in NATIVE:
                 files[filename].append((Path(folder) / filename).relative_to(root))
@@ -73,7 +107,8 @@ def native_index(root: Path):
 def python_modules(path: Path):
     """Yield possible module paths, including imports in conditional branches.
 
-    Consider the script directory and checkout root for absolute names.
+    Consider the script directory, checkout root and reviewed search
+    paths for absolute names. Relative names stay within their package.
     A from-import can name a module in a package or an attribute in a file.
     The caller keeps existing local files only.
     """
@@ -95,7 +130,11 @@ def python_modules(path: Path):
 
 
 def candidates(root: Path, path: Path):
-    if path.suffix == ".lean":
+    if path == leaf_contracts.TABLE:
+        for contract in leaf_contracts.read(root).values():
+            yield contract.source
+            yield contract.proof
+    elif path.suffix == ".lean":
         for module in lean_sources.imports(root / path):
             package = module.partition(".")[0]
             if package in {"AsIf", "AsIfReal"} and all(
@@ -104,10 +143,12 @@ def candidates(root: Path, path: Path):
                 library = Path("real") if package == "AsIfReal" else Path()
                 yield library / (module.replace(".", "/") + ".lean")
     elif path.suffix == ".py":
+        extra = SEARCH_PATHS.get(str(path), SEARCH_PATHS.get(str(path.parent), ()))
+        absolute = (path.parent, Path(), *map(Path, extra))
         for level, name in python_modules(root / path):
             if level > len(path.parents):
                 continue
-            bases = (path.parents[level - 1],) if level else (path.parent, Path())
+            bases = (path.parents[level - 1],) if level else absolute
             for base in bases:
                 module = base.joinpath(*name.split("."))
                 yield module.with_suffix(".py")
@@ -117,19 +158,18 @@ def candidates(root: Path, path: Path):
                     yield package / "__init__.py"
 
 
-def import_paths(
-    root: Path, changed: Path, cited: set[Path]
-) -> dict[Path, tuple[Path, ...]]:
-    """One shortest path from a cited source to a changed file or directory.
+def graph(root: Path, cited: set[Path]) -> dict[Path, tuple[Path, ...]]:
+    """Read each reachable source once for both the inventory and impact report.
 
-    Follow Lean and Python imports and quoted native includes reachable
-    from the register. This is a review aid. Conditional code may be
-    unused and generated sources or custom loaders can add other inputs.
+    This is a static approximation. Conditional code may be unused and
+    generated sources or custom loaders can add other inputs.
     """
     root = root.resolve()
 
     @cache
     def local(file):
+        if not all(source_directory(d) for d in file.parent.parts):
+            return False
         path = root / file
         return path.is_file() and path.resolve() == path
 
@@ -137,26 +177,47 @@ def import_paths(
     def index():
         return native_index(root)
 
-    users: dict[Path, list[Path]] = defaultdict(list)
-    paths = {}
+    edges = {}
     todo = deque(sorted(cited))
     visited = set(cited)
     while todo:
         path = todo.popleft()
-        if path == changed or changed in path.parents:
-            paths[path] = (path,)
         dependencies = (
             includes(root, path, index())
             if path.suffix in NATIVE
             else candidates(root, path)
         )
-        for dep in sorted(set(dependencies)):
-            if not local(dep):
-                continue
-            users[dep].append(path)
+        edges[path] = tuple(dep for dep in sorted(set(dependencies)) if local(dep))
+        for dep in edges[path]:
             if dep not in visited:
                 visited.add(dep)
                 todo.append(dep)
+    return edges
+
+
+def reachable(edges, files) -> list[Path]:
+    """The direct files and all their dependencies, including cycles only once."""
+    seen = set(files)
+    todo = list(seen)
+    while todo:
+        for dep in edges.get(todo.pop(), ()):
+            if dep not in seen:
+                seen.add(dep)
+                todo.append(dep)
+    return sorted(seen)
+
+
+def import_paths(
+    root: Path, changed: Path, cited: set[Path]
+) -> dict[Path, tuple[Path, ...]]:
+    """One shortest path from a cited source to a changed file or directory."""
+    users: dict[Path, list[Path]] = defaultdict(list)
+    paths = {}
+    for path, dependencies in graph(root, cited).items():
+        if path == changed or changed in path.parents:
+            paths[path] = (path,)
+        for dep in dependencies:
+            users[dep].append(path)
 
     pending = deque(sorted(paths))
     while pending:

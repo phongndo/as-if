@@ -15,9 +15,11 @@ distinguishes the code in a theorem from the code in a measurement.
 |---|---|---|
 | [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
 | [Can the proof predict a minimum test suite?](#verify-a-table-through-its-products) | A change that passes each test except one, then a lower bound against all strategies | Testing different code or only the final output changes the question |
+| [Can one read stand for several?](#try-to-split-one-operand) | The same IR checked for poison and translated to a Boolean function | A masked answer can hide a wrong bit |
 | [How costly is lost information?](#count-mistakes-after-discarding-the-input) | Three norm inputs with the same wider sum and root | A search that skips an input may still match every emitted result |
 | [What does a device result reveal?](#change-the-public-information) | Raw NaN words from independent sweeps on two GPUs | Agreement after normalizing NaNs could hide a collision |
 | [What can a test report hide?](#recover-a-test-suite-from-its-answers) | A policy pair that only a per-entry verdict can distinguish | A test that never ran can look like a pass |
+| [Can a length check certify itself?](#try-to-fool-a-length-check) | A wrong return that passes every mask test | Assuming a legal responder can exclude the error we meant to detect |
 | [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
 | [Can a proof reach the linked library?](#from-linked-instructions-to-correct-rounding) | A call from entry to return on each CPU model | The instruction models and external calls are trusted |
 | [Can parallel addition preserve an ordered result?](#recovering-a-serial-result-after-parallel-addition) | A three-term counterexample and a bound in representable steps | Rejected rows can erase the entire gain |
@@ -75,10 +77,39 @@ Apply the argument on the accepting path of an adaptive test. The
 [same reasoning](../AsIf/Semantics/Verification.lean) covers fixed
 certificates and adaptive verification.
 
+The top-bit change also touches the leading zero word. Try fixing it.
+The [restricted-table proof](reduction-windows.md#what-if-the-leading-zeros-are-known)
+constructs alternatives entirely inside the remaining bits. It still
+needs a fourth probe, even if the first three are chosen adaptively.
+
 Now inspect the [C boundary](reduction-windows.md#from-typed-c-to-an-experiment).
 Removing the conditional shift leaves the modeled answers unchanged
 and breaks a source precondition. Even testing every possible operand
 for equality in that model cannot discharge this obligation.
+
+## Try to split one operand
+
+Take `+0 / (y − +0) > ½` with an ordered comparison. Which choice of
+`y` could make it true? A nonzero denominator gives a signed zero. With
+zero or NaN the comparison fails. Now give one read of `y` the value
+−1 and the other +1 in [the transformed program](refinement.md#when-a-second-freeze-changes-the-result).
+
+```sh
+python3 -BO tools/claims.py --show 145c
+make frozen-proof
+```
+
+Inspect `bad_difference` in `build/CheckFrozen.lean`. Its first conjunct
+evaluates the changed expression to true. Its second excludes that answer
+for every legal source choice. The [masked query](../tests/llvm/evidence/frozen.json)
+still passes because a defined wrong bit becomes zero under the mask.
+
+Compare `bad_residual`. Taking a sign from +∞ and a magnitude from −1
+produces +1. Why is this a counterexample only if the caller restricts
+the denominator? Read the [closure condition](../AsIf/Semantics/Frozen.lean)
+before deciding. Then try to replace the second source read with the
+first in the difference theorem. Its defined-word proof still works.
+The [audit](../tests/llvm/AuditFrozen.lean) must reject the altered claim.
 
 ## Count mistakes after discarding the input
 
@@ -171,8 +202,9 @@ gets the same number of public bits.
 ## Recover a test suite from its answers
 
 Start at the [corrected shift](checked-cbrt.md). Move the cast back
-across the shift at one half. Both word expressions agree. Only one
-has an admissible signed operand. This gives a natural question about
+across the shift at one half. The word calculations agree. The historical
+C shifts the signed value −1 to the left. Only the corrected expression,
+which converts it to unsigned first, has a defined shift. This leads to a question about
 test design. If we can see a pass or fail for each entry point,
 which inputs determine every such answer?
 
@@ -197,9 +229,10 @@ checks the count, least word and sum of words for each failure pattern. The numb
 yet the number of input words needed to recover them rises.
 
 Try a [policy that needs the eighth word](shift-guards.md#when-to-stop-asking).
-When only 101 fails in the pair, flipping 101 alone would change the
-joint test. Change 96 as well to keep the joint test false. This gives
-a stricter competitor. Then let extra questions enter the
+When only 101 fails in the pair, waiving 101 alone would change the
+joint test. Withdraw the waiver at 96 as well. The joint test stays
+false while the singleton at 101 changes from fail to pass. Neither
+waiver set contains the other. Then let extra questions enter the
 [small searches](guard-access.md). Some optima improve without reaching
 the sensitivity lower bound.
 
@@ -213,6 +246,23 @@ Finally run the [early-refusal test](../tests/oracle/shift_cases.py)
 on a suitable host. Try dropping a call whose answer is always pass.
 A complete-looking result vector must still fail the call counter.
 See the [reproduction guide](running.md#shift-policies).
+
+## Try to fool a length check
+
+An RVV guard produces two masks and a count. First [return one after
+computing all the masks](multi-arch.md#four-changes-the-old-driver-missed).
+The previous checker let the result decide how many lanes to test. Read
+the [reconstructed reports](../tests/cross/leaf_record.py) for both drivers
+and find the first request for which the new one rejects the count.
+
+Next give the responder a stronger contract. It must always return a legal
+length and repeat the same answer for each request. Start with request 17.
+After a reply of 16, can you predict the answer to request 30? Under the
+two [configured rules](../tests/cross/vl_policy.py) you can. Under the
+[per-call constraints](../AsIf/RISCV/VectorLength.lean) both 15 and 16
+remain possible. Check which of the [two decision trees](vector-policy.md)
+asks for that reply. The cost of testing now depends on which competitors
+the contract allows.
 
 ## Try to change the winner
 
@@ -418,6 +468,14 @@ offset. Next try using two views into a shared file. An
 [archive of shifted images](line-visibility.md) shows why distinct
 virtual addresses cannot establish independence. Finally compare complete
 SSIM and labeling calls with the release wheel and both stock builds.
+
+The [checked extension](ndimage-linked.md#application-results) beat all
+three stock baselines on both SSIM calls and on thresholding with labeling.
+The [earlier patch](ndimage-linked.md#comparison-with-the-earlier-patch)
+was faster in every main scene, even against the new copy without visit
+checks. But the earlier patch fails the [shared-mapping case](ndimage-linked.md).
+A useful next optimization must respect that storage constraint while
+closing the measured gap.
 
 ```sh
 python3 -BO benchmarks/line_codes.py

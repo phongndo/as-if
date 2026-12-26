@@ -1,9 +1,10 @@
-"""Inspect an as-if finding or check the statement, review and direct evidence."""
+"""Inspect a finding or check its statement, review, evidence and local imports."""
 
 import argparse
 import hashlib
 import re
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote
@@ -26,12 +27,22 @@ POLICY = (
     "docs/research.md",
     "docs/optimization-portfolio.md",
     "VERIFICATION.md",
+    "flake.nix",
+    "flake.lock",
+    "lean-toolchain",
+    "lakefile.toml",
+    "lake-manifest.json",
+    "real/lean-toolchain",
+    "real/lakefile.toml",
+    "real/lake-manifest.json",
     "benchmarks/README.md",
     "benchmarks/trial.py",
+    "benchmarks/pairs.py",
     "benchmarks/archives.py",
     "benchmarks/archives.sha256",
     "tools/claims.py",
     "tools/evidence_readers.py",
+    "tools/leaf_contracts.py",
     "tools/lean_sources.py",
     "tools/review_sources.py",
     "tools/links.py",
@@ -241,19 +252,38 @@ def policy_digest(root):
     return digest.hexdigest()
 
 
+def cited_sources(findings):
+    return {
+        p for f in findings.values() for p in f.files if review_sources.is_source(p)
+    }
+
+
+def file_hashes(findings, root=ROOT):
+    """Keep the graph and file contents local to a single review snapshot."""
+    edges = review_sources.graph(root, cited_sources(findings))
+
+    @cache
+    def digest(path):
+        with (root / path).open("rb") as source:
+            return hashlib.file_digest(source, "sha256").digest()
+
+    for key, finding in findings.items():
+        paths = review_sources.reachable(edges, finding.files)
+        yield key, {path: digest(path) for path in paths}
+
+
 def inventory(root=ROOT):
-    contents, rows = {}, {"POLICY": policy_digest(root)}
-    for key, finding in load(root).items():
+    rows = {"POLICY": policy_digest(root)}
+    findings = load(root)
+    for key, hashes in file_hashes(findings, root):
+        finding = findings[key]
         cells = (*finding.statement, *finding.review)
         digest = hashlib.sha256("\0".join(cells).encode())
         for reader in finding.readers:
             if reader.command != evidence_readers.ARCHIVES:
                 digest.update(reader.identity())
-        for path in finding.files:
-            if path not in contents:
-                with (root / path).open("rb") as source:
-                    contents[path] = hashlib.file_digest(source, "sha256").digest()
-            digest.update(str(path).encode() + b"\0" + contents[path])
+        for path, contents in hashes.items():
+            digest.update(str(path).encode() + b"\0" + contents)
         rows[key] = digest.hexdigest()
     return rows
 
@@ -302,7 +332,7 @@ def describe(key, finding):
 
 
 def affected(findings, path, root=ROOT):
-    """Only direct dependents. The study checks own transitive dependencies."""
+    """Only direct dependents. Use impact to include the import paths."""
     target = (root / path).resolve().relative_to(root.resolve())
     hits = [
         key
@@ -322,13 +352,7 @@ def impact(findings, path, root=ROOT):
     """Display a reason for review, without treating an import as proof use."""
     target = (root / path).resolve().relative_to(root.resolve())
     direct = affected(findings, target, root)
-    cited = {
-        p
-        for f in findings.values()
-        for p in f.files
-        if p.suffix in review_sources.SOURCES
-    }
-    paths = review_sources.import_paths(root, target, cited)
+    paths = review_sources.import_paths(root, target, cited_sources(findings))
     for key in direct:
         yield key, ()
     for key, finding in findings.items():
@@ -370,6 +394,11 @@ def main():
         help="read one finding, including its limits and challenge",
     )
     mode.add_argument(
+        "--inputs",
+        metavar="ID",
+        help="print SHA-256 hashes of this claim's files and local dependencies",
+    )
+    mode.add_argument(
         "--readers",
         action="store_true",
         help="list the claims with pinned offline readers",
@@ -400,12 +429,18 @@ def main():
                     print(key, finding.review.timing, finding.statement.claim)
         elif args.replay is not None:
             replay("CLM-" + args.replay.removeprefix("CLM-"))
-        elif args.show is not None:
-            key = "CLM-" + args.show.removeprefix("CLM-")
+        elif args.show is not None or args.inputs is not None:
+            number = args.show if args.show is not None else args.inputs
+            key = "CLM-" + number.removeprefix("CLM-")
             findings = load()
             if key not in findings:
                 raise ValueError(f"unknown claim {key}")
-            print(describe(key, findings[key]))
+            if args.inputs is not None:
+                for _, hashes in file_hashes({key: findings[key]}):
+                    for path, digest in hashes.items():
+                        print(digest.hex(), path, sep="  ")
+            else:
+                print(describe(key, findings[key]))
         elif args.affected is not None:
             findings = load()
             for key in affected(findings, args.affected):

@@ -51,11 +51,14 @@ item names an experiment or proof that could close one of those gaps.
    exceptional set that returns the same marker. Repeat the lane study
    on an Arm core from another vendor.
 
-3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves
-   `as-if`, `as-if-cuts` and the folds of `x/y` against 1 and ½ at the tested
-   constants. For the passes with a fused operation, only poison is proved.
-   *Next step* — formalize the argument that freezing each input once settles undef,
-   which those passes rest on.
+3. Which uses of an LLVM operand must agree? For a [scalar comparison](docs/refinement.md#passes-with-a-fused-operation)
+   with independent arguments, Lean reduces the choice of a source witness
+   to an equation on defined words. Alive2 checks poison separately for
+   the same fixtures. A caller that [combines two results](docs/choice-sharing.md)
+   can rule out a pair even when each result is possible in isolation.
+   *Next step* — check the joint result of two scalar calls that reuse an
+   earlier freeze. Derive which choices can be made separately from the
+   shared SSA definition and check the resulting pair against the IR.
 
 4. LLVM's conversion of loaded BF16 values. LLVM 23.1.5 can flush a
    subnormal while lowering a `freeze`. The passes decline such inputs. LLVM

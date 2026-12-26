@@ -126,6 +126,17 @@ In the other direction, refining a source can remove outcomes, so a
 previously undecidable question can become decidable. `Exact.transport`
 requires both directions of refinement to transfer a complete guard.
 
+Which choices can be made independently? Consider a compiler that
+reads the sign of one possible denominator and the magnitude of
+another. For every Boolean test to remain valid, the word assembled
+from those fields must itself be a legal source choice, unless the
+source is poison. [`Frozen.uniform`](../AsIf/Semantics/Frozen.lean)
+proves both directions. Test membership in the legal set to see why
+the condition is necessary. [`Frozen.merge`](../AsIf/Semantics/Frozen.lean)
+uses this idea for [two quotient rewrites](refinement.md#when-a-second-freeze-changes-the-result).
+An unrestricted word permits every splice. A fixed word must be
+reconstructed unchanged. A two-word set can exclude the result.
+
 Several optimizations can be composed by chaining witnesses with
 `Refines.trans`, provided the intermediate observations match. If a
 later step needs an intermediate word, an earlier proof preserving just
@@ -144,6 +155,7 @@ set of edits stays inside one class of indistinguishable inputs.
 
 | What the implementation can do | Sufficient evidence | What defeats a cheaper rule | Cost being counted |
 | --- | --- | --- | --- |
+| [Identify a vector-length rule](vector-policy.md) | Infer the capacity, then ask for the remaining ambiguous lengths | Change only one permitted reply that the shorter test never asks for | Fixed requests or worst-case adaptive requests under a named promise |
 | [Verify an unknown table](reduction-windows.md) | Determine every product slice from a few selected replies | Preserve every answer on the accepting path while changing a different one | Worst-case calls with a fixed reply format |
 | [Price the information in a test](guard-access.md) | Determine an entire verdict table using singletons or pairs | Find a sensitive bit whose value the answer still leaves open | Mean number of binary queries |
 | [Change a worst-case budget](guard-mean.md) | Identify a behavior with a fixed unknown policy and one bit per query | Force a bit to zero in the distribution, then flip it in the correctness test | Mean and maximum numbers of questions |
@@ -155,7 +167,7 @@ set of edits stays inside one class of indistinguishable inputs.
 | [Split a choice across uses](choice-sharing.md) | Share a state among positions whose values cannot be exchanged independently | An unattainable joint trace, or a missing interior rank that fresh reads can simulate | Required sharing, test sites and comparisons per fixed choice |
 | [Find the first winner after softmax](softmax-index.md) | Use the peak, then the earliest gaps that can tie, then the denominator if needed | The same peak and rounded subtotal admit different winners under a common suffix | Prefix messages with a free subtotal, or cases decidable from the peak alone |
 | [Query an exact maximum](index-search.md) | Stop when even the most favorable unqueried rival cannot win | Change the winner and a rival together, or force a strategy to pay for a probe in hindsight | Exact row probes relative to a shortest certificate |
-| [Pay different prices for probes](weighted-index.md) | Compare the cost of reading the leader with the cost of surveying rivals | Raise the leader alone, then raise it together with one rival | Expected cost over a fixed random draw compared with any certificate on that input |
+| [Pay different prices for probes](weighted-index.md) | Compare the cost of reading the leader with the cost of surveying rivals | Raise the leader alone, then raise it together with one rival | Fix the input. Compare expected cost over the choice of a correct tree with the cheapest certificate on that input |
 
 The same logical test has different costs here. A bit produced after the
 wide result is available need not be a bit one can save beforehand.
@@ -173,6 +185,16 @@ and ask for any one permitted output. Under the [environment
 condition](choice-sharing.md#exactly-which-environments-must-be-checked)
 one encoder must still work on its own. [The same argument](../AsIf/Optimizations/IndependentMessages.lean)
 transfers the lower bounds for both problems.
+
+There is an important difference between checking a proposed answer and
+identifying an unknown one. For a [stored table](reduction-windows.md)
+an adaptive checker has a specific table to accept. The [successful
+path](../AsIf/Semantics/Verification.lean) must itself exclude every change
+that matters. The same lemma applies to [buffering schedules](line-queries.md)
+and [vector lengths](vector-policy.md). To check one advertised vector mode
+under the six-mode promise, one well-chosen request suffices. To discover
+which mode is in use, even the best adaptive test sometimes needs two.
+Remove the promise and a defect can hide at any untested request.
 
 The [buffering experiment](line-visibility.md) has no arithmetic rounding
 in its lower bound. A single image can distinguish many partitions.
@@ -223,10 +245,10 @@ named modules with the kernel, and compares [executable Lean
 definitions](../tests/observations/Run.lean) with [independent
 calculations](../tests/observations/check.py). The wider
 [proof and audit](../VERIFICATION.md) also cover the imported library.
-The NaN alphabet proofs use Mathlib and run with `make proof-real`.
-`make observations` includes their independent finite checks.
-The older studies below supply other instances of the question. Their
-proofs and experiments keep their original hypotheses.
+The [Mathlib library](../real/AsIfReal.lean) contains further applications
+including the NaN alphabet, shift, reduction and vector-length results.
+Use `make proof-real` for those proofs. The [run guide](running.md)
+lists separate checks for the corresponding experiments.
 
 ## Choose the right observer
 

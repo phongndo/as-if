@@ -37,6 +37,7 @@ Inspect one finding, check the effect of an edit, or replay an archive.
 
 ```sh
 python3 -BO tools/claims.py --show 124c
+python3 -BO tools/claims.py --inputs 124c | sha256sum --check
 python3 -BO tools/claims.py --affected tests/llvm/bfone_recount.c
 python3 -BO tools/claims.py --impact AsIf/Semantics/Observation.lean
 python3 -BO tools/claims.py --impact tests/observations/trace_mean.py
@@ -54,15 +55,21 @@ with `make observations`. The worker header links the second math
 reference, vector sweeps and several other studies to the same thread
 completion check.
 
-The [source scan](tools/review_sources.py) follows both Lean libraries
-and static Python imports from the script directory or checkout root.
-For quoted native includes, it tries the sibling path first. If absent
-it reports matching path suffixes in the source tree, including ambiguous
-matches that could be selected by different compiler options. It never
-builds or runs the sources. Unused imports and inactive branches can
-appear. Macros, generated headers, dynamic loads and external files can
-introduce other dependencies. Inspect the actual statements, compiler
-flags and call sites before deciding what to rerun.
+`--inputs` lists the current SHA-256 and path of each file that contributes
+to a finding's digest. The pipeline above checks those files against the
+current snapshot. Compare with the saved inventory using `make claim-review`.
+A change to a shared input can affect many otherwise unchanged statements.
+
+The [source scan](tools/review_sources.py) follows imports in both Lean
+libraries, static Python imports and quoted native includes. It recognizes
+[the leaf table](tools/leaf-contracts.txt) as a list of assembly and Lean
+sources. Python searches include the script directory, checkout root and
+explicit extra roots scoped to particular drivers. For quoted includes it
+tries siblings first, then matching suffixes, including ambiguous matches.
+It never builds or executes those sources. Unused imports and inactive
+branches can appear. Macros, generated headers, data read by name,
+custom loaders and external files can introduce other dependencies. Check
+the actual build, statements and call sites before deciding what to rerun.
 
 `--readers` lists findings with offline checks. In the last example,
 `--replay` first verifies the review index and the
@@ -152,8 +159,9 @@ corresponding change. Run `make claim-review` again. The unit job runs the
 same check and tests it on damaged inputs.
 
 The inventory detects edits to the register rows, classifications, challenges,
-directly linked evidence files and assigned readers, including their arguments
-and expected outputs. A separate `POLICY` entry covers the
+linked evidence files, assigned readers and the local dependencies found
+by the source scan. It also covers the arguments and expected outputs of
+those readers. A separate `POLICY` entry covers the
 register and index outside individual rows, [shared method](docs/methodology.md),
 this review procedure, the [benchmark protocol](benchmarks/README.md),
 [trial runner](benchmarks/trial.py) and the [shared archive check](benchmarks/archives.py)
@@ -162,8 +170,8 @@ archive changes that shared entry. A change to a cited file or assigned
 reader also marks each dependent finding. Both checks must pass before
 replay. When the shared entry changes, check which claims rely on the
 changed convention. A digest cannot check the truth of prose, infer
-a call graph or grant independent approval. The study checks still have to
-cover transitive dependencies. A new classification that claims a proved
+a call graph or grant independent approval. Each study must still check the actual
+inputs of the build or run. A new classification that claims a proved
 timed path needs a check of the actual artifacts above before the index can
 accept it.
 
@@ -178,16 +186,30 @@ breaks the contract, although the error is tiny.
 | What is the contract? | All binary32 words, nearest rounding with ties to even, including subnormals, signed zeros and infinities. A NaN is quieted and keeps its sign and high payload bits. Exception flags are not covered. |
 | What is proved? | [`BF16Row.correct`](AsIf/X86/BF16Row.lean) states that the 316-byte routine returns and writes the specified bytes, under its argument, memory and [instruction-model](docs/x86.md) assumptions. |
 | Which linked executables contain the bytes? | `make row-text` compares the Lean literal, object, linked and mapped code of the packed, ISA and schedules tests. A timing claim also needs evidence about dispatch in the benchmark. |
-| Does the hardware agree? | `make cpu-all packed-all` runs every binary32 word on the host CPU. `make gpu-isa` compares one RADV binary, which is what the driver reports rather than what the GPU fetches. |
+| Does the hardware agree? | `make cpu-all packed-all` runs every binary32 word on the host CPU. `make gpu-capture` compares [the binary reported by RADV](tools/check_radv.py). Instruction fetch on the GPU is unobserved. |
 
-On Linux x86-64, in the development shell:
+The [masked conversion study](docs/bf16-masked.md#what-the-clock-measures)
+goes one step further. [CLM-133c through CLM-133e](docs/claim-register.md#least-active-reads-after-a-bf16-conversion)
+follow the two routines into a timed process. The [dispatch check](benchmarks/row_dispatch.py)
+compares mapped code with the [recorded bytes](benchmarks/evidence/row-dispatch.json)
+and checks which routine the loop called. Two routines can write identical
+outputs while having different costs. The [swap test](benchmarks/test_row_study.py)
+exercises exactly this failure.
+
+Run the following checks in the development shell on Linux x86-64.
 
 ```sh
 make doctor proof replay
 make x86-text row-text cpu-all
 make packed packed-all   # needs AVX-512 BF16
-make gpu-isa             # needs a supported AMD GPU with RADV
+make gpu-evidence        # replay the RADV archive
+make gpu-capture         # live, requires the pinned RADV device and Mesa 26.3.1
 ```
+
+The [live target](kernels/targets.mk) also runs `gpu-isa`, which checks
+a sample and the presence of a termination instruction. The
+[binary comparison](tools/check_radv.py) requires RAPHAEL_MENDOCINO.
+Use `gpu-all` for the additional complete word sweep.
 
 `make proof` builds the proofs and checks their axioms. `make replay` checks
 them again with a separate process that trusts only the Lean kernel.

@@ -162,8 +162,8 @@ pass its defect names and a new directory.
 
 ## Cross-CPU probes
 
-Each QEMU command takes under 10 s once the shell is built. See
-[the interpretation](cross-audit.md).
+The [word probe](cross-audit.md) and [leaf comparisons](multi-arch.md#execution-under-qemu)
+use the cross shell. Run the archived checks in the default shell.
 
 ```sh
 nix develop .#cross --command bash tests/cross/run-rvv.sh
@@ -171,11 +171,28 @@ nix develop .#cross --command python3 -B tests/cross/leaves.py
 bash tests/cross/native.sh                   # AVX-512F x86-64 or AArch64
 ```
 
-Append `zen5` or `m5` to the last command to compare with that machine's recorded
+Append `zen5` or `m5` to the native command to compare with that machine's recorded
 words. Initial FP state and NaN propagation can legitimately differ. For the
 [TwoSum](addition-errors.md) and [TwoProd](product-errors.md) bytes run
 `make eft-twosum-text eft-twoprod-text`. `make eft-twosum-abs-text` needs
 AVX-512DQ.
+
+```sh
+python3 -BO tests/cross/leaves.py --test      # reports and plans only
+python3 -BO tests/cross/leaf_record.py        # all retained trials, no QEMU
+make portable-objects                         # instantiate each ELF execution theorem
+make proof-real                               # includes the vector-length strategies
+```
+
+For the [focused policy check](vector-policy.md) after the Mathlib build,
+run `python3 -BO tests/cross/vector_policy.py`. To reacquire the archive,
+start from committed inputs with `08753d34` available in the local Git
+history and `build/cross/leaves.json.gz` absent. Run
+`nix develop .#cross --command python3 -B tests/cross/leaf_run.py`.
+It adds comparisons with the previous C driver to the current runs.
+It writes only the build copy. Inspect the sources, flags, images,
+outputs and status codes before accepting a new archive. A fresh run
+has its own timestamps. The live `leaves.py` command needs no history.
 
 ## Conversion and machine code
 
@@ -207,6 +224,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [FMA rounding](odd.md) | `make odd-proof odd-shapes odd-native odd-isa` |
 | [Single rounding](bfone.md) | `make bfone-census bfone-precision bfone-replay bfone-shapes bfone-native bfone-isa` |
 | BF16 packing and loads | `make bfloat-pack bfloat-load` |
+| [Frozen comparisons](refinement.md#follow-one-ir-module-through-both-checks) | `python3 -BO tests/llvm/frozen_record.py` checks the record offline. `make frozen-proof` regenerates the IR, checks the proof statements and replays them. The [solver command](refinement.md#when-a-second-freeze-changes-the-result) uses `.#alive`. |
 | [Undefined values](refinement.md), an hour on 14 cores | `make plugin`, then `nix develop .#alive --command python3 -B tests/llvm/refine.py --seconds 600` |
 | The same for the other passes, with z3 or Bitwuzla | the same with `refine_passes.py`. `--solver bitwuzla` selects the second solver, and `--only REGEX` some queries |
 | [Lowering faults in LLVM](compiler-audit.md) | `make llvm-lowering math-contracts` |
@@ -338,6 +356,18 @@ also remains available.
 make oracle-vector-controls
 python3 -BO tests/oracle/vector_record.py --sweep 24
 make oracle-coverage
+```
+
+For the [`atanhf` coefficient experiment](math-audit.md#four-errors-missed-by-two-test-suites),
+the first command checks the archived runs offline. The rest need
+x86-64-v4. The last command needs committed inputs and a new output path.
+Six workers put the four expected failures in separate diagnostics.
+
+```sh
+python3 -BO tests/oracle/vector_fault.py
+make oracle-vector-regression
+python3 -B tests/mutations.py vector-coefficient atanh-packets
+python3 -BO tests/oracle/vector_fault.py --sweep 6 --output build/vector-fault.json
 ```
 
 `make oracle-port-controls` runs the CPU comparison controls for

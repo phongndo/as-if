@@ -74,7 +74,7 @@ include the remaining tests for each recipient.
 | [Cube roots](cbrt.md) | Comparisons and values of `cbrt` |
 | [Exponentials and logarithms](explog.md) | Preimages of monotone functions |
 | [Activation gates](actgate.md) | Comparisons of sigmoid, tanh, erf and SiLU with a constant |
-| [Undefined values](refinement.md) | Whether the passes refine LLVM IR for undef and poison |
+| [Undefined values](refinement.md) | When splitting a frozen operand preserves the result, and which errors a check for poison misses |
 | [LLVM pass audit](compiler-audit.md) | Where the passes or LLVM's lowering went wrong |
 | [LLVM `freeze` report](upstream/llvm-bf16-freeze.md) | Why LLVM changes a frozen BF16 value, as a draft issue |
 | [LLVM `fnmadd` report](upstream/llvm-aarch64-fnmadd.md) | Why `-fma(a, b, c)` loses the sign of a zero on AArch64. LLVM has an issue for it |
@@ -102,7 +102,7 @@ include the remaining tests for each recipient.
 | [Two exp2 inputs](exp2-rounding.md) | How a binary64 reference hid two errors |
 | [Normal CDF](gaussian-rounding.md) | Certificates from rational approximations |
 | [Vector exponential](vector-exp.md) | Matching glibc's scalar `expf` in a vector |
-| [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | Correct rounding of every input in vectors, without a rounding test |
+| [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | Agreement with the scalar references in the tested vector lanes |
 | [Small-angle sinπ](tiny-sinpi.md) | How far one multiplication is enough |
 
 ## Error-free pairs
@@ -198,6 +198,7 @@ include the remaining tests for each recipient.
 | [GPU shader](gpu.md) | The same for SPIR-V and one RADV binary |
 | [Arm, RISC-V and others](multi-arch.md) | Which targets are modeled and run |
 | [Cross-CPU audit](cross-audit.md) | Where equivalence between CPUs stops |
+| [Vector lengths](vector-policy.md) | Which replies distinguish the configured rules and which tests a legal alternative can fool |
 | [Apple Silicon](apple-silicon.md) | NEON and Metal drivers |
 | [Accelerators](accelerators.md) | CUDA and TPU runs and their limits |
 | [Math functions on NVIDIA GPUs](ptx.md) | What did a GPU compute from the tracked PTX, and on which inputs? |

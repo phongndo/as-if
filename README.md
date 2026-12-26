@@ -40,11 +40,12 @@ the generator state after a call or the memory a function leaves behind.
 
 ## Evaluate a finding
 
-Start with its [claim and assumptions](docs/claim-register.md). The
-[coverage index](docs/claim-coverage.md) identifies the object proved,
-the domain tested, the timing evidence and a specific challenge for each
-claim. The [counterexamples](docs/review.md) include failures in the
-checkers themselves.
+Choose a claim in the [register](docs/claim-register.md) and
+[inspect its evidence](VERIFICATION.md#reviewing-a-finding). The
+[coverage index](docs/claim-coverage.md) gives the object proved, the
+domain tested and the timing evidence for each claim. Try to break the
+argument with a [counterexample](docs/review.md). Several exposed
+errors in the checkers themselves.
 
 To follow a result into a real system, trace a [linked executable](docs/machine-code.md),
 inspect a [compiler rewrite](docs/ordered-llvm.md) or examine a
