@@ -360,6 +360,12 @@ where the integer sum is 2050. -/
 theorem sharp : serial binary16 0 (ofInt binary16 2048) [ofInt binary16 1, ofInt binary16 1] =
       ofInt binary16 2048 ∧ ofInt binary16 2048 ≠ ofInt binary16 2050 := by decide +kernel
 
+/-- A one-sided upper bound misses the same failure on negative inputs. -/
+theorem negative_limit :
+    serial binary16 0 (ofInt binary16 (-2048)) [ofInt binary16 (-1), ofInt binary16 (-1)] =
+      ofInt binary16 (-2048) ∧ ofInt binary16 (-2048) ≠ ofInt binary16 (-2050) := by
+  decide +kernel
+
 /-- Zero must start positive. From negative zero the loop can keep it. -/
 theorem negative_start : serial binary16 0 0x8000 [0x8000] = 0x8000 ∧
     ofInt binary16 0 = 0 := by decide +kernel

@@ -14,6 +14,18 @@
 
 enum { Products = 255 * 255 + 1, Exponents = 540 };
 static uint32_t pairs[Products][Exponents];
+static uint8_t tag[65536];
+static uint16_t representative[55];
+
+// Only the tag, formed before seeing either factor, may reach the repair.
+static void messages(void) {
+  for (unsigned c = 0; c < 65536; ++c) {
+    unsigned m = c & 0x7fff, g = (m + 895) / 1152;
+    tag[c] = !m || g >= 27 ? 0 : 1 + 2*g + (c >> 15);
+  }
+  for (unsigned j = 0; j < 54; ++j)
+    representative[j+1] = ((j & 1) << 15) + 128 * (9 * (j >> 1) + 2);
+}
 
 static float from_bf(uint32_t h) { float x; h <<= 16; memcpy(&x, &h, 4); return x; }
 static uint32_t bits(float x) { uint32_t w; memcpy(&w, &x, 4); return w; }
@@ -57,7 +69,8 @@ static int split(int p, int e, float *a, float *b) {
 }
 
 int main(void) {
-  uint64_t products = 0, triples = 0, double_errors = 0, rule_errors = 0;
+  uint64_t products = 0, triples = 0, double_errors = 0, rule_errors = 0, tag_errors = 0;
+  messages();
   for (int x = 1; x < 0x7f80; x++)
     for (int y = 1; y < 0x7f80; y++) {
       int ex = x >> 7, ey = y >> 7;
@@ -65,15 +78,15 @@ int main(void) {
       int t = __builtin_ctz(p);
       pairs[p >> t][(ex ? ex - 1 : 0) + (ey ? ey - 1 : 0) + t]++;
     }
-#pragma omp parallel for schedule(dynamic, 16) reduction(+ : products, triples, double_errors, rule_errors)
+#pragma omp parallel for schedule(dynamic, 16) reduction(+ : products, triples, double_errors, rule_errors, tag_errors)
   for (int p = 1; p < Products; p += 2)
     for (int e = 0; e < Exponents; e++) {
-      uint64_t n = 4ull * pairs[p][e], two = 0, one = 0;
+      uint64_t n = 4ull * pairs[p][e], two = 0, one = 0, sent = 0, visited = 0;
       float a, b;
       if (!n) continue;
       if (!split(p, e, &a, &b)) abort();
       double exact = (double)a * (double)b;
-#pragma omp simd reduction(+ : two, one)
+#pragma omp simd reduction(+ : two, one, sent, visited)
       for (uint32_t c = 0; c < 65536; c++) {
         double z = from_bf(c), s = exact + z, t = s - exact;
         double rest = (exact - (s - t)) + (z - t);
@@ -82,18 +95,31 @@ int main(void) {
         w += (rest != 0 && !(w & 1)) * ((rest > 0) == (s > 0) ? 1 : -1);
         uint32_t want = s == 0 ? 0 : to_bf(w), r = bits(fmaf(a, b, from_bf(c)));
         uint32_t finite = (c & 0x7fff) < 0x7f80;
+        visited += finite;
         two += finite & (twice(r) != want);
         one += finite & (once(r, c) != want);
+        sent += finite & (once(r, representative[tag[c]]) != want);
       }
       products += n;
-      triples += n * 65280;
+      triples += n * visited;
       double_errors += n * two;
       rule_errors += n * one;
+      tag_errors += n * sent;
     }
-  // A zero product adds nothing, so neither path can err.
-  uint64_t all = 65280ull * 65280 * 65280;
-  if (triples + (65280ull * 65280 - products) * 65280 != all) abort();
+  // Count the omitted zero factors independently. Both signs of zero are
+  // finite, and the four pairs with two zero factors occur in both sets.
+  // Their sums are representable in both formats, including signed zero.
+  const uint64_t finite = 2 * 0x7f80, nonzero = finite - 2;
+  const uint64_t zero_pairs = 2 * finite + 2 * finite - 4;
+  const uint64_t all = finite * finite * finite;
+  if (products != nonzero * nonzero || triples + zero_pairs * finite != all) {
+    fprintf(stderr, "BF16 FMA coverage mismatch: %llu nonzero-product pairs, "
+                    "%llu weighted finite triples\n",
+            (unsigned long long)products, (unsigned long long)triples);
+    return 1;
+  }
   printf("BF16 FMA recount triples=%llu double-rounding errors=%llu one-FMA errors=%llu\n",
          (unsigned long long)all, (unsigned long long)double_errors, (unsigned long long)rule_errors);
-  return double_errors != 732836715056ull || rule_errors != 0;
+  printf("BF16 FMA addend-only 55-message errors=%llu\n", (unsigned long long)tag_errors);
+  return double_errors != 732836715056ull || rule_errors != 0 || tag_errors != 0;
 }

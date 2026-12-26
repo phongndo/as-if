@@ -465,6 +465,11 @@ def fixtures():
                 ("bad_nonzero", "icmp ne", "icmp ult", 0x42E8, 0x62D0, 0x010A),
                 ("bad_sign", ", -2147483648", ", 0", 0x3FC0, 0x3F83, 1),
             )
+            # A changed pass can remove the very literal a negative control
+            # edits. Check the reflected lane first in that case. Use a
+            # separate module so a partial certificate cannot enter the audit.
+            if any(raw.count(case[1]) != 1 for case in cases):
+                certify("CheckBFOnePositive", [statement(expr)])
             negatives = [counterexample(raw, *case) for case in cases]
     if seen != set(specs) or len(terms) != 1 or out.count("\ndefine ") != len(seen):
         raise ValueError("missing function or unexpected expression")
