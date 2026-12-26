@@ -48,6 +48,31 @@ class PartsTests(unittest.TestCase):
         self.assertTrue(self.drive(9))
         self.assertEqual((self.out / "calls").read_text(), "01112")
 
+    def test_preserve_preflight_failure(self):
+        for manifest in ("", "not JSON", '{"status":"excluded","status":"complete"}'):
+            code = (
+                "import sys; from pathlib import Path; "
+                "p=Path(sys.argv[-1]); p.mkdir(); "
+                f"data={manifest!r}; data and (p/'manifest.json').write_text(data); "
+                "sys.exit('wrong extension')"
+            )
+            with (
+                self.subTest(manifest=manifest),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)part 0 failed without a valid manifest .*wrong extension",
+                ),
+            ):
+                run(self.out, 1, 2, 60, [sys.executable, "-c", code])
+            self.assertFalse(rejected(self.out))
+            shutil.rmtree(self.out)
+
+    def test_interrupted_part_is_not_a_completed_part(self):
+        (self.out / "0").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "part 0 has no manifest"):
+            self.drive(0)
+        self.assertFalse((self.out / "calls").exists())
+
     def test_stops_after_its_tries(self):
         self.assertFalse(self.drive(9, tries=2))
         self.assertFalse(self.drive(9, tries=2))
@@ -85,8 +110,14 @@ class PartsTests(unittest.TestCase):
         manifests, excluded = load_parts(path)
         self.assertEqual(manifests[0], manifests[1])
         self.assertEqual(excluded, [{"part": 1, "try": 0, "reason": BUSY}])
+        files = {}
         with tarfile.open(path) as tar:
-            files = {i.name: tar.extractfile(i).read() for i in tar}
+            for item in tar:
+                member = tar.extractfile(item)
+                if member is None:
+                    self.fail(f"unreadable part {item.name}")
+                with member:
+                    files[item.name] = member.read()
         name = next(n for n in files if n.startswith("1/") and n.endswith(".csv"))
         for reason, drop, change in (
             ("a part is missing", "0/", {}),

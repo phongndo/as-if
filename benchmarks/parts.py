@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import resample
-from record import load, name_ok, require, validate
+from record import load, name_ok, require, unique_fields, validate
 
 resample.use()
 
@@ -31,13 +31,13 @@ def rejected(out):
     found = []
     for path in (out / "rejected").glob("*/manifest.json"):
         part, turn = map(int, path.parent.name.split("-"))
-        m = json.loads(path.read_bytes())
+        m = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
         require(m["status"] == "excluded", f"{path.parent} was not excluded")
         found.append({"part": part, "try": turn, "reason": m["reason"]})
     return sorted(found, key=lambda r: (r["part"], r["try"]))
 
 
-def run(out, count, tries, seconds, command):
+def run(out, count, tries, seconds, command, *, host=HOST):
     """Run the missing parts. True if all are there."""
     end = time.monotonic() + seconds
     (out / "rejected").mkdir(parents=True, exist_ok=True)
@@ -45,11 +45,15 @@ def run(out, count, tries, seconds, command):
     longest = 0.0
     for part in range(count):
         manifest = out / str(part) / "manifest.json"
-        if manifest.exists():
-            status = json.loads(manifest.read_bytes())["status"]
-            require(status == "complete", f"part {part} is {status}, move it away")
         target = out / str(part)
-        while not target.exists():
+        if target.exists():
+            require(manifest.is_file(), f"part {part} has no manifest")
+            status = json.loads(manifest.read_bytes(), object_pairs_hook=unique_fields)[
+                "status"
+            ]
+            require(status == "complete", f"part {part} is {status}")
+            continue
+        while True:
             if turns[part] >= tries or time.monotonic() + longest > end:
                 return False
             begin = time.monotonic()
@@ -61,13 +65,22 @@ def run(out, count, tries, seconds, command):
                 check=False,
             )
             longest = max(longest, time.monotonic() - begin)
-            m = json.loads((target / "manifest.json").read_bytes())
+            # Setup and ABI checks can fail before a Session exists.
+            # Report their diagnostics and never interpret a partial run
+            # as a host exclusion or a completed part.
+            try:
+                m = json.loads(manifest.read_bytes(), object_pairs_hook=unique_fields)
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    f"part {part} failed without a valid manifest (exit {code.returncode})\n"
+                    f"{code.stderr[-2000:]}"
+                ) from exc
             if code.returncode == 0:
                 require(m["status"] == "complete", f"part {part} is {m['status']}")
                 print(f"part {part}: {len(m['runs'])} comparisons", flush=True)
                 break
             reason = m.get("reason", "")
-            if m["status"] != "excluded" or not reason.startswith(HOST):
+            if m["status"] != "excluded" or not reason.startswith(host):
                 raise ValueError(f"part {part} failed\n{code.stderr[-2000:]}")
             target.rename(out / "rejected" / f"{part}-{turns[part]}")
             turns[part] += 1
@@ -93,16 +106,20 @@ def save(out, count, path, check=validate):
             tar.addfile(item, io.BytesIO(files[name]))
 
 
-def load_parts(path, check=validate):
+def load_parts(path, check=validate, *, host=HOST):
     """The validated manifests of all parts in order, and the excluded ones."""
     parts, excluded = {}, None
     with tarfile.open(path, mode="r:gz") as source:
         for item in source:
             require(item.isfile(), f"{path}: {item.name} is no file")
-            data = source.extractfile(item).read()
+            member = source.extractfile(item)
+            if member is None:
+                raise ValueError(f"{path}: unreadable part {item.name}")
+            with member:
+                data = member.read()
             if item.name == "rejected.json":
                 require(excluded is None, "two lists of excluded parts")
-                excluded = json.loads(data)
+                excluded = json.loads(data, object_pairs_hook=unique_fields)
                 continue
             number, _, name = item.name.partition("/")
             require(
@@ -115,7 +132,7 @@ def load_parts(path, check=validate):
     require(sorted(parts) == list(range(len(parts))) and parts, "a part is missing")
     require(
         excluded is not None
-        and all(r["part"] in parts and r["reason"].startswith(HOST) for r in excluded),
+        and all(r["part"] in parts and r["reason"].startswith(host) for r in excluded),
         "invalid list of excluded parts",
     )
     return [check(parts[i]) for i in range(len(parts))], excluded
