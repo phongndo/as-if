@@ -16,7 +16,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -55,7 +55,17 @@ COMMON = [
     "-fno-vectorize",
     "-fno-slp-vectorize",
 ]
-TARGETS = {
+
+
+class Target(TypedDict):
+    flags: str
+    sources: list[Path]
+    cpus: list[str]
+    swap: dict[str, str]
+    edits: int
+
+
+TARGETS: dict[str, Target] = {
     "riscv64": {
         "edits": 180,
         "flags": "--target=riscv64-linux-gnu -march=rv64gcv -mabi=lp64d -msmall-data-limit=0 -mno-relax",
@@ -136,6 +146,15 @@ def report(where, output, status, expected=None):
 
 def check_reports():
     """Negative controls need no cross compiler or emulator."""
+    if set(TARGETS) != {"riscv64", "aarch64"}:
+        raise ValueError("incomplete cross-target matrix")
+    if {
+        k: [(row[0], row[1]) for row in rows] for k, rows in WIDTH_CONTROLS.items()
+    } != {
+        "riscv64": [("axpby", 1), ("rmsnorm_sq", 2)],
+        "aarch64": [("rmsnorm_sq", 0)],
+    }:
+        raise ValueError("unexpected strip controls")
     clean = "".join(f"{name} 00000000\n" for name in sorted(LEAVES))
     changed = clean.replace("rmsnorm_sq 00000000", "rmsnorm_sq 00000001")
     expected = "rmsnorm_sq"
