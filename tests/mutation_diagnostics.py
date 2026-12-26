@@ -111,6 +111,16 @@ expect(
 )
 expect(
     "observation-oracles",
+    "reflect-uniform",
+    r"ValueError: one output, two signatures",
+)
+expect(
+    "observation-oracles",
+    "strip-too-wide",
+    r"ValueError: wrong safe strip",
+)
+expect(
+    "observation-oracles",
     "line-optimist",
     r"ValueError: adaptive n=3 m=2 d=1 p=0 b=0 left=1",
 )
@@ -392,7 +402,12 @@ expect("oracle-second", "hard-sigmoid", r"sigmoidf bf1964d0 got=3eb584b2 want=3e
 expect(
     "oracle-second",
     "second-accepts",
-    r"\('sweep', 1, '(\w+)', '[0-9a-f]+', '[1-9a-f][0-9a-f]*'\): status 0\n\1 inputs=65536 wrong=0 unresolved=0 signaling=0 formula=\d+ nodes=\d+",
+    # First planted error, +0 in sigmoidf. Require the entire route and
+    # boundary report, including the count of all polynomial evaluations.
+    r"\('sweep', 1, 'sigmoidf', '0', '1'\): status 0\n"
+    r"sigmoidf inputs=65536 wrong=0 unresolved=0 signaling=0 formula=0 nodes=18 "
+    r"special=0 nan_block=0 polynomial=65536 extreme=0 wave=0 "
+    r"boundaries=0 rejected=0 ties=0 tie_positive=0 tie_negative=0",
 )
 expect(
     "oracle-coverage",
@@ -896,4 +911,20 @@ def self_test():
     )
     verify("caught", hit + tail, **args)
     verify("INCONCLUSIVE", hit + tail.replace("wrong 1", "wrong 0"), **args)
+    args = {"name": "second-accepts", "target": "oracle-second"}
+    hit = (
+        "('sweep', 1, 'sigmoidf', '0', '1'): status 0\n"
+        "sigmoidf inputs=65536 wrong=0 unresolved=0 signaling=0 formula=0 nodes=18 "
+        "special=0 nan_block=0 polynomial=65536 extreme=0 wave=0 boundaries=0 "
+        "rejected=0 ties=0 tie_positive=0 tie_negative=0\n"
+    )
+    tail = end.replace("cpu", args["target"])
+    verify("caught", hit + tail, **args)
+    for wrong in (
+        hit.replace("'0', '1'", "'0', '0'"),
+        hit.replace("polynomial=65536", "polynomial=65535"),
+        hit.split(" special=")[0] + "\n",
+        hit.replace("rejected=0", "rejected=1"),
+    ):
+        verify("INCONCLUSIVE", wrong + tail, **args)
     print(f"Passed {cases} synthetic diagnostic controls.")

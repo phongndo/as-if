@@ -137,6 +137,9 @@ observation invalidates a result.
 | 132f | None | Sample | Measured | Complete structural similarity score or component labels and count, then elapsed time | Compare each photograph with all three stock builds separately. Count native helper visits, including short groups. Add labeling to the same disk filter and check whether the gain survives. |
 | 132g | None | Sample | Measured | Elapsed time on the shared test domain, split by compiler and build | Remove the visit checks. Compare with the previous patch under both compilers. Substitute identical code and include an operation that cannot reach the helper. |
 | 132h | History | Sample | None | Every output word after one in-place horizontal uniform filter | Make the first and last virtual pages refer to the same file offset. Restore distinct pages with equal initial contents. Check the fourth column after the impulse in both layouts. |
+| 132i | Model | Sample | None | Complete sequence of rounded binary32 output words across all rows of a visit | Swap outer and inner residue pairs on a length divisible by five, then test a length with gcd at most three. Try dropping the uniform-pair rule in the finite signature check. |
+| 132j | Model | Sample | None | Final physical word at each aliased destination cell after vertical strip scatter | Widen the vertical strip by one word past `cap(P, W, H)` and redirect only the second page onto the first. Compare with a width whose stock visit capacity sits below `cap`. |
+| 132k | None | Sample | None | Output words across overlapping, repeated-page, scatter and boundary cases, plus per-visit native trace counters | Run nearest-mode in-place `(32, 1024)` across both stock visits and verify `same_base` stays set after the first cursor advance. Flip the expected in-place bit or test a non-finite input. |
 
 ### Least active reads after a BF16 conversion
 

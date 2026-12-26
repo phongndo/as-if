@@ -18,6 +18,7 @@ contract says which changes the caller can detect.
 | Can a filter change its buffering? | [Observable read order](line-visibility.md) | Use two distinct views of one file with a one-row shift |
 | When should we decide what to test? | [Adaptive boundary queries](line-queries.md) | Make the extra information available only after choosing the tests |
 | Does a proved loop help its caller? | [Linked uniform filter](ndimage-linked.md) | Keep the helper bytes and change which calls reach them |
+| What must a buffered filter retain and preserve? | [Filter storage and write order](line-storage.md) | Repeat one destination page across two rows and widen the vertical scatter strip by one word |
 | When is a fallback necessary? | [Deciding a predicate on a serial mean](observed-mean.md) | Find an interval whose endpoints agree but whose interior disagrees |
 | Which uses must agree? | [Choice sharing](choice-sharing.md) | Change one dynamic choice and try to produce a bit the original loop could never return |
 | When does the peak suffice? | [Argmax after softmax](softmax-index.md) | Hold the maximum logit and its first position fixed, then change the first maximum of the probabilities |

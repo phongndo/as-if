@@ -270,6 +270,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "Choice sharing checked 40071 relation splits, 4800 threshold splits, 80910 spectra, 19913 valid of 284477 pruning cases",
         "Line visibility passed 820 layouts, 397928 final states, 24506 impulses, 1785 interval families, 24795 targets, two shifts, five counterexamples and 9 negative controls",
         "Line identification passed n=1..8, depths 0/1/2/2/3/3/3/3, 255 target probes, 43690 responses, 3280 adaptive states, 5295 fixed states and 11 negative controls",
+        "Line storage checked 102374 rows, 101238 outputs, largest fiber 10, 510 strips, 116528 layouts, 63 unsafe strips, 8634 whole-page inversions",
         "Line tradeoff passed 1680 adaptive budgets, 1524 fixed sets and 37176 residual budgets on 13116 answer classes, early advice 44+20",
         "BF16 FMA: 55 messages, 1485 collisions, 312822 threshold probes",
         (
@@ -615,8 +616,8 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "CheckBFPackRow: audited 4 certificates and 0 helpers",
     ),
     "bench-test": (
-        "Passed 108 synthetic diagnostic controls.",
-        "Verified one edit site for each of 173 defects in memory.",
+        "Passed 113 synthetic diagnostic controls.",
+        "Verified one edit site for each of 175 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),

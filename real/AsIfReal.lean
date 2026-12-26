@@ -18,6 +18,9 @@ import AsIfReal.ShiftLayer
 import AsIfReal.ShiftMean
 import AsIfReal.VectorPolicy
 import AsIfReal.VectorPolicyCount
+import AsIfReal.ReflectedCounts
+import AsIfReal.ReflectedBinary
+import AsIfReal.Scatter
 import AsIfReal.Checked32
 import AsIfReal.ProbeTransfer
 import AsIfReal.FloorSum

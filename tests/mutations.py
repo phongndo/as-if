@@ -149,6 +149,20 @@ DEFECTS = [
         "image.append(1 - image[-1])",
     ),
     Defect(
+        "reflect-uniform",
+        "observation-oracles",
+        "tests/observations/line_storage.py",
+        "if all(pair) or not any(pair):",
+        "if all(pair) and not any(pair):",
+    ),
+    Defect(
+        "strip-too-wide",
+        "observation-oracles",
+        "tests/observations/line_storage.py",
+        "1 + (d * width - 1) % page",
+        "2 + (d * width - 1) % page",
+    ),
+    Defect(
         "line-optimist",
         "observation-oracles",
         "tests/observations/line_tradeoff.py",

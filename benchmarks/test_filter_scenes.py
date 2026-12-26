@@ -7,7 +7,7 @@ from hashlib import sha256
 from types import MappingProxyType
 from unittest.mock import patch
 
-from scipy_ndimage import repeated_pages, scenes, visits
+from scipy_ndimage import repeated_pages, scatter_pages, scenes, snapshot_visits, visits
 
 
 def chunks(spec):
@@ -44,6 +44,105 @@ class FilterScenes(unittest.TestCase):
             self.assertEqual(
                 struct.unpack_from("=I", data, 14 * 4)[0], 0x3D23D70A if twice else 0
             )
+
+    def test_scatter_pages_reference(self):
+        # Independently check the page-aliasing strip criterion and last-writer
+        # replay for all four vertical scatter shapes without SciPy or mmap.
+        clipped = []
+        for case in scatter_pages.CASES:
+            gap, row = min(
+                (1 + (d * case.width - 1) % scatter_pages.P, d)
+                for d in range(1, case.height)
+            )
+            self.assertEqual((gap, row), (case.gap, case.row))
+            self.assertEqual(snapshot_visits.width(case.height, case.width), gap)
+            stock = scatter_pages.expected(case)
+
+            def replay(strip, *, clip=True, case=case):
+                src = list(
+                    struct.unpack(
+                        f"={case.height * case.width}I", scatter_pages.labels(case)
+                    )
+                )
+                words = src.copy()
+                cap = case.capacity if clip else case.width
+                for start in range(0, case.width, cap):
+                    end = min(start + cap, case.width)
+                    for col in range(start, end, strip):
+                        stop = min(col + strip, end)
+                        for r in range(case.height):
+                            for c in range(col, stop):
+                                idx = r * case.width + c
+                                val = src[idx]
+                                if 0 <= idx < scatter_pages.P:
+                                    words[idx] = words[idx + case.offset] = val
+                                elif case.offset <= idx < case.offset + scatter_pages.P:
+                                    words[idx - case.offset] = words[idx] = val
+                                else:
+                                    words[idx] = val
+                return struct.pack(f"={len(words)}I", *words)
+
+            self.assertEqual(replay(gap), stock)
+            trial = replay(gap + 1)
+            self.assertEqual(trial, scatter_pages.expected(case, gap + 1))
+            before = memoryview(stock).cast("I")[: scatter_pages.P]
+            after = memoryview(trial).cast("I")[: scatter_pages.P]
+            clipped.append(sum(a != b for a, b in zip(before, after, strict=True)))
+        self.assertEqual(tuple(clipped), (512, 204, 341, 0))
+        last = scatter_pages.CASES[-1]
+        stock_u = scatter_pages.expected(last, clip=False)
+        trial_u = scatter_pages.expected(last, last.gap + 1, clip=False)
+        before_u = memoryview(stock_u).cast("I")[: scatter_pages.P]
+        after_u = memoryview(trial_u).cast("I")[: scatter_pages.P]
+        self.assertEqual(sum(a != b for a, b in zip(before_u, after_u, strict=True)), 3)
+
+    def test_snapshot_visits(self):
+        self.assertEqual(snapshot_visits.width(1, 1025), 1025)
+        self.assertEqual(snapshot_visits.width(32, 1024), 1024)
+        self.assertEqual(snapshot_visits.width(32, 1025), 1)
+        self.assertEqual(snapshot_visits.width(32, 1028), 4)
+        self.assertEqual(snapshot_visits.width(32, 1537), 2)
+        self.assertEqual(snapshot_visits.width(128, 1280), 256)
+
+        # Nearest-mode in-place (32, 1024) falls back to two stock visits and
+        # keeps same_base=1 on both visits.
+        near = scenes.Scene((32, 1024), (1,), 5, 1, "line")
+        steps = snapshot_visits.predict(near, fallback=True, inplace=True)
+        self.assertEqual(
+            steps,
+            (
+                snapshot_visits.Visit(1, 1024, 32, 5, 31, 0, 31, 0, 0, 1),
+                snapshot_visits.Visit(1, 1024, 32, 5, 31, 31, 1, 0, 0, 1),
+            ),
+        )
+        summary = snapshot_visits.counts(steps)
+        self.assertEqual(summary, (2, 0, 32 * 1024, 0, 0))
+        summary.check([6, 0, 3 * 32 * 1024, 0, 0], 3)
+        for bad in (
+            [6, 1, 3 * 32 * 1024, 0, 0],
+            [6, 0, 3 * 32 * 1024, 0, 1],
+            [6, 0, 3 * 32 * 1024, 0, False],
+        ):
+            with self.assertRaisesRegex(ValueError, "snapshot visit"):
+                summary.check(bad, 3)
+
+        # 3D rgb and long fallback scenes stay on the stock path; 2D eligible
+        # scenes use fast visits with bounded copy counts.
+        self.assertEqual(
+            snapshot_visits.counts(snapshot_visits.predict(scenes.SCENES["rgb"])).fast,
+            0,
+        )
+        self.assertEqual(
+            snapshot_visits.counts(
+                snapshot_visits.predict(scenes.SCENES["fallback"])
+            ).fast,
+            0,
+        )
+        chart = snapshot_visits.predict(scenes.SCENES["chart"])
+        chart_counts = snapshot_visits.counts(chart)
+        self.assertEqual(chart_counts.visits, chart_counts.fast)
+        self.assertEqual(chart_counts.pixels, 2 * 1080 * 1920)
+        self.assertGreater(chart_counts.copies, 0)
 
     def test_plan(self):
         expected = {
