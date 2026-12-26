@@ -32,6 +32,10 @@ REVISIONS = (
     "2080553153f1c0927c1931bbd0eb1e16dd6a6d10",
     "57dae535a1470633fc1d41fdd409b7f3410ebb05",
 )
+ARCHIVES = {
+    REVISIONS[0]: "87cc9db4e7138969cc6f7bf018dedf955840944757baefb66e38a576a82db8c3",
+    REVISIONS[1]: "8cc074e65924d481e02829fc8f948f905553a5877d5fe350ff3c94a0541c8e29",
+}
 FIXED = {
     "erfinvf",
     "normcdfinvf",
@@ -265,9 +269,10 @@ def verify(path, scalar, *, raw=True, revision=None):
     data = gzip.decompress(path.read_bytes())
     inputs = capture.sources() if raw else earlier_sources()
     result = transcript(data, inputs, scalar, raw=raw, revision=revision)
-    print(
-        f"{path.name} batches={len(result[1])} sha256={hashlib.sha256(data).hexdigest()}"
-    )
+    digest = hashlib.sha256(data).hexdigest()
+    if revision is not None:
+        require(digest == ARCHIVES.get(revision), "changed Apple archive")
+    print(f"{path.name} batches={len(result[1])} sha256={digest}")
     return result
 
 

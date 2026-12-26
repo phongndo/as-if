@@ -10,11 +10,15 @@ import csv
 import io
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from ledgers import HERE, INDEX
 from sweep import digest, line
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.math32_history import before_shift
 
 ORACLE = Path("tests/oracle")
 SOURCES = (
@@ -91,7 +95,7 @@ def history(root):
                 if diff.returncode not in (0, 1):
                     diff.check_returncode()
                 patch.extend(diff.stdout)
-            elif data != p.read_bytes():
+            elif data != before_shift(p, p.read_bytes()):
                 raise ValueError(f"base revision differs at {p}")
             (root / p).parent.mkdir(parents=True, exist_ok=True)
             (root / p).write_bytes(data)
@@ -100,9 +104,11 @@ def history(root):
 
 
 def sources(root):
+    # The anchor in builds.json predates the unsigned cube-root shift.
+    # The current candidate object is checked separately by cbrt_shift.py.
     for p in SOURCES:
         (root / p).parent.mkdir(parents=True, exist_ok=True)
-        (root / p).write_bytes(p.read_bytes())
+        (root / p).write_bytes(before_shift(p, p.read_bytes()))
     for i, (rev, expected) in enumerate(chain()):
         if i:
             subprocess.run(
