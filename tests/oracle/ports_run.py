@@ -77,7 +77,9 @@ def commands(port, n):
         yield "clean", f"./sweep {n} erfinvf vector 3f000000", 1
     word = "80000000" if arm else "3f800000"
     yield "clean", f"./sweep {n} softsignf scalar {word}", int(arm)
-    yield "clean", f"./sweep {n} eluf scalar 7f800000", int(arm)
+    # Flipping the low bit turns +infinity into a signaling NaN.
+    # Even the scalar build compares this invalid result against itself.
+    yield "clean", f"./sweep {n} eluf scalar 7f800000", 1
     yield "clean", f"./sweep {n} softsignf signal 7f800001", 1
     if arm:
         yield "edit", f"{sweep} ../clean/scalar.o -lm -o sweep", 0
