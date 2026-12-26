@@ -1,5 +1,5 @@
-ASIF {"kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c", "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719", "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe", "tests/colab/math_core.py": "93a3e5a6f624d09f4b56f8679cd35b65bb54a1292846ba7947914877c8dccb0b", "tests/colab/nan_words.cu": "6abb72cbb6851fc543fbf15376c8de54e1b6e78540f9e6e354f9ff6243fbf04c", "tests/colab/nan_words.py": "ecfd5446a86c86f4d697e674ff81343ba77e97fa1f8947ac8a1869ef79ad161f"}
-build {"bus": "00000000:00:04.0", "commands": [["gcc", "-std=c11", "-O2", "-fno-fast-math", "-ffp-contract=off", "-fno-lto", "-mfma", "-c", "tests/oracle/candidate.c", "-o", "cpu.o"], ["nvcc", "-std=c++17", "-O3", "--fmad=false", "--ftz=false", "--prec-div=true", "--prec-sqrt=true", "-arch=sm_75", "-Xcompiler=-ffp-contract=off", "nan_words.cu", "cpu.o", "-o", "compare"], ["./compare"]], "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz", "device": "Tesla T4, 7.5, 580.82.07", "digests": {"compare": "ad360f38dfde75e891f7e6db2b0ee9cef5b4f165bc38a5ff5c30789ba4c7d0b2", "cpu.o": "d8e6f3684c020cf5d2053609be7e1dd221ed7aa1a794993ca3dff846147d3bc9", "math_core_device.h": "e1b8b814a403462e0945c8e8b85a2f0b90be0cb78815843a39440564b3e1cc36"}, "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0", "nvcc": "Build cuda_13.0.r13.0/compiler.36424714_0", "python": "3.13.18", "start": "2026-12-26T13:25:02+00:00", "sweep": "2026-12-26T13:25:24+00:00"}
+ASIF {"kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c", "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719", "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe", "tests/colab/math_core.py": "93a3e5a6f624d09f4b56f8679cd35b65bb54a1292846ba7947914877c8dccb0b", "tests/oracle/nan_packet.h": "3f8059b9f5cdedf51d12e5dead1a4c5547acf9523568000c83a8cd7ef6e4f534", "tests/colab/nan_words.cu": "05c736dd3b11da62c9eb0fc1bcd9ea941ac5e3b1273df3b1d5332f128c861d3d", "tests/colab/nan_words.py": "ecfd5446a86c86f4d697e674ff81343ba77e97fa1f8947ac8a1869ef79ad161f"}
+build {"bus": "00000000:00:04.0", "commands": [["gcc", "-std=c11", "-O2", "-fno-fast-math", "-ffp-contract=off", "-fno-lto", "-mfma", "-c", "tests/oracle/candidate.c", "-o", "cpu.o"], ["nvcc", "-std=c++17", "-O3", "--fmad=false", "--ftz=false", "--prec-div=true", "--prec-sqrt=true", "-arch=sm_75", "-Xcompiler=-ffp-contract=off", "nan_words.cu", "cpu.o", "-o", "compare"], ["./compare"]], "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz", "device": "Tesla T4, 7.5, 580.82.07", "digests": {"compare": "b08b5b9e68c3d725dbe828e308bf187208454eda4ea376fa5e56cee1f2d43745", "cpu.o": "d8e6f3684c020cf5d2053609be7e1dd221ed7aa1a794993ca3dff846147d3bc9", "math_core_device.h": "e1b8b814a403462e0945c8e8b85a2f0b90be0cb78815843a39440564b3e1cc36"}, "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0", "nvcc": "Build cuda_13.0.r13.0/compiler.36424714_0", "python": "3.13.18", "start": "2026-12-26T15:04:58+00:00", "sweep": "2026-12-26T15:05:20+00:00"}
 nan ffc00001 1 0 1 1 0 1 0 0 0 1 0 0 0 0 0 0 0 0
 domain fec00011 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0
 input ffc00001 1 1 1 1 0 1 0 0 0 1 0 0 0 0 0 0 0 0
@@ -13,8 +13,14 @@ negative-zero 80000000 1 0 0 0 0 0 0 0 0 1 0 0 0 0 1 1 1 1
 sin-plus 7f800000 1 0 0 0 0 0 0 0 0 1 1 0 0 1 0 1 0 0
 sin-minus ff800000 1 0 0 0 0 0 0 0 0 1 1 0 0 1 0 0 0 0
 sin-shared 7f800000 1 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0
+zero-fill 00000000 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+sin-hole 00000000 1 1 0 0 0 0 0 0 0 1 0 0 0 0 1 1 1 1
+last-input ffffffff 1 1 1 1 0 1 0 0 0 1 0 0 0 0 0 0 0 0
+last-output ffffffff 1 0 1 1 0 0 0 0 1 1 0 0 0 0 0 1 1 1
 duplicate 20000000 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
 runtime 0 Tesla T4 7.5 0000:00:04.0
+CUDA omitted launches checked at both endpoints
+packets cuda-sine rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=32 drop-negative=0 truncate=2
 exp2f 7f800001 16777214 0 16777214 16777214 1 16777214 0 0 0 16777212 0 0 0 0 0 0 0 0
 log2f 7f800001 16777214 0 16777214 16777214 1 16777214 0 0 0 16777212 0 0 0 0 0 0 0 0
 sinf 00000000 268435456 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
@@ -146,5 +152,5 @@ laplace_cdff 7f800001 16777214 0 16777214 16777214 1 16777214 0 0 0 16777212 0 0
 gumbel_cdff 7f800001 16777214 0 16777214 16777214 1 16777214 0 0 0 16777212 0 0 0 0 0 0 0 0
 sechf 7f800001 16777214 0 16777214 16777214 1 16777214 0 0 0 16777212 0 0 0 0 0 0 0 0
 complete
-end 2026-12-26T13:40:35+00:00
+end 2026-12-26T15:20:27+00:00
 ASIF END nan_words.py

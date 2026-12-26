@@ -8,21 +8,29 @@ runs a GPU nor assumes that a packet can switch devices between positions.
 import argparse
 import itertools
 from collections import Counter, defaultdict
-from math import comb
+from dataclasses import replace
 
+import block_message
+import public_fields
 from nan_message import Format, low, require, spaces
+from sparse_code import (
+    Choice,
+    Interval,
+    ceiling,
+    decode,
+    encode,
+    peak,
+    rank_packet,
+    solve,
+    sparse,
+    unrank_packet,
+    verify,
+)
 
 TAGS = 1 << 23
 SIGN = 1 << 31
 INF = 0x7F800000
 QUIET = 0x400000
-
-
-def sparse(b, n, r):
-    """Packets on a distinguished symbol plus b alternatives, at most r used."""
-    if r >= n:
-        return (1 + b) ** n
-    return sum(comb(n, j) * b**j for j in range(r + 1))
 
 
 def parity(bits, n, r, k):
@@ -33,56 +41,15 @@ def parity(bits, n, r, k):
     return sparse(1 << max(0, bits.payload + 1 - k), n, r)
 
 
-def ceiling(a, b):
-    return (a + b - 1) // b
-
-
 def one(q, n, labels):
     """Smallest m with q <= (labels-1)m + floor((m-1)/n)."""
     return ceiling(1 + n * q, 1 + n * (labels - 1))
 
 
-def price(d, other, n, r):
-    # Take the maximum of other**a * C(d,n-a,r-a). When a decreases
-    # by one, append a new position and increase the budget by one.
-    # Multiplying by (1+d) misses precisely the old positions using
-    # one more tag, with the new position ordinary.
-    limit = min(n, r)
-    ways = coefficient = 1
-    factor = best = other**limit
-    for i in range(1, limit + 1):
-        coefficient = coefficient * (n - limit + i - 1) * d // i
-        ways = (1 + d) * ways + coefficient
-        factor = factor // other if other else int(i == limit)
-        best = max(best, ways * factor)
-    return best
-
-
 def arbitrary(q, n, r, labels):
-    """Optimize a single public function. d tags use the ordinary label."""
-    if not n or not r or labels > q:
-        return 1
-    if labels == 1:
-        return sparse(q, n, r)
-    if r == 1:
-        return one(q, n, labels)
-    if r >= n:
-        return ceiling(q + 1, labels) ** n
-    # For a fixed largest other bucket, increasing d can only cost more.
-    # Test d=0 and the first d at which each smaller bucket becomes possible.
-    m = ceiling(q, labels - 1)
-    best = m**r
-    # Price is nondecreasing in each argument separately. Use the
-    # least d and least other over an interval as a lower bound there.
-    intervals = [(0, m - 1)]
-    while intervals:
-        lo, hi = intervals.pop()
-        if lo > hi or price(q - (labels - 1) * hi, lo, n, r) >= best:
-            continue
-        mid = (lo + hi) // 2
-        best = min(best, price(q - (labels - 1) * mid, mid, n, r))
-        intervals.extend([(lo, mid - 1), (mid + 1, hi)])
-    return best
+    plan, cert = solve(q, n, r, labels)
+    verify(q, n, r, labels, plan, cert)
+    return plan.states
 
 
 def check_public():
@@ -112,7 +79,7 @@ def check_public():
                 counts = Counter(table[1:])
                 d = counts.pop(table[0], 0)
                 require(
-                    actual == price(d, max(counts.values(), default=0), n, r),
+                    actual == peak(d, max(counts.values(), default=0), n, r)[0],
                     f"wrong price for map {table} at budget {r}",
                 )
                 best = min(best, actual)
@@ -180,29 +147,6 @@ def check_parities():
             )
     require(rows_checked == 2825, "partial parity inventory")
     return rows_checked
-
-
-def rank_packet(symbols, b, r):
-    """Rank with the last position outermost and the ordinary symbol first."""
-    value = 0
-    for i in reversed(range(len(symbols))):
-        digit = symbols[i]
-        if digit is not None:
-            require(r and 0 <= digit < b, "invalid digit or too many NaNs")
-            value += sparse(b, i, r) + digit * sparse(b, i, r - 1)
-            r -= 1
-    return value
-
-
-def unrank_packet(value, b, n, r):
-    require(0 <= value < sparse(b, n, r), "code outside alphabet")
-    out = [None] * n
-    for i in reversed(range(n)):
-        first = sparse(b, i, r)
-        if value >= first:
-            out[i], value = divmod(value - first, sparse(b, i, r - 1))
-            r -= 1
-    return out
 
 
 def tag(x):
@@ -334,6 +278,92 @@ def codecs():
     return checked
 
 
+def five_packets():
+    """Each probe alone merges the ordinary symbol with a different tag."""
+    fmt = Format(22, 8, 4)
+    e = SIGN | INF
+    packets = [(e, e)]
+    for x in (INF | QUIET, e | QUIET):
+        packets.extend(((x, e), (e, x)))
+    require(all((x & 255) == 0 for p in packets for x in p), "public labels")
+    answers = [
+        tuple(tuple(fmt.answer(x, t4=t4) for x in p) for t4 in (False, True))
+        for p in packets
+    ]
+    sizes = [len({row[i] for row in answers}) for i in range(2)]
+    require(sizes == [3, 3] and len(set(answers)) == 5, "collapsed joint answer")
+    require(len({send(p, "low")[1] for p in packets}) == 5, "shared encoder")
+
+
+def allocations():
+    checks = 0
+    # Exhaust all tag patterns in this small alphabet, including the
+    # promises r=0 and r=n, independent of the search recurrence.
+    for q in (1, 2, 4):
+        for n in range(5):
+            for r in range(n + 1):
+                for labels in range(1, q + 3):
+                    plan, cert = solve(q, n, r, labels)
+                    verify(q, n, r, labels, plan, cert)
+                    distinct = set()
+                    for tags in itertools.product([None, *range(q)], repeat=n):
+                        if n - tags.count(None) > r:
+                            continue
+                        public, m = encode(tags, q, r, plan)
+                        require(
+                            all(0 <= label < labels for label in public), "label cost"
+                        )
+                        require((tuple(public), m) not in distinct, "reused encoding")
+                        distinct.add((tuple(public), m))
+                        require(
+                            decode(public, m, q, r, plan) == list(tags),
+                            "allocation round trip",
+                        )
+                        checks += 1
+    # One small change to either half of a certificate must fail.
+    plan, cert = solve(TAGS, 32, 1, 256)
+    require(
+        (plan.d, plan.other, plan.states) == (893, 32893, 32893),
+        "wrong one-NaN allocation",
+    )
+    weak = Interval(0, cert[-1].hi, 0)
+    controls = [
+        ((TAGS, 32, 1, 256), damaged, intervals)
+        for damaged, intervals in (
+            (replace(plan, d=plan.d - 1), cert),
+            (replace(plan, states=plan.states - 1), cert),
+            (replace(plan, states=plan.states + 1), cert),
+            (plan, cert[1:]),
+            (plan, cert + cert[-1:]),
+            (plan, [weak]),
+        )
+    ]
+    controls.append(((1, 1, 1, 1), Choice(1, 100, 2), []))
+    # The larger of 6-b and b attains 6 and 4 at opposite ends, but 3
+    # inside. Neither choice of forced count covers this whole interval.
+    for a in (0, 1):
+        controls.append(((5, 1, 1, 2), Choice(2, 3, 4), [Interval(0, 4, a)]))
+    # Here a=1 is worse than both a=0 and a=2. Check all three.
+    middle, parts = solve(TAGS, 10, 2, 8)
+    require(middle == Choice(131072, 1179648, 1391570583552), "wrong middle peak")
+    controls.append(((TAGS, 10, 2, 8), replace(middle, states=middle.other**2), parts))
+    for problem, damaged, intervals in controls:
+        try:
+            verify(*problem, damaged, intervals)
+        except ValueError:
+            continue
+        raise ValueError("invalid certificate accepted")
+    # The one-exception formula cannot simply be raised to a power.
+    require(arbitrary(TAGS, 32, 8, 256) == 32892**8 < 32893**8, "budget tradeoff")
+    for k in range(12, 24):
+        for r in (0, 1, 5, 31, 32):
+            require(
+                arbitrary(TAGS, 32, r, 1 << k) == (1 + (TAGS >> k)) ** r,
+                "wide public labels",
+            )
+    return checks, len(controls)
+
+
 def default_cases():
     fmt = Format(22, 8, 4)
     require(
@@ -361,6 +391,15 @@ def default_cases():
                         for d in range(q + 1)
                     )
                     require(direct == arbitrary(q, n, r, labels), "allocation search")
+    five_packets()
+    count, rejected = allocations()
+    print(
+        f"NaN packet joint=3,3,5 general round trips={count} rejected certificates={rejected}"
+    )
+    packets, headers = block_message.self_test()
+    print(f"NaN packet block round trips={packets} escape headers={headers}")
+    programs, rounds = public_fields.self_test()
+    print(f"NaN packet causal strategies={programs} round trips={rounds}")
     cases = check_public()
     linear = check_parities()
     tested = codecs()
@@ -380,17 +419,43 @@ if __name__ == "__main__":
         metavar=("WORDS", "NANS", "BITS"),
         help="calculate both costs for a binary32 packet",
     )
+    parser.add_argument(
+        "--marked",
+        type=int,
+        metavar="TAGS",
+        help="compare public-field deadlines with this many NaNs and a known mask",
+    )
+    parser.add_argument(
+        "--explain",
+        action="store_true",
+        help="show the lower-bound intervals for --packet",
+    )
     args = parser.parse_args()
-    if args.packet is None:
+    if args.explain and not args.packet:
+        parser.error("--explain requires --packet")
+    if args.marked is not None:
+        if args.packet or not 1 <= args.marked <= 1024:
+            parser.error("--marked takes a count from 1 to 1024 without --packet")
+        for name, states in public_fields.prices(args.marked).items():
+            print(f"{name} symbols={states} bits={(states - 1).bit_length()}")
+    elif args.packet is None:
         default_cases()
     else:
         n, r, k = args.packet
         if not (1 <= n <= 1024 and 0 <= r <= n and 0 <= k <= 32):
             parser.error("expected 1 to 1024 words, a valid NaN count and 0 to 32 bits")
+        plan, certificate = solve(TAGS, n, r, 1 << k)
+        verify(TAGS, n, r, 1 << k, plan, certificate)
         for title, alphabet in (
             ("parity", parity(Format(22, 8, 4), n, r, k)),
-            ("unrestricted", arbitrary(TAGS, n, r, 1 << k)),
+            ("unrestricted", plan.states),
         ):
             bits = (alphabet - 1).bit_length()
             count = f" symbols={alphabet}" if bits <= 4096 else ""
             print(f"{title}{count} bits={bits}")
+        print(f"tags on ordinary label={plan.d} largest other bucket={plan.other}")
+        if args.explain:
+            for step in certificate:
+                print(f"b={step.lo}..{step.hi} forced={step.forced}")
+            if k:
+                print(f"b>={ceiling(TAGS, (1 << k) - 1)} forced={r}")

@@ -219,4 +219,71 @@ theorem fits_one (q p n m : Nat) :
     omega
   · rw [Nat.pow_one, Nat.sub_self, sparse_zero, Nat.mul_one]
 
+section Bounds
+
+variable {q p n r m b : Nat}
+
+/-- Restrict to min(n,r) arbitrary positions. On these positions the
+public symbol of maximal multiplicity can be repeated independently. -/
+theorem Fits.pigeonhole (ok : Fits q p n r m) (lower : (p+1)*b ≤ q) :
+    (b+1)^min n r ≤ m := by
+  obtain ⟨d,c,room,all⟩ := ok
+  rcases le_or_gt (b+1) c with big | small
+  · have last := all (min n r) (min_le_left _ _) (min_le_right _ _)
+    have one := sparse_mono (Nat.zero_le d) (n - min n r) (r - min n r)
+    rw [no_tags] at one
+    simpa only [Nat.mul_one] using
+      (Nat.mul_le_mul (Nat.pow_le_pow_left big (min n r)) one).trans last
+  have enough : b ≤ d := by
+    have := Nat.mul_le_mul_left p (show c ≤ b by omega)
+    rw [Nat.succ_mul] at lower
+    omega
+  have first := all 0 (Nat.zero_le _) (Nat.zero_le _)
+  simp only [pow_zero, one_mul, Nat.sub_zero] at first
+  have le := (sparse_length b r (min_le_left n r)).trans
+    ((sparse_mono enough n r).trans first)
+  rwa [sparse_full _ (min_le_right n r), Nat.add_comm 1] at le
+
+/-- When the other labels have enough room, reserve the ordinary
+label. The public vector reveals *all* exception positions. -/
+theorem fits_reserved (lower : (p+1)*b ≤ q) (room : q ≤ p*(b+1)) :
+    Fits q p n r m ↔ (b+1)^min n r ≤ m := by
+  constructor
+  · exact fun ok => ok.pigeonhole lower
+  intro h
+  refine ⟨0,b+1,by simpa using room,?_⟩
+  intro a hn hr
+  rw [no_tags, Nat.mul_one]
+  exact (Nat.pow_le_pow_right (Nat.succ_pos _) (le_min hn hr)).trans h
+
+/-- With no sparsity promise, optimize a single word and take the
+product. The same rule need not hold at intermediate budgets. -/
+theorem fits_full (full : n ≤ r) (lower : (p+1)*b ≤ q)
+    (upper : q < (p+1)*(b+1)) : Fits q p n r m ↔ (b+1)^n ≤ m := by
+  constructor
+  · intro ok
+    simpa only [min_eq_left full] using ok.pigeonhole lower
+  intro h
+  refine ⟨b,b+1,by rw [Nat.succ_mul] at upper; omega,?_⟩
+  intro a hn _
+  rw [sparse_full b (by omega : n-a ≤ r-a), Nat.add_comm 1 b, ← pow_add,
+    Nat.add_sub_of_le hn]
+  exact h
+
+/-- With a single label there is one class of all permitted packets. -/
+theorem fits_hidden : Fits q 0 n r m ↔ sparse q n r ≤ m := by
+  constructor
+  · rintro ⟨d,b,room,all⟩
+    have first := all 0 (Nat.zero_le _) (Nat.zero_le _)
+    simp only [Nat.zero_mul, Nat.add_zero] at room
+    exact (sparse_mono room n r).trans (by simpa using first)
+  intro h
+  refine ⟨q,0,by simp,?_⟩
+  intro a _ _
+  cases a with
+  | zero => simpa using h
+  | succ a => simp
+
+end Bounds
+
 end AsIfReal.SparseCode

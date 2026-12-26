@@ -10,7 +10,7 @@ from pathlib import Path
 import packet_capture as capture
 
 RECORD = Path("tests/oracle/evidence/packet-metal.json")
-ARCHIVE = ""
+ARCHIVE = "905ec87902092e962eb74e3d6173338b77740d66f3b323328652f9d09eae2121"
 
 
 def prediction(*, sine):
@@ -44,7 +44,8 @@ def timestamp(text):
 def read(data):
     row = json.loads(data)
     if (
-        capture.canonical(row) != data
+        type(row) is not dict
+        or capture.canonical(row) != data
         or row.keys()
         != {
             "schema",
@@ -65,6 +66,11 @@ def read(data):
         }
         or type(row["schema"]) is not int
         or row["schema"] != 1
+        or not all(
+            isinstance(row[k], str) and row[k].strip()
+            for k in row.keys() - {"schema", "commands", "sources", "binaries"}
+        )
+        or not isinstance(row["binaries"], dict)
     ):
         raise ValueError("packet schema")
     if not re.fullmatch("[0-9a-f]{40}", row["revision"]) or row[
@@ -74,18 +80,18 @@ def read(data):
     if (
         row["commands"] != [*capture.COMPILE, capture.RUN]
         or not row["compiler"].startswith("Apple clang version ")
-        or not row["cpu"].startswith("Apple M")
-        or not all(
-            isinstance(row[k], str) and row[k].strip()
-            for k in ("sdk", "os", "build", "python")
-        )
+        or not re.fullmatch(r"Apple M[1-9][0-9]*(?: [A-Za-z]+)?", row["cpu"])
+        or not re.fullmatch(r"3\.\d+\.\d+", row["python"])
     ):
         raise ValueError("packet compiler or platform")
     binaries = row["binaries"]
     if (
         binaries.keys() != {"scalar.o", "packets"}
+        or not all(
+            isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h)
+            for h in binaries.values()
+        )
         or len(set(binaries.values())) != 2
-        or not all(re.fullmatch("[0-9a-f]{64}", h) for h in binaries.values())
     ):
         raise ValueError("packet build")
     if not timestamp(row["start"]) < timestamp(row["sweep"]) < timestamp(row["end"]):

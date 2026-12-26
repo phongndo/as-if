@@ -62,6 +62,14 @@ def sparse (b : Nat) : Nat → Nat → Nat
 @[simp] theorem sparse_zero (b n : Nat) : sparse b n 0 = 1 := by
   cases n <;> rfl
 
+theorem no_tags (n r : Nat) : sparse 0 n r = 1 := by
+  induction n generalizing r with
+  | zero => rfl
+  | succ n ih =>
+    cases r with
+    | zero => rfl
+    | succ r => rw [sparse, Nat.zero_mul, Nat.add_zero, ih]
+
 theorem sparse_mono {a b : Nat} (le : a ≤ b) (n r : Nat) :
     sparse a n r ≤ sparse b n r := by
   induction n generalizing r with
@@ -72,6 +80,17 @@ theorem sparse_mono {a b : Nat} (le : a ≤ b) (n r : Nat) :
     | succ r =>
       rw [sparse, sparse]
       exact Nat.add_le_add (ih _) (Nat.mul_le_mul le (ih _))
+
+theorem sparse_length (b r : Nat) {n m : Nat} (le : n ≤ m) :
+    sparse b n r ≤ sparse b m r := by
+  induction m, le using Nat.le_induction with
+  | base => exact Nat.le_refl _
+  | succ m _ ih =>
+    cases r with
+    | zero => simp
+    | succ r =>
+      change sparse b n (r+1) ≤ sparse b m (r+1) + b * sparse b m r
+      exact ih.trans (Nat.le_add_right _ _)
 
 theorem sparse_one (b n : Nat) : sparse b n 1 = 1 + n * b := by
   induction n with

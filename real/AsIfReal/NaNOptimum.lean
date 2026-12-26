@@ -71,6 +71,33 @@ theorem magnitude_linear : LinearView magnitude := by
   simp [magnitude, diff, same, BitVec.xor_eq_zero_iff] at e
   exact Prod.ext e.1 (Prod.ext e.2.1 e.2.2)
 
+private theorem sign_iff {x y : Word} (ne : x ≠ y) :
+    diff x y = sign ↔ magnitude x = magnitude y := by
+  rcases x with ⟨a,b,c,d⟩
+  rcases y with ⟨w,z,u,t⟩
+  cases a <;> cases w <;>
+    simp [diff, sign, magnitude, BitVec.xor_eq_zero_iff] at ne ⊢ <;> exact ne
+
+/-- With a proper nonempty budget and at most 31 public bits, every
+optimal parity view makes exactly the same distinctions as magnitude.
+No assumption about which public labels it uses is required. -/
+theorem unique_partition [Fintype V] [Fintype M] (probes : Probes dev host)
+    (ok : Valid dev host v s) (lin : LinearView v) (size : card V < 2^32)
+    (pos : 0 < r) (few : r < n) (optimal : card M ≤ 2^r) (x y : Word) :
+    v x = v y ↔ magnitude x = magnitude y := by
+  by_cases ne : x = y
+  · rw [ne]
+    exact iff_of_true rfl rfl
+  rw [← sign_iff ne]
+  refine ⟨fun h => only_sign probes ok lin pos few optimal h ne, fun h => ?_⟩
+  have bad : ¬Function.Injective v := by
+    intro inj
+    have le := Fintype.card_le_of_injective v inj
+    rw [word_card] at le
+    exact Nat.not_le_of_lt size le
+  obtain ⟨a,b,e,different⟩ := Function.not_injective_iff.mp bad
+  exact lin a b x y ((only_sign probes ok lin pos few optimal e different).trans h.symm) e
+
 private def flagSign (x : Word) : Option Bool := if nan x then some x.1 else none
 
 private theorem sign_present (x : Word) : (flagSign x).isSome = nan x := by

@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.colab import bundle, math_core
 
 RECORD = Path("tests/oracle/evidence/nan-words-t4.txt")
-ARCHIVE = "c47827423948e0af6ca98c41dbfd03fa00b5df1df5c05775ccadff9b42a12ffa"
+ARCHIVE = "05034e9d00ea05df0288602c3d043cb459c6cb12aa8e5a7f8ea2cb3b92e3ad8c"
 CPU = "gcc -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto -mfma -c tests/oracle/candidate.c -o cpu.o"
 CUDA = "nvcc -std=c++17 -O3 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -arch=sm_75 -Xcompiler=-ffp-contract=off nan_words.cu cpu.o -o compare"
 RUN = "./compare"

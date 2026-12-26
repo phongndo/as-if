@@ -134,14 +134,6 @@ private theorem occupied : card (Bucket mask (some ())) = 2 := by
 private theorem empty : card (Bucket mask (mask none)) = 0 :=
   Fintype.card_eq_zero_iff.mpr ⟨by rintro ⟨a,h⟩; cases h⟩
 
-private theorem no_tags (n r : Nat) : sparse 0 n r = 1 := by
-  induction n generalizing r with
-  | zero => rfl
-  | succ n ih =>
-    cases r with
-    | zero => rfl
-    | succ r => rw [sparse, Nat.zero_mul, Nat.add_zero, ih]
-
 theorem sign_cost [Fintype M] :
     (∃ send : Pattern Bool n r → M, Lossless mask send) ↔ 2^min n r ≤ card M := by
   rw [lossless_iff]
