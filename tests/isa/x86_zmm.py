@@ -356,7 +356,7 @@ def floats(text, rng):
 
 
 def questions():
-    texts = [t for t in (TILES + MORE + BEFORE).splitlines() if t]
+    texts: list[str] = [t for t in (TILES + MORE + BEFORE).splitlines() if t]
     require(len(set(texts)) == len(texts), "an instruction twice")
     texts += [f"vbroadcasti32x4 {at - CODE - 10}(%rip), %zmm{k}" for k, at in RIP]
     lines = []
@@ -384,10 +384,12 @@ def run(binary, lines):
 
 
 def record(binary):
-    cpu = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())[1]
+    cpu = re.search(r"model name\s*: (.+)", Path("/proc/cpuinfo").read_text())
+    if cpu is None:
+        raise ValueError("missing model name in /proc/cpuinfo")
     out = run(binary, questions())
     RECORDS.write_text(
-        f"## {cpu}, Linux {platform.release()}\n" + "\n".join(out) + "\n"
+        f"## {cpu[1]}, Linux {platform.release()}\n" + "\n".join(out) + "\n"
     )
     texts = [t for t in OTHERS.splitlines() if t]
     refused = zip(texts, assemble(texts), strict=True)

@@ -10,6 +10,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+extern row_fn as_if_bf16_masked;
+
 struct kernel {
     row_fn *fn;
     const char *name;
@@ -18,6 +20,7 @@ struct kernel {
 
 static const struct kernel kernels[] = {
     {as_if_bf16_row, "row.S", 0},
+    {as_if_bf16_masked, "row_masked.S", 0},
     {packed_integer, "integer", 0}, {packed_lift, "lift", 0},
     {packed_single, "single", 0}, {packed_adaptive, "adaptive", 0},
     {packed_flush, "raw", 1},
@@ -27,6 +30,9 @@ static const struct kernel kernels[] = {
     {probe32, "probe32", 0}, {probe64, "probe64", 0}, {probe128, "probe128", 0},
 #endif
 };
+
+enum { paths = sizeof kernels / sizeof *kernels };
+static uint64_t compared[paths];
 
 /* Run the test harness itself without AVX-512. */
 static int available(void) {
@@ -41,25 +47,37 @@ static uint16_t raw_expected(uint32_t x) {
 
 static uint64_t check(const uint32_t *src, uint16_t *dst, size_t n) {
     uint64_t lost = 0;
-    for (size_t j = 0; j < sizeof kernels / sizeof *kernels; ++j) {
+    static uint16_t exact[vector_count + 32];
+    if (n > sizeof exact / sizeof *exact) exit(2);
+    for (size_t i = 0; i < n; ++i) exact[i] = (uint16_t)expected_bf16(src[i]);
+    for (size_t j = 0; j < paths; ++j) {
         struct kernel k = kernels[j];
-        memset(dst, 0xa5, n * sizeof(*dst));
+        /* Both specifications preserve sign. A skipped store cannot match
+         * either answer, even on a row whose correct result is 0xa5a5. */
+        for (size_t i = 0; i < n; ++i) dst[i] = exact[i] ^ 0x8000;
         unsigned before = _mm_getcsr();
         k.fn(src, dst, n);
         if (_mm_getcsr() != before) {
             fprintf(stderr, "%s changed MXCSR %x -> %x\n", k.name, before, _mm_getcsr());
             exit(1);
         }
+        size_t count = 0;
         for (size_t i = 0; i < n; ++i) {
             uint32_t x = src[i];
-            uint16_t want = k.flush ? raw_expected(x) : (uint16_t)expected_bf16(x);
+            uint16_t want = k.flush ? raw_expected(x) : exact[i];
             if (dst[i] != want) {
                 fprintf(stderr, "%s mxcsr=%x n=%zu i=%zu x=%08x got=%04x want=%04x\n",
                         k.name, before, n, i, x, dst[i], want);
                 exit(1);
             }
-            if (k.flush && dst[i] != expected_bf16(x)) ++lost;
+            if (k.flush && dst[i] != exact[i]) ++lost;
+            ++count;
         }
+        if (count != n) {
+            fprintf(stderr, "%s compared %zu of %zu words\n", k.name, count, n);
+            exit(1);
+        }
+        compared[j] += count;
     }
     return lost;
 }
@@ -102,8 +120,10 @@ static void guards(void) {
 /* Call the assembly symbol at arbitrary byte offsets. Keep the C variants'
  * aligned, restrict-qualified interfaces out of the overlap test. */
 extern void pack_bytes(const void *, void *, size_t) __asm__("as_if_bf16_row");
+extern void masked_bytes(const void *, void *, size_t) __asm__("as_if_bf16_masked");
 
 static void overlap(void) {
+    void (*const pack[])(const void *, void *, size_t) = {pack_bytes, masked_bytes};
     unsigned char input[2304], actual[2304], expected[2304];
     const size_t placements[][2] = {
         {0, 0}, {7, 7}, {17, 16}, {137, 1}, {1059, 3}, {1, 1041},
@@ -119,7 +139,6 @@ static void overlap(void) {
                     if (kind == 2) v = vector_word((i * 7919) % vector_count);
                     memcpy(input + a + 4*i, &v, 4);
                 }
-                memcpy(actual, input, sizeof input);
                 memcpy(expected, input, sizeof input);
                 for (size_t i = 0; i < n; ++i) {
                     uint32_t v;
@@ -127,10 +146,14 @@ static void overlap(void) {
                     uint16_t y = (uint16_t)expected_bf16(v);
                     memcpy(expected + d + 2*i, &y, 2);
                 }
-                pack_bytes(actual + a, actual + d, n);
-                if (memcmp(actual, expected, sizeof expected)) {
-                    fprintf(stderr, "pack_bytes src=%zu dst=%zu n=%zu kind=%u\n", a, d, n, kind);
-                    exit(1);
+                for (size_t p = 0; p < sizeof pack / sizeof *pack; ++p) {
+                    memcpy(actual, input, sizeof input);
+                    pack[p](actual + a, actual + d, n);
+                    if (memcmp(actual, expected, sizeof expected)) {
+                        fprintf(stderr, "overlap path=%zu src=%zu dst=%zu n=%zu kind=%u\n",
+                                p, a, d, n, kind);
+                        exit(1);
+                    }
                 }
             }
 }
@@ -159,17 +182,39 @@ static int all(void) {
             src[i] = (uint32_t)(base+i) * 0x9e3779b9u + 0xa5c3e129u;
         lost += check(src, dst, batch);
     }
+    for (size_t j = 0; j < paths; ++j) {
+        if (compared[j] != (UINT64_C(1) << 32)) {
+            fprintf(stderr, "%s compared %" PRIu64 " words\n", kernels[j].name, compared[j]);
+            return 1;
+        }
+    }
+    if (lost != 2 * (0x800000 - 0x8001)) {
+        fprintf(stderr, "unexpected raw hardware disagreements: %" PRIu64 "\n", lost);
+        return 1;
+    }
     printf("Packed: all 4294967296 words; raw hardware differs from exact on %" PRIu64 "\n", lost);
-    return lost != 2 * (0x800000 - 0x8001);
+    return 0;
 }
 
 int main(int argc, char **argv) {
     extern const unsigned char as_if_bf16_row_end[];
+    extern const unsigned char as_if_bf16_masked_end[];
     if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_row"))
         return dump_live_text((uintptr_t)as_if_bf16_row, (uintptr_t)as_if_bf16_row_end);
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_masked"))
+        return dump_live_text((uintptr_t)as_if_bf16_masked, (uintptr_t)as_if_bf16_masked_end);
     if (!available()) {
         puts("Packed: skipped (requires AVX-512 F/DQ/BW/VL/BF16 and BMI2)");
         return argc == 1 ? 0 : 2;
+    }
+    unsigned row = 0, masked = 0;
+    for (size_t j = 0; j < paths; ++j) {
+        row += kernels[j].fn == as_if_bf16_row;
+        masked += kernels[j].fn == as_if_bf16_masked;
+    }
+    if (row != 1 || masked != 1) {
+        fprintf(stderr, "expected one original and one masked assembly path\n");
+        return 1;
     }
     if (argc == 2 && !strcmp(argv[1], "--all")) return all();
     if (argc != 1) return 2;
@@ -177,5 +222,5 @@ int main(int argc, char **argv) {
     overlap();
     modes();
     printf("Packed: %zu paths, guards/assembly overlap 0..257, %u probes × 16 MXCSR modes passed\n",
-           sizeof kernels / sizeof *kernels, vector_count);
+           (size_t)paths, vector_count);
 }

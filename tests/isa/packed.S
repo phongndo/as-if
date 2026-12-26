@@ -2,9 +2,10 @@
  * function, capture its outputs without altering CF or ZF. The output
  * pointer is saved on the stack, so no caller-saved register must survive. */
 .text
-.globl observe_row
-.type observe_row,@function
-observe_row:
+.macro observe name, target
+.globl \name
+.type \name,@function
+\name:
     pushq %rbx
     pushq %rbp
     pushq %r12
@@ -13,7 +14,7 @@ observe_row:
     pushq %r15
     pushq %rcx
     leaq -8(%rsp), %rax
-    movq %rax, 456(%rcx)
+    movq %rax, 584(%rcx)
     movq %r8, %rax
     movq %r8, %rbx
     leaq 1(%r8), %rbp
@@ -26,13 +27,16 @@ observe_row:
     vpbroadcastq %r12, %zmm2
     vpbroadcastq %r13, %zmm3
     vpbroadcastq %r14, %zmm4
+    vpbroadcastq %r15, %zmm5
+    leaq 6(%r8), %rcx
+    vpbroadcastq %rcx, %zmm6
     kmovq %rbp, %k1
     kmovq %r12, %k2
     kmovq %r13, %k3
     kmovq %r14, %k4
     sahf
-    call as_if_bf16_row
-.Lpacked_return:
+    call \target
+1:
     movq (%rsp), %rcx
     movq %rax,   0(%rcx)
     movq %rdi,   8(%rcx)
@@ -56,12 +60,14 @@ observe_row:
     vmovdqu64 %zmm2, 264(%rcx)
     vmovdqu64 %zmm3, 328(%rcx)
     vmovdqu64 %zmm4, 392(%rcx)
+    vmovdqu64 %zmm5, 456(%rcx)
+    vmovdqu64 %zmm6, 520(%rcx)
     movq %rsp, %rax
-    subq 456(%rcx), %rax
-    movq %rax, 456(%rcx)
-    leaq .Lpacked_return(%rip), %rax
+    subq 584(%rcx), %rax
+    movq %rax, 584(%rcx)
+    leaq 1b(%rip), %rax
     xorq -8(%rsp), %rax
-    movq %rax, 464(%rcx)
+    movq %rax, 592(%rcx)
     vzeroupper
     addq $8, %rsp
     popq %r15
@@ -71,5 +77,9 @@ observe_row:
     popq %rbp
     popq %rbx
     ret
-.size observe_row, .-observe_row
+.size \name, .-\name
+.endm
+
+observe observe_row, as_if_bf16_row
+observe observe_masked, as_if_bf16_masked
 .section .note.GNU-stack,"",@progbits

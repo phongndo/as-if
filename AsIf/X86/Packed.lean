@@ -110,7 +110,7 @@ def Safe (p : Permissions) (s : State) : List Op → Prop
   | op :: ops => Allowed p s op ∧ Safe p (step s op) ops
 
 inductive Cond where
-  | below | aboveEq | zero | nonzero
+  | below | aboveEq | zero | nonzero | always
   deriving DecidableEq
 
 def taken (s : State) : Cond → Bool
@@ -118,6 +118,7 @@ def taken (s : State) : Cond → Bool
   | .aboveEq => !s.cf
   | .zero => s.zf
   | .nonzero => !s.zf
+  | .always => true
 
 inductive Exit where
   | branch (cc : Cond) (target fallthrough : Nat)

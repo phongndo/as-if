@@ -6,33 +6,27 @@ open Packed BF16Lanes
 
 variable {p : Permissions} {s : State} {n : Nat}
 
-private theorem probeSafe (w : Within p s n) (hn : 64 ≤ n) : Safe p s probeOps := by
+theorem probeSafe (w : Within p s n) (hn : 64 ≤ n) : Safe p s probeOps := by
   simp only [probeOps, Safe, Allowed, true_and, and_true]
   exact ⟨fun i _ _ => w.read (src s + 64 + 4*i) 4 (by omega) (by omega),
     w.read (src s) 64 (by omega) (by omega),
     fun i _ _ => w.read (src s + 192 + 4*i) 4 (by omega) (by omega),
     w.read (src s + 128) 64 (by omega) (by omega)⟩
 
-private theorem commitSafe (w : Within p s n) (hn : 64 ≤ n) : Safe p s commitOps := by
+theorem commitSafe (w : Within p s n) (hn : 64 ≤ n) : Safe p s commitOps := by
   simp only [commitOps, Safe, Allowed, and_true]
   exact ⟨fun i _ _ => w.write (dst s + 2*i) 2 (by omega) (by omega),
     fun i _ _ => w.write (dst s + 64 + 2*i) 2 (by omega) (by omega)⟩
 
-/-- Only commit the two converted registers when neither signed zero
-was seen. All four source vectors have already been read. -/
-private theorem commitAdvance (w : Within p s n) (hn : 64 ≤ n)
-    (r : s.z 0 = Zmm.bcW 0x7fff) (hz : (eval s probeOps).zf = true) :
-    Advance (eval s probeOps) (eval (eval s probeOps) commitOps) 64 := by
+/-- Both row implementations use these stores and pointer updates.
+The proof of the values in zmm3 and zmm4 depends on the path. -/
+theorem advance_of_stores (w : Within p s n) (hn : 64 ≤ n)
+    (out : Writes s.mem (eval s commitOps).mem (dst s) 64 (output s.mem (src s))) :
+    Advance s (eval s commitOps) 64 := by
   have := w.inputEnd
   have := w.outputEnd
   have := w.eq
-  refine ⟨⟨rfl, ?_⟩, ?_, ?_, ?_⟩
-  · change Mask.orZeroD (Zmm.testNW (direct s.mem (src s+128)) (s.z 0))
-        (Zmm.testNW (direct s.mem (src s)) (s.z 0)) = true at hz
-    rw [r] at hz
-    have ok := (Mask.orZero_iff ..).mp hz
-    exact store_pair s.mem (src s) (dst s) ((Mask.orZero_iff ..).mpr
-      (fun i hi => ⟨(ok i hi).2, (ok i hi).1⟩))
+  refine ⟨⟨rfl, out⟩, ?_, ?_, ?_⟩
   · change (s.reg rdi + 256).toNat = src s + 256
     exact BitVec.toNat_add_of_lt (show src s + 256 < 2^64 by omega)
   · change (s.reg rsi + 128).toNat = dst s + 128
@@ -42,6 +36,20 @@ private theorem commitAdvance (w : Within p s n) (hn : 64 ≤ n)
     rw [BitVec.le_def]
     change 64 ≤ count s
     omega
+
+/-- Only commit the two converted registers when neither signed zero
+was seen. All four source vectors have already been read. -/
+theorem commitAdvance (w : Within p s n) (hn : 64 ≤ n)
+    (r : s.z 0 = Zmm.bcW 0x7fff) (hz : (eval s probeOps).zf = true) :
+    Advance (eval s probeOps) (eval (eval s probeOps) commitOps) 64 := by
+  have a : Advance s (eval s probeOps) 0 := .same rfl rfl rfl rfl rfl
+  apply advance_of_stores (a.within w (Nat.zero_le n)) hn
+  change Mask.orZeroD (Zmm.testNW (direct s.mem (src s+128)) (s.z 0))
+      (Zmm.testNW (direct s.mem (src s)) (s.z 0)) = true at hz
+  rw [r] at hz
+  have ok := (Mask.orZero_iff ..).mp hz
+  exact store_pair s.mem (src s) (dst s) ((Mask.orZero_iff ..).mpr
+    (fun i hi => ⟨(ok i hi).2, (ok i hi).1⟩))
 
 theorem probeRun (w : Within p s n) (hn : 64 ≤ n) (r : s.z 0 = Zmm.bcW 0x7fff) :
     From p 0x11 s n := by

@@ -138,9 +138,14 @@ private def block (size : Nat) : Nat → Code → Option Block
     | 0x73, i :: u => branch .aboveEq (size - u.length) i.toInt
     | 0x74, i :: u => branch .zero (size - u.length) i.toInt
     | 0x75, i :: u => branch .nonzero (size - u.length) i.toInt
+    | 0xe9, i :: j :: k :: l :: u =>
+      branch .always (size - u.length) (imm32 i j k l).toInt
     | 0x0f, ext :: i :: j :: k :: l :: u =>
-      guard (ext.toNat = 0x84)
-      branch .zero (size - u.length) (imm32 i j k l).toInt
+      let cc ← match ext.toNat with
+        | 0x84 => some Cond.zero
+        | 0x85 => some Cond.nonzero
+        | _ => none
+      branch cc (size - u.length) (imm32 i j k l).toInt
     | _, _ =>
       let (op, rest) ← nextOp (b :: t)
       let (ops, last) ← block size fuel rest

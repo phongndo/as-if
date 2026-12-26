@@ -88,6 +88,17 @@ theorem store_lift (m : Memory) (a d n : Nat) (hn : n ≤ 32) (k up : Mask)
 def direct (m : Memory) (a : Nat) :=
   cvt2 (loadD m (a+64) Mask.all) (loadD m a Mask.all)
 
+theorem probe_word (m : Memory) (a i : Nat) (hi : i < 32) :
+    probe (direct m a) i = true ↔ (neBF16 (readD m (a+4*i))).toNat % 0x8000 = 0 := by
+  have lane : direct m a i = neBF16 (readD m (a+4*i)) := by
+    rw [← loaded m a Mask.all Mask.all i hi (by split <;> rfl)]
+    simp only [direct, cvt2, input]
+    split <;> rfl
+  simp only [probe, testNW, bcW, decide_eq_true hi, Bool.true_and, beq_iff_eq, lane]
+  rw [← BitVec.toNat_inj, BitVec.toNat_and,
+    show (0x7fff : Word).toNat = 2^15 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    show 2^15 = 32768 from rfl, show (0 : Word).toNat = 0 from rfl]
+
 theorem store_direct (m t : Memory) (a d : Nat)
     (ok : ∀ i, i < 32 → probe (direct m a) i = false) :
     Writes t (storeW t d Mask.all (direct m a)) d 32 (output m a) := by

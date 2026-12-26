@@ -617,7 +617,7 @@ def edges():
         top, ones = 1 << w - 1, (1 << w) - 1
         for op in ["add", "adc", "sub", "sbb", "cmp", "and", "or", "xor", "test"]:
             small, big = ["$-3", "$5"], ["$0x12345678", "$-0x12345678"]
-            pairs = [("{b}", "a"), ("{b}", "m")]
+            pairs: list[tuple[str | list[str], str]] = [("{b}", "a"), ("{b}", "m")]
             if op != "test":
                 pairs += [("{load}{b}", "a"), ("{m}", "a")]
             if op != "test" or w == 8:
@@ -627,10 +627,11 @@ def edges():
             for (src, dst), carry in itertools.product(pairs, carries):
                 for k in range(2 if op in ("and", "or", "xor", "test") else 4):
                     b = 0 if op == "or" else rnd.getrandbits(w)
-                    o = src
                     if isinstance(src, list):
                         o = rnd.choice(src)
                         b = int(o[1:], 0)
+                    else:
+                        o = src
                     if op in ("add", "adc"):
                         a = (-b - 1, -b, top - 1 - b, top - b)[k]
                     elif op in ("sub", "sbb", "cmp"):
@@ -746,13 +747,13 @@ def edges():
         products += [(3, half), (5, half), (1, half), (after, after), (inf, two | neg)]
         ratios = [(0, 0), (inf, inf), (one, 0), (one, neg), (0, one | neg), (one, inf)]
         ratios += [(3, two), (5, two), (big, 1), (one, num(3.0)), (inf, two)]
-        for op, pairs in (
+        for op, operands in (
             ("add", sums),
             ("sub", sums),
             ("mul", products),
             ("div", ratios),
         ):
-            for x, y in pairs:
+            for x, y in operands:
                 case(f"v{op}{s} {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
         for op, (x, y) in itertools.product(("min", "max"), [*order, (neg, 0)]):
             two_ways(f"v{op}{s}", x, y)

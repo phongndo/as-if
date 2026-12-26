@@ -90,15 +90,17 @@ theorem Advance.thenEffect (h : Advance s t k) (w : Within p s n) (le : k ≤ n)
   rw [Nat.add_sub_of_le le] at combined
   exact combined
 
-def From (p : Permissions) (pc : Nat) (s : State) (n : Nat) :=
-  ∃ t, ReachesRet p bytes pc s t ∧ Effect s t n
+def Executes (code : Code) (p : Permissions) (pc : Nat) (s : State) (n : Nat) :=
+  ∃ t, ReachesRet p code pc s t ∧ Effect s t n
 
-theorem prepend {pc ops cc yes no}
-    (dec : decodeAt bytes pc = some (ops, .branch cc yes no))
+abbrev From := Executes bytes
+
+theorem prepend {code pc ops cc yes no}
+    (dec : decodeAt code pc = some (ops, .branch cc yes no))
     (safe : Safe p s ops) (w : Within p s n) (le : k ≤ n)
     (a : Advance s (eval s ops) k)
-    (next : From p (if taken (eval s ops) cc then yes else no) (eval s ops) (n-k)) :
-    From p pc s n := by
+    (next : Executes code p (if taken (eval s ops) cc then yes else no) (eval s ops) (n-k)) :
+    Executes code p pc s n := by
   obtain ⟨t, ht, out⟩ := next
   exact ⟨t, .jump dec safe ht, a.thenEffect w le out⟩
 
