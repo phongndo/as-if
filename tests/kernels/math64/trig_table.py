@@ -70,9 +70,15 @@ def table():
 def limbs():
     top = 64 * LIMBS
     n = (2 << (BITS + top)) // PI
-    words = [0, 0, *(n >> (64 * (LIMBS - 1 - i)) & 0xFFFFFFFFFFFFFFFF for i in range(LIMBS))]
+    words = [
+        0,
+        0,
+        *(n >> (64 * (LIMBS - 1 - i)) & 0xFFFFFFFFFFFFFFFF for i in range(LIMBS)),
+    ]
     words = [f"0x{w:016x}" for w in words]
-    return "\n".join("    " + ", ".join(words[i : i + 4]) + "," for i in range(0, len(words), 4))
+    return "\n".join(
+        "    " + ", ".join(words[i : i + 4]) + "," for i in range(0, len(words), 4)
+    )
 
 
 def main():
@@ -102,7 +108,9 @@ def main():
             continue
         old = new = path.read_text()
         for pattern, text in parts:
-            new, n = re.subn(pattern, lambda m: m[1] + text + m[2], new, flags=re.DOTALL)  # noqa: B023
+            new, n = re.subn(
+                pattern, lambda m, text=text: m[1] + text + m[2], new, flags=re.DOTALL
+            )
             if n != 1:
                 sys.exit(f"{name}: {n} places for {pattern}")
         if args.write:

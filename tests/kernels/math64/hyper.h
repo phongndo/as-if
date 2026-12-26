@@ -46,6 +46,10 @@ static void part(int ok, const char *name, double x) {
     if (!ok && wrong++ < 10) printf("%s fails for %a\n", name, x);
 }
 
+/* Record the input before evaluating the expression that can fail. */
+#define part(ok, name, x) \
+    (note(name, (uint64_t[]){D2U(x)}, 1), (part)(ok, name, x))
+
 static double wanted(double x) {
     mpfr_t a, r;
     mpfr_init2(a, 53);

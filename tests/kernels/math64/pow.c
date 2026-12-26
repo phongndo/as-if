@@ -28,8 +28,8 @@ static void one(uint64_t x, uint64_t y) {
     mpfr_set_d(by, U2D(y), MPFR_RNDN);
     int inexact = mpfr_pow(bv, bx, by, MPFR_RNDZ);
     ties += !inexact && mpfr_regular_p(bv) && mpfr_min_prec(bv) == 54;
-    uint64_t got = D2U(as_if_pow_cr(U2D(x), U2D(y)));
-    compare64("pow", got, D2U(to_double(bv, inexact)), (uint64_t[]){x, y}, 2);
+    compare64("pow", D2U(as_if_pow_cr(U2D(x), U2D(y))),
+              D2U(to_double(bv, inexact)), (uint64_t[]){x, y}, 2);
 }
 
 /* Random signs. */

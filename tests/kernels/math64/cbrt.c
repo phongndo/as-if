@@ -3,7 +3,7 @@
 // defect: b = 0x0020000000000000 => b = 0x0010000000000000
 // defect: n.e / 3 => (n.e + 1) / 3
 // defect: if (u - 1 >= 0x7fefffffffffffff) => if (u - 1 > 0x7fefffffffffffff)
-// defect: 0x1.c71c71c71c71cp-3 => 0x1.c71c71c71c71cp-4
+// defect [guesses]: 0x1.c71c71c71c71cp-3 => 0x1.c71c71c71c71cp-4
 // defect: (w & 0x8000000000000000) + => 
 // defect wide.h: + (low >> 64) => + (low >> 65)
 // defect wide.h: 52 - s => 51 - s
@@ -13,7 +13,7 @@
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/cbrt.h"
 
-static unsigned long long missed;
+static unsigned long long missed, guessed;
 
 static void one(uint64_t w) {
     double x = U2D(w), want = x;
@@ -33,6 +33,7 @@ static void one(uint64_t w) {
     asif_m64_scaled n = asif_m64_normalize(w & ~0ull >> 1);
     uint64_t e = (n.e / 3 + 664) << 52, y = D2U(fabs(want));
     compare64("the search", e + asif_m64_cbrt_search(n.m << n.e % 3), y, &w, 1);
+    ++guessed;
     missed += e + asif_m64_cbrt_guess(n.m, n.e % 3) != y;
 }
 
@@ -64,15 +65,13 @@ int main(int argc, char **argv) {
             if (e > 0 || d >= 0) both(((uint64_t)e << 52) + (uint64_t)d);
     for (int e = 0; e < 52; e++)
         for (int d = -2; d <= 2; d++) both((1ull << e) + (uint64_t)d);
-    unsigned long long before = missed;
+    unsigned long long before = missed, start = guessed;
     for (unsigned long long i = 0; i < n; i++) {
         one(rng());
         one(rng() >> (12 + rng() % 52) | rng() << 63); /* Subnormal. */
     }
-    if (missed - before > n / 1000) {
-        printf("cbrt: the results differ from %llu of %llu guesses\n", missed - before, 2 * n);
-        return 1;
-    }
+    /* A checked search can repair a poor guess. Finish all result comparisons. */
+    int slow = check_guesses("cbrt", missed - before, guessed - start, n / 1000);
     for (unsigned long long i = 0; i < n / 10; i++) {
         around_cube(rng() >> 47, (long)(rng() % 660) - 350);                 /* Exact results. */
         around_cube(1ull << 53 | rng() >> 11 | 1, (long)(rng() % 660) - 385); /* Midpoints. */
@@ -85,5 +84,5 @@ int main(int argc, char **argv) {
         if ((uint64_t)(rest >> 64) + (1ull << 49) < 1ull << 50)
             around_cube(t, (long)(i % 660) - 385);
     }
-    return report("cbrt", 5 * n);
+    return report("cbrt", 5 * n) || slow;
 }

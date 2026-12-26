@@ -7,14 +7,14 @@
 // defect: (i + t.g) << 52 => i << 52
 // defect: c < 0x7ff0000000000000 ? c => c < 0x7ff8000000000000 ? c
 // defect: a == 0x7ff0000000000000 || => 
-// defect: (1074 + g) << 52 => (1073 + g) << 52
+// defect [guesses]: (1074 + g) << 52 => (1073 + g) << 52
 // undefined [shift exponent]: if (d > 26 || b == 0) => if (b == 0)
 /* hypot: the root of MPFR on edges, random words, exact midpoints and sums close to one. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/hypot.h"
 
 static mpfr_t p, q, r;
-static unsigned long long ties, missed;
+static unsigned long long ties, missed, guessed;
 
 static void one(uint64_t a, uint64_t b) {
     double x = U2D(a), y = U2D(b), want;
@@ -45,6 +45,7 @@ static void inside(uint64_t m, uint64_t n, uint64_t d) {
     mpfr_div_2ui(r, r, 1074, MPFR_RNDZ);
     uint64_t want = D2U(to_double(r, t)), got = asif_m64_hypot_search(s);
     compare64("the search", got, want, (uint64_t[]){m, n, d}, 3);
+    ++guessed;
     missed += asif_m64_hypot_guess(m, n, d, s.g) != want;
 }
 
@@ -94,10 +95,8 @@ int main(int argc, char **argv) {
         }
     for (unsigned long long i = 0; i < n; i++)
         inside(1ull << 52 | rng() >> 12, 1ull << 52 | rng() >> 12, 1 + rng() % 26);
-    if (missed > n / 1000) {
-        printf("hypot: the results differ from %llu of %llu guesses\n", missed, n);
-        return 1;
-    }
+    /* A checked search can repair a poor guess. Finish all result comparisons. */
+    int slow = check_guesses("hypot", missed, guessed, n / 1000);
     /* A significand that rounds up to 2^53, and one next to it. */
     for (uint64_t k = 0; k < 2000; k++) inside((1ull << 53) - 1, 94906265 - 1000 + k, 0);
     /* Subnormal results. */
@@ -140,5 +139,5 @@ int main(int argc, char **argv) {
         printf("hypot: only %llu ties\n", ties);
         return 1;
     }
-    return report("hypot", n);
+    return report("hypot", n) || slow;
 }

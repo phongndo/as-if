@@ -7,7 +7,7 @@
 // defect: asif_m64_order(o, c, n) => asif_m64_order(c, o, n)
 // defect: asif_m64_dyadic(o, b, kb, n) => asif_m64_dyadic(o, b, ka, n)
 // defect: return side & 1 => return side >> 1
-// defect: asif_m64_free(o); => 
+// defect [leak]: asif_m64_free(o); =>
 // defect trig_side.h: if (left != 0) => if (left == 0)
 // undefined [arrays of limbs are not free]: asif_m64_free(s); => 
 // undefined [heap-use-after-free]: asif_m64_free(t); => asif_m64_free(t); asif_m64_shr(t, n, 1);

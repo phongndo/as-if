@@ -19,14 +19,23 @@ static void *counted_calloc(size_t n, size_t size) {
     arrays += p != NULL;
     return p;
 }
+/* The ln_side initialization defect changes calloc to malloc. Its free
+ * still belongs in the same ledger. */
+static void *counted_malloc(size_t size) {
+    void *p = malloc(size);
+    arrays += p != NULL;
+    return p;
+}
 static void counted_free(void *p) {
     arrays -= p != NULL;
     free(p);
 }
 #define calloc counted_calloc
+#define malloc counted_malloc
 #define free counted_free
 #include "kernels/math64/base.h"
 #undef calloc
+#undef malloc
 #undef free
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
@@ -139,15 +148,20 @@ static unsigned long long tested, wrong;
 /* `run.py --modes` also calls the public functions while the processor rounds in another direction
  * or flushes subnormal numbers. See modes.h. */
 #ifdef ASIF_MODES
-extern const char *asif_way;
-extern volatile unsigned long long asif_progress;
 void asif_modes(const char *name, const uint64_t *in);
 int asif_modes_report(void);
-void asif_watch(void (*report)(void));
 #define OTHER_MODES() asif_modes(noted, noted_words)
-#define PROGRESS() (void)asif_progress++
 #else
 #define OTHER_MODES() (void)0
+#endif
+
+/* The PTX input dumper uses ASIF_MODES without the sanitizer or watchdog. */
+#if defined(ASIF_MODES) && defined(ASIF_SANITIZE)
+void asif_watch(void);
+const char *asif_rounding(void);
+void asif_watch_input(const char *name, const uint64_t *in, int n);
+#define PROGRESS() asif_watch_input(noted, noted_words, noted_count)
+#else
 #define PROGRESS() (void)0
 #endif
 
@@ -160,15 +174,15 @@ static int noted_count;
 static void note(const char *name, const uint64_t *in, int n) {
     noted = name;
     noted_count = n;
-    PROGRESS();
     for (int i = 0; i < n; i++) noted_words[i] = in[i];
+    PROGRESS();
 }
 
 static inline void note32(const char *name, const uint32_t *in, int n) {
     noted = name;
     noted_count = n;
-    PROGRESS();
     for (int i = 0; i < n; i++) noted_words[i] = in[i];
+    PROGRESS();
 }
 
 #ifdef ASIF_SANITIZE
@@ -179,7 +193,8 @@ static void show_noted(void) {
         printf(i ? ", %llx" : "%llx", (unsigned long long)noted_words[i]);
     printf(")");
 #ifdef ASIF_MODES
-    if (*asif_way) printf(", rounding %s", asif_way);
+    const char *way = asif_rounding();
+    if (*way) printf(", rounding %s", way);
 #endif
     printf("\n");
     fflush(stdout);
@@ -187,7 +202,7 @@ static void show_noted(void) {
 __attribute__((constructor)) static void watch(void) {
     __sanitizer_set_death_callback(show_noted);
 #ifdef ASIF_MODES
-    asif_watch(show_noted);
+    asif_watch();
 #endif
 }
 #endif
@@ -220,6 +235,14 @@ static inline void (compare32)(const char *name, uint32_t got, uint32_t want,
         for (int i = 0; i < n; i++) printf(i ? ", %08x" : "%08x", in[i]);
         printf(") = %08x, not %08x\n", got, want);
     }
+}
+
+/* Count calls in the randomized guess panel. Some inputs bypass the guess
+ * entirely. A slow path on this panel is independent of the final result. */
+static inline int check_guesses(const char *name, unsigned long long missed,
+                                unsigned long long tried, unsigned long long limit) {
+    printf("%s: %llu of %llu guesses missed, limit %llu\n", name, missed, tried, limit);
+    return !tried || missed > limit;
 }
 
 static int report(const char *name, unsigned long long least) {

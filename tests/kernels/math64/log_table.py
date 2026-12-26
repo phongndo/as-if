@@ -78,14 +78,19 @@ def main():
         ],
         "log2.h": [
             (r"(#define ASIF_M64_INV_LN2_HI ).*?(\n)", show(top)),
-            (r"(#define ASIF_M64_INV_LN2_LO ).*?(\n)", show(Fraction(float(inverse - top)))),
+            (
+                r"(#define ASIF_M64_INV_LN2_LO ).*?(\n)",
+                show(Fraction(float(inverse - top))),
+            ),
         ],
     }
     for name, parts in want.items():
         path = HEADERS / name
         old = new = path.read_text()
         for pattern, text in parts:
-            new, n = re.subn(pattern, lambda m: m[1] + text + m[2], new, flags=re.DOTALL)
+            new, n = re.subn(
+                pattern, lambda m, text=text: m[1] + text + m[2], new, flags=re.DOTALL
+            )
             if n != 1:
                 sys.exit(f"log_table: {name}: no place for {pattern}")
         if args.write:

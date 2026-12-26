@@ -2,8 +2,8 @@
 // defect: b = 0x0020000000000000 => b = 0x0010000000000000
 // defect: n.e % 2 => (n.e + 1) % 2
 // defect: if (u - 1 >= 0x7fefffffffffffff) => if (u - 1 >= 0x7ff0000000000000)
-// defect: 0.5 * y => 0.25 * y
-// defect: fma(y, y, -h) => 0.0
+// defect [guesses]: 0.5 * y => 0.25 * y
+// defect [guesses]: fma(y, y, -h) => 0.0
 // defect: 1558 - => 1557 -
 // defect wide.h: (u & 0x000fffffffffffff) => (u & 0x0007ffffffffffff)
 // defect wide.h: clzll(u) - 11 => clzll(u) - 10
@@ -12,7 +12,7 @@
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/rsqrt.h"
 
-static unsigned long long missed;
+static unsigned long long missed, guessed;
 
 static void one(uint64_t w) {
     double x = U2D(w), want;
@@ -33,6 +33,7 @@ static void one(uint64_t w) {
     asif_m64_scaled n = asif_m64_normalize(w);
     uint64_t e = (1558 - n.e / 2) << 52, y = D2U(want);
     compare64("the search", e + asif_m64_rsqrt_search(n.m << n.e % 2), y, &w, 1);
+    ++guessed;
     missed += e + asif_m64_rsqrt_guess(n.m, n.e % 2) != y;
 }
 
@@ -59,16 +60,14 @@ int main(int argc, char **argv) {
             if (e > 0 || d >= 0) one(((uint64_t)e << 52) + (uint64_t)d);
     for (int e = 0; e < 52; e++)
         for (int d = -2; d <= 2; d++) one((1ull << e) + (uint64_t)d);
-    unsigned long long before = missed;
+    unsigned long long before = missed, start = guessed;
     for (unsigned long long i = 0; i < n; i++) {
         uint64_t w = rng();
         one(i % 16 ? w & ~0ull >> 1 : w);
         one(rng() >> (12 + rng() % 52)); /* Subnormal. */
     }
-    if (missed - before > n / 1000) {
-        printf("rsqrt: the results differ from %llu of %llu guesses\n", missed - before, 2 * n);
-        return 1;
-    }
+    /* A checked search can repair a poor guess. Finish all result comparisons. */
+    int slow = check_guesses("rsqrt", missed - before, guessed - start, n / 1000);
     for (unsigned long long i = 0; i < n / 10; i++) {
         around_square(rng() >> 38, (long)(rng() % 1000) - 512);
         around_square(1ull << 53 | rng() >> 11 | 1, (long)(rng() % 1040) - 565); /* Midpoints. */
@@ -82,5 +81,5 @@ int main(int argc, char **argv) {
         if ((m < 1ull << 53 || m % 2 == 0) && rest + (1ull << 30) < 1ull << 31)
             around_square(t, (long)(i % 1040) - 565);
     }
-    return report("rsqrt", 4 * n);
+    return report("rsqrt", 4 * n) || slow;
 }
