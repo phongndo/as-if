@@ -5,10 +5,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 LLVM = Path(__file__).resolve().parents[1] / "tests" / "llvm"
 DATA = LLVM / "evidence"
+
+with patch.object(sys, "path", [str(LLVM.parents[1]), str(LLVM), *sys.path]):
+    from tests.llvm import frozen_record
 
 
 class RefinementRecords(unittest.TestCase):
@@ -79,6 +84,65 @@ class RefinementRecords(unittest.TestCase):
                 )
         self.changed.write_text("")
         self.run_reader("refine", self.changed, error="no refinement queries")
+
+    def test_frozen_comparisons(self):
+        path = DATA / "frozen.json"
+        self.run_reader("frozen_record", path)
+        record = json.loads(path.read_bytes())
+        rows = record["results"]
+        split = next(i for i, r in enumerate(rows) if r["query"].endswith(" split"))
+        bad = next(i for i, r in enumerate(rows) if r["verdict"] == "incorrect")
+        for index, changes, reason in (
+            (0, {"verdict": "timeout"}, "solver result"),
+            (split, {"query": rows[0]["query"]}, "solver result"),
+            (split, {"bundle": rows[0]["bundle"]}, "duplicate IR"),
+            (bad, {"verdict": "correct"}, "solver result"),
+            (bad, {"seconds": False}, "invalid time"),
+        ):
+            with self.subTest(index=index, changes=changes):
+                altered = rows.copy()
+                altered[index] = rows[index] | changes
+                self.changed.write_text(json.dumps(record | {"results": altered}))
+                self.run_reader("frozen_record", self.changed, error=reason)
+        self.changed.write_text(json.dumps(record | {"results": rows[:-1]}))
+        self.run_reader("frozen_record", self.changed, error="query count")
+        for changes in ({"opt": ""}, {"sources": {}}, {"smt_seconds": True}):
+            self.changed.write_text(json.dumps(record | changes))
+            self.run_reader("frozen_record", self.changed, error="solver inputs")
+
+    def test_frozen_acquisition(self):
+        # The first snapshot must precede opt. A snapshot taken just
+        # before the solver can already point at a different plugin.
+        def interrupt(phase):
+            inputs = {"plugin": "first"}
+
+            def questions():
+                if phase == "generating IR":
+                    inputs["plugin"] = "second"
+                return [], {"one": ("digest", "before", "after")}
+
+            def settle(*args):
+                inputs["plugin"] = "second"
+                return {"verdict": "correct"}
+
+            with (
+                self.subTest(phase=phase),
+                patch.object(frozen_record, "identity", side_effect=inputs.copy),
+                patch.object(frozen_record, "questions", side_effect=questions),
+                patch.object(frozen_record.refine, "settle", side_effect=settle),
+                patch.object(Path, "read_text", return_value="model name: test"),
+                patch.object(
+                    tempfile,
+                    "TemporaryDirectory",
+                    return_value=nullcontext(self.changed.parent),
+                ),
+                self.assertRaisesRegex(ValueError, f"inputs changed .*{phase}"),
+            ):
+                frozen_record.acquire(self.changed)
+            self.assertFalse(self.changed.exists())
+
+        interrupt("generating IR")
+        interrupt("solver run")
 
     def test_loop_outcomes(self):
         for stem in ("exact", "lin-rec", "row-nest"):

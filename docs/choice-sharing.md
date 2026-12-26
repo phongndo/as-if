@@ -28,6 +28,11 @@ and the [pass audit](compiler-audit.md#one-call-two-loop-observations)
 supply the interpretation of the IR. Lean starts at the defined choices.
 It neither interprets the IR nor models all effects of `undef` or poison.
 
+For the [scalar root and quotient fixtures](refinement.md#passes-with-a-fused-operation),
+one source execution must justify one bit. A target can sometimes mix
+parts of two choices and still supply such a witness. In this loop the
+witness has to explain both iterations together.
+
 ## Keep the trace
 
 Let $C$ be a nonempty set of possible states and $R$ the set of complete

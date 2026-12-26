@@ -1,0 +1,895 @@
+{
+  "command": "make plugin && nix develop .#alive --command python3 -BO tests/llvm/frozen_record.py --write build/frozen.json",
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "finished": "2026-12-26T20:36:53.328096+00:00",
+  "host": "Linux-6.18.67-x86_64-with-glibc2.44",
+  "llvm": "23.1.5",
+  "opt": "9ec35c2ce2049986beef128aaca6be6b5c86d5bf5b3b58870bacaa13adb3f25e",
+  "plugin": "1c1ffc0d55ca011987461fb7f320c8838982e0d35b2353c823fecbf3ebcaae63",
+  "python": "3.14.10",
+  "results": [
+    {
+      "bundle": "0575b44c358f813e44be84714552a5fad0205f0426565fb4240a66e35a22ac98",
+      "query": "as-if-divide-difference float 3f000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "ff05cb8e674cf85d1b523dc3601c0582d20db5d3f925c450797cab595c5e0172",
+      "query": "as-if-divide-difference float 3f000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "53e5aaedaa97d4a493a1ddfa537b09b9f9e160e4a8615a7746f7f52411fcb06d",
+      "query": "as-if-divide-difference float 3f000001 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "456ebf3ddf413be65ffb4d2eabadd9865fbbe739eb723efea337a0f9be73d184",
+      "query": "as-if-divide-difference float 3f000001 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "412982caeab733904d84df93f12b9199ecde8b04dd4d6e4cc3b9075c7cf463aa",
+      "query": "as-if-divide-difference float 3f000000 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "1939c03225d0f44b99e6b38e4ca8bef781f8abbfca44833984558a15bd2a902d",
+      "query": "as-if-divide-difference float 3f000000 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "d4a9024987ea927a2aef8778ee79c68d53d1552381aeb41eabe5fe0aab240c9e",
+      "query": "as-if-divide-difference float 3f000001 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "60ec8763a47cca99772db9a2f25bcd11fe929fca9c62495c72f70ecb7fafe6ab",
+      "query": "as-if-divide-difference float 3f000001 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "d9687db631ecddf8298e3fe2c2added62616bf9d9232d1862f3901bbf7ad08c6",
+      "query": "as-if-divide-difference float 3f800000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "ef8f5d332d2274f78c3d7df1a6ef9741a76b508faac3c84f20c48dbc4dd00d63",
+      "query": "as-if-divide-difference float 3f800000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "66e56caab78b30f16434bf36df9e25a02322c9510db4ab2935a118af9f452640",
+      "query": "as-if-divide-difference float 3f800001 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3c93525e31e6947bf335a5174cb2f2129790809b2ea48e8c96860172d664d4da",
+      "query": "as-if-divide-difference float 3f800001 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "988ede8d3d78e0ea6363aeb59a06e4f6541bc953893712fe9c3869eaf77c960e",
+      "query": "as-if-divide-difference float 3f800000 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "82e3c6a2482608fcdcef336d07ac1f27ded2d968e0bfb585ac614821d438a903",
+      "query": "as-if-divide-difference float 3f800000 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "76ab6018c67e037ce0b68eb8ab5da5a9def1a3f151515c0fe180bfc65aba2774",
+      "query": "as-if-divide-difference float 3f800001 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "fa6664da6e13214374c77a30fe13a07465629374b99442794d404863fe4fccb6",
+      "query": "as-if-divide-difference float 3f800001 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "bee68c8f9323e0ab9c27e5ad362ca25aac40633e1e8b6521f8215f8a31b36934",
+      "query": "as-if-divide-difference double 3fe0000000000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "f64e8a28caa867bb1208085c3a99dd9b39badd3873140309a16c679860a4ac36",
+      "query": "as-if-divide-difference double 3fe0000000000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "7ec516e0027145a9cf63837350fb5f9861ce50906df0e881b7e402b067b01120",
+      "query": "as-if-divide-difference double 3fe0000000000001 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "14ba448cdc473f7fc2f9712d51cacbf7844c774f0f1482afd837409c32f939b9",
+      "query": "as-if-divide-difference double 3fe0000000000001 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "63ae720fd410077e64f8de43d1170b21fe43487b320b806ed8c1f9ef3aa01674",
+      "query": "as-if-divide-difference double 3fe0000000000000 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b500a72ddfef5f7623dd5613d4f2401d55d1c32670e98b822cb96b598c85de86",
+      "query": "as-if-divide-difference double 3fe0000000000000 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "c3d9c90db8d815c8aa121528779877e5bc6d4c05cff8faa2187c8334dd1e5878",
+      "query": "as-if-divide-difference double 3fe0000000000001 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "093dacad1476c1d8cff179fba9c5a2fea7c98edbb9a6e5c057a84240582313e8",
+      "query": "as-if-divide-difference double 3fe0000000000001 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "7d8963e3feb9f5c91d9e05d15a785234949563883d51bfb62473300f2a5121d0",
+      "query": "as-if-divide-difference double 3ff0000000000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "23d8bb2b3af0003b99d4a2f5a4d633973fc4adce6071a3ef7bdd382105c8c96f",
+      "query": "as-if-divide-difference double 3ff0000000000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "f10021f0d04f6408026a5da1d967269965708c584e7ce3c001f4c53afc86f358",
+      "query": "as-if-divide-difference double 3ff0000000000001 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "24464689f11110eb6f03d12c6f29ae1ff06d302771819e1bb3f0bb35c4f8e6d4",
+      "query": "as-if-divide-difference double 3ff0000000000001 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "562a76e569ddb71f5dfc5634a42b2d291986e2d396e22d20e08310a708bfd03e",
+      "query": "as-if-divide-difference double 3ff0000000000000 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "9a252dc4e810d6315f93a0a39ae1f1505a828eebf2d56612e53a2f20d66ef8d6",
+      "query": "as-if-divide-difference double 3ff0000000000000 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "6cb68be538558d657cad6394341f2c43c654b8db4d2b393376ca8795050fe4a9",
+      "query": "as-if-divide-difference double 3ff0000000000001 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "080477a60eb37db58481497c008faa13e4c9ddb651d5697f9ce361c912df04d2",
+      "query": "as-if-divide-difference double 3ff0000000000001 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "f531b4680a657793ff1208b3cd4e142961380f0e3ab531000e46f7b8ffc24d46",
+      "query": "as-if-divide-difference float 3fe0000000000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "bbc8506aad681ded54d396b1e25305f5488d666d70b9b5af241e37307767bcbe",
+      "query": "as-if-divide-difference float 3fe0000000000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b571bc5e17d1ef8583ae1801bbd5dd2b1020c99c676a54327d6cf486f23a129b",
+      "query": "as-if-divide-difference float 3fe0000000000001 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "17d4271313f71746458cfc421aa23e4c64944ba475b08f2ed1bd8c11683af2fd",
+      "query": "as-if-divide-difference float 3fe0000000000001 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "6543b6508fb80fd768f385c05fb7642e38d2d821c9f9b1cb8ef99aaf27d77907",
+      "query": "as-if-divide-difference float 3fe0000010000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "51549640f866ccf2684e3161d2c8d4e064067ce80f157614a4a73e7fc3542b31",
+      "query": "as-if-divide-difference float 3fe0000010000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "ff07f648a1f86d2dfeb9d046e65b9e08a446a5696ec476b6898e59df4ec0475b",
+      "query": "as-if-divide-difference float 3fe000001fffffff ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3cfeb39e3e2268327e983e008afa68cff56c1c73d5e8687e3d3d5f014f6af720",
+      "query": "as-if-divide-difference float 3fe000001fffffff ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b71147faa1a1944f9e4d29f44f16d91fe9c782a2fd288b74e08bbda7e91888ae",
+      "query": "as-if-divide-difference float 3ff0000000000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "e9fea47c3b536fb8a3abba71f55310e16e6ecbb213f71b516d36ddef656fc81c",
+      "query": "as-if-divide-difference float 3ff0000000000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "caba7ccdc0746c009b5e2be9e0215af1975ebe54c0e45973aac3631824b627c3",
+      "query": "as-if-divide-difference float 3ff0000000000001 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "5c2cf8ee66b245985a990cfd31408ad001d18491cf0ce2e78da103a42812b56e",
+      "query": "as-if-divide-difference float 3ff0000000000001 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "c898d5b5cf7276b1a78be4ea66982de69902e1b64b96dcbb16f338c66217203b",
+      "query": "as-if-divide-difference float 3ff0000010000000 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a183d0129d87e3f2b82be44c97a18451c944b25ff0c0604380450d1364f50087",
+      "query": "as-if-divide-difference float 3ff0000010000000 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "5a613a2df326e367298776f5744716c2c8d4766d6871b04d26b6ca47d9f4692d",
+      "query": "as-if-divide-difference float 3ff000001fffffff ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a3547f9defae2e9023ee66f8a12edbee1b0197e4b3bd9d04925349c5f71ea086",
+      "query": "as-if-divide-difference float 3ff000001fffffff ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "9cb73079f4f2cc7227711aadab566c1f8d61b7d9a0f4844c555a8ab5c715ef3f",
+      "query": "as-if-divide-fma float 0.3 ogt poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "7e5d9450e522cb03fb06362af3112c89b0b9fb4293a63a2f610227441e0feb86",
+      "query": "as-if-divide-fma float 0.3 ogt poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "31b63612369b373cd359c19b6f2f4be7f4276ce8b85ccfe97cf8aa5f9c8cfef9",
+      "query": "as-if-divide-fma float 0.3 oge poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "75349bfbad755349651e1efed564ff074910d9191aae081c7752a5c3354bee38",
+      "query": "as-if-divide-fma float 0.3 oge poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "feba331f306bd94bc07cd4b6788f315c10e0249f35243d27d41318ec9200d190",
+      "query": "as-if-divide-fma float 0.3 ult poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "6abae13e425f04388a1b39acc94c25f0f72da4895886ba1ad65837f9f3d1d601",
+      "query": "as-if-divide-fma float 0.3 ult poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "79c887b66a941bfba797d8c42fb23017fb2b6171212ff73c07179990dc1d414b",
+      "query": "as-if-divide-fma float 0.3 ule poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "2cecf3ec58e8c4c2ceef5f254304cf7347387d991ad96455bc9b21328e0f2c84",
+      "query": "as-if-divide-fma float 0.3 ule poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "72c0d1d5365856d9bafa03bd7ed69e3ec317d5763b166303f41b86d9c615ed87",
+      "query": "as-if-divide-fma float 2 ogt poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "601b5a3b707a02f55794362fdb7e8fc16a25907b653c809b72ad0bd62757ff87",
+      "query": "as-if-divide-fma float 2 ogt poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b3f2644d98c69624438820084b115e693d5b961cc7fe58336d8733b81250c9e0",
+      "query": "as-if-divide-fma float 2 oge poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0bb837dfddc5863f82b5b13d7d06684e2f116343ae4bcf47b0d3b857bea5a053",
+      "query": "as-if-divide-fma float 2 oge poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "2271259b7555a0a43e29ea0e8d40509a7230cfa202d67c96df1d13c516ab154b",
+      "query": "as-if-divide-fma float 2 ult poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "523149a2c10e50409498c1569f7332fb4aeb21e82458ccc36af4c6e79e2b8ffb",
+      "query": "as-if-divide-fma float 2 ult poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "e433f7957878d73bdad587fa2a391e07aa74f79cf62234e74f3ecded1f396211",
+      "query": "as-if-divide-fma float 2 ule poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "8884cf9cb28dafbb7a112c125c63da26ce3bdf104c5261e8c54897988f59bfbf",
+      "query": "as-if-divide-fma float 2 ule poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "93e6ea09c2fff28db6e14202040faaf53c0a3fd3b13e5f6186a97a74695fa6d8",
+      "query": "as-if-divide-fma double 0.3 ogt poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b7339c6be5854e652b662bc981bd8464210fb736545e91a8c67e5e34b0755424",
+      "query": "as-if-divide-fma double 0.3 ogt poison split",
+      "seconds": 0.4,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "32c2bd6a2e70501a11923afad21a6c665e592f94588051d22c7a97d8ee5ee79e",
+      "query": "as-if-divide-fma double 0.3 oge poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0e4beb636d5fb42449ae1e34f9bf4066f37a5c963bb36135d49165eec73b078f",
+      "query": "as-if-divide-fma double 0.3 oge poison split",
+      "seconds": 0.4,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "594405a2f15f348536dde24bdf04afb2afdf0c024facaad2047c639980009512",
+      "query": "as-if-divide-fma double 0.3 ult poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "4e67c7a8137ec7d59437182d6947fa1ecaa2e6e1f0067634be1f6226fe5e56cf",
+      "query": "as-if-divide-fma double 0.3 ult poison split",
+      "seconds": 0.4,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "66b78de557b9c1763e3798215a834f88d66bcfe5be78ffb80d66b2bdf4b14ee3",
+      "query": "as-if-divide-fma double 0.3 ule poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3dc8a2264577b6661c1a8019e10fc7b5c0c48d06787a0548a1c140ed9fd31da7",
+      "query": "as-if-divide-fma double 0.3 ule poison split",
+      "seconds": 0.4,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a2216f5aabebaa142a0aa0fe28b12f3afdcde7912c71c06f0c4d32a35d319156",
+      "query": "as-if-divide-fma double 2 ogt poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "55094917918ab2fea69953161330c759050dc3e4e62b04c317559d67e7acc5e2",
+      "query": "as-if-divide-fma double 2 ogt poison split",
+      "seconds": 0.3,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "9be672af35fc89988ec182263b85d5b3daa48c9b831a8f7e73e714bbc108c0a6",
+      "query": "as-if-divide-fma double 2 oge poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "af9d101f652f51fd384cd5399206c250e81d54e409cc4379ff6568e30e1e8141",
+      "query": "as-if-divide-fma double 2 oge poison split",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "aaa81766f4bae08797cb24e49cbc1a7211d98a398563ec186ca512308094b0e1",
+      "query": "as-if-divide-fma double 2 ult poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "c80de4bb63677e9a279e9a4c39e6a9a5a3644568fdfe2be2b7c8f2f380c51d9e",
+      "query": "as-if-divide-fma double 2 ult poison split",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "26798823bd808e2ecb36d0b612961d4ae4c74e3c6c2ce4e992454ad0989ff5b4",
+      "query": "as-if-divide-fma double 2 ule poison",
+      "seconds": 0.2,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "fa9b1d4bde45709ac4095ee37338359f7185783e8970e91af5b5227d6d147a2b",
+      "query": "as-if-divide-fma double 2 ule poison split",
+      "seconds": 0.3,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a6ac88018d9577f20697955d354b66e946c91991d4124eb74ee63fefc109268d",
+      "query": "as-if-divide-bits float 0.3 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "97c47c04b8bb2263259f3ee03009e24e6777d3c23683e85640bd11ac6d90d0b5",
+      "query": "as-if-divide-bits float 0.3 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "96529cac691e2126e5d1aff11e21d4733886d9f24228050317bba2eec75cd3fd",
+      "query": "as-if-divide-bits float 0.3 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "5cc63ae12b0796627106bf1cb7e1b54a252de715e5db882e331d7903d0ec9248",
+      "query": "as-if-divide-bits float 0.3 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "750547fb2f34da0b2c4da05829f4ae5ae47868e9fe8934f0b08519dc785a1dd8",
+      "query": "as-if-divide-bits float 0.3 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "122f25026020cff8204bd0b474300ef2eca29e109d830e56196d68202a43f7ac",
+      "query": "as-if-divide-bits float 0.3 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "ff37e7125a29c0f3b0dac57d98d0a0a7b569814ea3aa95543744be13cddf6359",
+      "query": "as-if-divide-bits float 0.3 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3c992b0e1fe6459b43ccca213628209e018936450d9d71c16040ea03136fb9c3",
+      "query": "as-if-divide-bits float 0.3 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a314680a163b54448fad5472c450d5d1cd41d96ff38769d2c4928462c6c29bcd",
+      "query": "as-if-divide-bits float 2 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0f366dc4da53f1c576481f56faaced75cacda40371f35ddba4fafc5828a2605c",
+      "query": "as-if-divide-bits float 2 ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "315dfea1adf5f62fc206ae71efa64fe2a44ebe5c67d706f6f422be1e048b3028",
+      "query": "as-if-divide-bits float 2 oge poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "fdcab83546cd093d2ea3dd841c134a3da0f17193a0a2b7722c50f8bf8371ddf7",
+      "query": "as-if-divide-bits float 2 oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "d004eb455c161b863b552b8f16088245eba349ebf737e1e29051302644a0c37f",
+      "query": "as-if-divide-bits float 2 ult poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0719172620b4ff9302cd5e0f1338bb02472f8f618ff8924df2a68b04f5a3ee06",
+      "query": "as-if-divide-bits float 2 ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "65d78085bab10a63c3e944ce829ee1797104901d6d2ccf18fd199b2bd354781a",
+      "query": "as-if-divide-bits float 2 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a450293c13c0fae165652a85c29f636d1e34eb404d7f0a8c828dafa23b085edd",
+      "query": "as-if-divide-bits float 2 ule poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3f61d6c4a5d4a1f7f914b8a1046f54749ebe8cf84a2b75b65ee8f8c9ed72325a",
+      "query": "as-if-divide-bits double 0.3 ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "4155d8c35b1f47ab48c5f09723e334e9d2dd68538485746c41ee18f46b354559",
+      "query": "as-if-divide-bits double 0.3 ogt poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3141974410f98cab78c9478be6be747a3d9e2bab7d2ff3153b320ecc2a417b60",
+      "query": "as-if-divide-bits double 0.3 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a76fe67c31d1a29127d04c4a887be4c315a169e7d7752384bd4b3a53f6accf29",
+      "query": "as-if-divide-bits double 0.3 oge poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "652bd9c4c2192bdebc597f64caa63d6d92a888086177bf3a8aa97304d5e645df",
+      "query": "as-if-divide-bits double 0.3 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "87b7c602b0fe0cd63baeefa7f4c6da3a0266d594c24ddc116ed051505bc91fb8",
+      "query": "as-if-divide-bits double 0.3 ult poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "8e1e24891632b693c14b2f2e7b583bf07b8c701c2070d8078de84755894f55cf",
+      "query": "as-if-divide-bits double 0.3 ule poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "fce09ac766cfb24035d62b6f4b7680eeb5e3079fba843aa01dfcb16d085ade72",
+      "query": "as-if-divide-bits double 0.3 ule poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "d8e6c0f24019d515dcd2eb40748ad85d7f8ffa28b7c3b181f7e8f69ef4e9dfca",
+      "query": "as-if-divide-bits double 2 ogt poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a77484c2b7c912d66a2b4b2dadca8d2c24eadfa6f048bab7a7884172baa9d646",
+      "query": "as-if-divide-bits double 2 ogt poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "33ad8011287a419b216a98ec62e13389253182a5aaa978fb27ad9bd1c8e13df7",
+      "query": "as-if-divide-bits double 2 oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "019085417f8d5c5b64a3ced1bc9e0b38789b9c870409791e2c8d6bb47e412111",
+      "query": "as-if-divide-bits double 2 oge poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "cb5cdbed8c057e1578d6a4fa4c9307596aa80b9b837db04e518d4b8f7100bb31",
+      "query": "as-if-divide-bits double 2 ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "456ffcdc42c07997b6ef17bd50872b29762aca4d28ada9e20bd86f0fe51f91b2",
+      "query": "as-if-divide-bits double 2 ult poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b2ad7783be8721b10983867a304c143870827ad6decd57d5cbfbebfce22f4448",
+      "query": "as-if-divide-bits double 2 ule poison",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "5cbb1c88be7ae63cde27ba767943d290bee7d644799527bc9a4ba38cef5db9fe",
+      "query": "as-if-divide-bits double 2 ule poison split",
+      "seconds": 0.1,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "d8599cbe163c13ea51fa4a457e8206cd8a82e82b4cab6096c40d5815bf93ff02",
+      "query": "as-if-fma float olt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "8c040c8f3f985c646658365bffee8d778c8e2c293418a781548980d937e975f4",
+      "query": "as-if-fma float olt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "2cec9b5819f3c428e6c9148b94234d91efa389f69f6e3235248027e760c7fde4",
+      "query": "as-if-fma float ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "623793b39c87c879e8cc0bdafb41b85c5a17d3e9bef078ccac8663953fa3ab1a",
+      "query": "as-if-fma float ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "156d33f43349e9e374911ce50a3548e438afdbc241c91b9b64d794bae405cc6f",
+      "query": "as-if-fma float ole poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "8011d08e3f294058cc04ef3b2bf6117c3399f9eda15aa5d9814caf1ca6aff82b",
+      "query": "as-if-fma float ole poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "cb7c0f4ed520f26a26c6d0569be6dbb2cb47e0c80888ea24fbfcb714a8c9045b",
+      "query": "as-if-fma float oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3705014456cf73e485df069b5178620fa324f102e9c90a9a50a738e0f2b33d30",
+      "query": "as-if-fma float oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0522ad92aeed110ac14b84fa041310ed51769689cfb70e25e615346c182c5e42",
+      "query": "as-if-fma float ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "b73fee6ab5b1b2d2d2b984a655690b09dadb8c6e9d1b4c0ce563ffa627b2c0bf",
+      "query": "as-if-fma float ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "6ac31fabd03a6e57aca2e9c9ffefed77a42a1dfc7da1052b8012704ddcfa8f50",
+      "query": "as-if-fma float uge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "eaafed7c375569421bd2a317acb79026b9137214c42492dc27bc04558bee7779",
+      "query": "as-if-fma float uge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "f27737a8f7eb4fb1bdd0b41779b330bff40c43feb953b12f8af62d80e0612a3c",
+      "query": "as-if-fma double olt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "08d040b4b475fe9805e311be7f59a1a570f0d4fb1b7631951d30dd6544e89aef",
+      "query": "as-if-fma double olt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0b598724c40866f508ea2cf99cb2544b6b9eef21c2fdf32f84e2b2d448df6424",
+      "query": "as-if-fma double ogt poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "fa5cf50dc6d8b710dec3300b5dfc84da57218c441359bd31706cd9e2db0d3996",
+      "query": "as-if-fma double ogt poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "1791a0aeff99469c1d7261f9ba1db910634b42ac8c3444aadd795a43551711dd",
+      "query": "as-if-fma double ole poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "312bc32e846c30dc1cba601cda463f994001878324b059bd6952ad9949d460b1",
+      "query": "as-if-fma double ole poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "a1c9d579a47792918f85075a11512ae6a942cc818e7ed9f6d0dfbd0241dae893",
+      "query": "as-if-fma double oge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "6ce615bf84906b5b8f0a3bdcc9d527cc78e1dc818f1a3f695eb2afb94053c2cd",
+      "query": "as-if-fma double oge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "75e978b2cb9457da95a7dce6085bfc528f75093b6c25cbe9424a30872fc218ee",
+      "query": "as-if-fma double ult poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "0efb9052174aab48e21bde77cef9d61b3ef059424838ac41e51b52f3b3dc1506",
+      "query": "as-if-fma double ult poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "125f810ff1de4e9eee6b37dd468c3e295b9c8b4dcc3915ad75a922b37c2c419f",
+      "query": "as-if-fma double uge poison",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "89fdb3b5e776a350e04205b16207d3c7888dc98b88ab5d84b42cc30f2f092f40",
+      "query": "as-if-fma double uge poison split",
+      "seconds": 0.0,
+      "verdict": "correct"
+    },
+    {
+      "bundle": "3cdb716f2ac62c4531199b8bdfaf12e887acbd74410f6b73b7b925f0319242ac",
+      "query": "as-if-divide-difference float 3f000000 ogt poison nnan",
+      "seconds": 0.0,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "2c1d5da0571265c23aee08c784e1144b58cc047af6c67bbc194c896e22814df4",
+      "query": "as-if-divide-difference float 3f000000 ogt poison unfrozen",
+      "seconds": 0.0,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "bd0dbaf62cd20cd4fef93265de5b71ec542480b7059b755a7b43b9d2d05d0b89",
+      "query": "as-if-divide-fma float 0.3 ogt poison nnan",
+      "seconds": 5.6,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "ef49d0a96399aac187304f4ef95c72b13a74b20457c3fbf30d4a95317da17f76",
+      "query": "as-if-divide-fma float 0.3 ogt poison unfrozen",
+      "seconds": 0.6,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "310e7b5e0f40c88b7bf1501bc17d2f0f86bceae31f3192e50808bf14dc158c27",
+      "query": "as-if-divide-bits float 0.3 ogt poison nnan",
+      "seconds": 6.2,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "fd351efa4566453fd696dac35c022e8cf92c4b40add6fd2b93a245152c3d13d8",
+      "query": "as-if-divide-bits float 0.3 ogt poison unfrozen",
+      "seconds": 0.2,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "725bfbbbb0d49e93d5eae018ef1e3894255db2b3182fb55b879398f0eb2a71e6",
+      "query": "as-if-fma float olt poison nnan",
+      "seconds": 0.0,
+      "verdict": "incorrect"
+    },
+    {
+      "bundle": "7d947ad4c2ee919f70f01c61b28e0445cded8e3d03dbcec74f365d4577ff27e4",
+      "query": "as-if-fma float olt poison unfrozen",
+      "seconds": 0.0,
+      "verdict": "incorrect"
+    }
+  ],
+  "revision": "e4daf5e4a02fa3567ebd999eb296349974856b65",
+  "smt_seconds": 60,
+  "solver": "2adb639953e17f6a8c5162f6b0601ef53a7aaf8f2b2a6af3e2a9560435143bf0",
+  "sources": {
+    "flake.lock": "6a631d2e1655c407d2030f45965b697469cfdef929a6ef70fb9b4ed274ea2816",
+    "flake.nix": "5cf10b579f52282284e3392645de5d5ac20d80a00446ab8585925add9ebf68e7",
+    "nix/alive2.nix": "6a308b237dbcc8230d476eb981e7b86848066947d9f71a273c99ccdbbc0caca5",
+    "tests/llvm/comparison.py": "3027d1ec5164a6a1d755f1efb731ebcabcdfe5531e2462d7b0433753ffff41c5",
+    "tests/llvm/difference.py": "b856de0069d63f1ab8049023451d6b384752345a5292db1bf49d8f4dc6b4eaef",
+    "tests/llvm/divide.py": "43277ea570596e3b23d2bec9aeff7e6551a47ab656e538030f0fdd3840eecd20",
+    "tests/llvm/dynamic.py": "e2abf2eb321d8edba4f5a72419a93de265d3067908cd6ee7effce261c4832a2d",
+    "tests/llvm/frozen.py": "96109a3237f83a7842695fa9a2d98f3732f74ac0bb8464270b27382e3f87a9d0",
+    "tests/llvm/frozen_record.py": "28d09857ea87bda0668aa7e418a3d965a5459c1282023b23fca40fe402556989",
+    "tests/llvm/refine.py": "0d408f7db13ca6f6f5158c37c6e28db7488b239b606bb01509f46b5c2e2a3fb1",
+    "tests/llvm/refine_passes.py": "d79a05662591e20798e65f34faa861d398c95c351a01b6c7d0fb34bf9a77f8c3",
+    "tests/llvm/refinement_record.py": "6292343ea32f5c660b381ff61a581a3e3390c13bed93b52d0a878dbf8c67a262",
+    "tests/llvm/roots.py": "34a58e8bf3e5bbdd692a971302f749c1bf8cd355a8ab39ddde2b36f10186e0dc"
+  },
+  "started": "2026-12-26T20:36:32.198387+00:00"
+}

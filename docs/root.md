@@ -207,6 +207,10 @@ separately. The IR reader, the Python parser, optimization pipeline and machine 
 are outside the proof. Kernel reduction covers the reflected scalar
 expressions. There is no blanket proof of the C++ plugin.
 
+For [dynamic roots with a frozen input](refinement.md#when-a-second-freeze-changes-the-result),
+one target choice must justify the entire returned bit. A second
+independent choice can make an ordered comparison with −1 succeed.
+
 `-passes=as-if-fma` opts into dynamic binary32 and binary64 thresholds
 for ordered `<`, `>`, `≤`, `≥` and their logical complements, in either
 operand order. It retains constant folding. The pass makes no cost-model

@@ -112,6 +112,12 @@ Possibly undefined operands are frozen before sharing them between
 the direction comparison and the FMA. This experiment keeps the
 signed-zero distinction even in the exceptional cases.
 
+A [separate proof for the scalar fixtures](refinement.md#a-witness-for-the-whole-answer)
+allows the two source reads of `x` to differ. To justify one target
+answer, choose the same legal word for both. Splitting `y` between the
+FMA and the direction test can break the argument even for a fixed
+numerator of +0.
+
 `make difference-proof` [parses the transformed functions](../tests/llvm/difference.py)
 and checks the exact coefficient, input order, sign changes, select,
 comparison and optional complement against `verified` or `promoted`.

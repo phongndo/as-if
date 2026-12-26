@@ -289,6 +289,11 @@ the cheap power rule at and below one. Otherwise it checks the exponent
 range above, uses the lowest allowed split, and emits a magnitude-word
 comparison, two products, two selects, `llvm.fma` and an ordered
 comparison. It freezes each possibly undefined input before duplication.
+[The scalar choice proof](refinement.md#when-a-second-freeze-changes-the-result)
+also checks a variant of each residual strategy that takes the sign
+and magnitude from different reads. Its validity depends on the set
+of permitted denominators.
+
 `as-if-divide` can run afterwards on any remaining supported divisions.
 Neither pass changes the function's FP environment. Exception status and
 traps remain outside the contract.
