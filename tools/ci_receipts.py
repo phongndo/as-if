@@ -462,7 +462,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "norm-cells": (
         "Norm census matched 713 hits, 636 ties and 34 errors at precisions 3 to 10",
-        "Norm reader rejected 6 malformed tables",
+        "Norm readers and MPFR rejected 6 malformed tables",
     ),
     "norm-cells-live": (
         "Norm cross-check matched 713 hits, 636 ties and 34 errors",

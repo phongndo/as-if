@@ -40,7 +40,7 @@ LIVE_FAULTS = {
     "naive": "narrowing",
     "scalar": "scalar correction",
     "vector": "vector correction",
-    "previous": "scalar boundary check",
+    "reference": "reference kernel",
     "sign": "input order",
     "skip": "missing row",
     "host": "invalid host word",
@@ -165,9 +165,27 @@ def fixture():
     return dict(totals), costs
 
 
-def check_view(view, path, data, costs):
+def audit(line):
+    return fields(
+        line,
+        "mpfr",
+        "rows pairs ties wrong sub overflow below above minus plus x y want",
+    )
+
+
+def check_view(view, path, data, costs, totals):
     path.write_bytes(data)
     require(norm_loss.loss(path) == costs, "streaming collision counts")
+    mpfr = view.with_name("norm-mpfr")
+    summary = audit(exercise(mpfr, path, 2).decode().strip())
+    require(
+        summary["pairs"] * 8 == totals["calls"]
+        and summary["rows"] == totals["rows"]
+        and all(
+            summary[k] * 8 == totals[k] for k in ("ties", "wrong", "sub", "overflow")
+        ),
+        "MPFR fixture",
+    )
     output = exercise(view, path).decode().splitlines()
     for label, line in zip(("root", "sum"), output[-2:], strict=True):
         require(observation(line, label) == costs[label], f"{label} collision counts")
@@ -182,6 +200,7 @@ def check_view(view, path, data, costs):
     for bad, reason in cases:
         path.write_bytes(bad)
         exercise(view, path, failure=reason)
+        exercise(mpfr, path, 2, failure=reason)
         try:
             norm_loss.loss(path)
         except ValueError:
@@ -212,11 +231,11 @@ def quick(directory, live):
             )
         else:
             hits, ties, errors = small(directory / "norm-cells")
-            failures = check_view(directory / "norm-view", path, data, costs)
+            failures = check_view(directory / "norm-view", path, data, costs, totals)
             print(
                 f"Norm census matched {hits} hits, {ties} ties and {errors} errors at precisions 3 to 10"
             )
-            print(f"Norm reader rejected {failures} malformed tables")
+            print(f"Norm readers and MPFR rejected {failures} malformed tables")
 
 
 if __name__ == "__main__":

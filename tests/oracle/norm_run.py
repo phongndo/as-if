@@ -23,7 +23,14 @@ import norm_quick
 from scalar_words import check_revision, now, require, sha
 
 BASE = Path("tests/oracle")
-FILES = ("norm-cells", "norm-view", "norm-packet.o", "norm-live", "norm-cross")
+FILES = (
+    "norm-cells",
+    "norm-view",
+    "norm-packet.o",
+    "norm-live",
+    "norm-cross",
+    "norm-mpfr",
+)
 BUILD = Path("build")
 
 
@@ -37,6 +44,7 @@ def sources():
             for name in (
                 "norm.mk",
                 "norm_cells.cpp",
+                "norm_mpfr.cpp",
                 "norm_cross.cpp",
                 "norm_view.cpp",
                 "norm_live.cpp",
@@ -78,6 +86,7 @@ def commands(libs):
             "-o",
             "@/norm-cross",
         ],
+        [*cxx, str(BASE / "norm_mpfr.cpp"), *libs, "-pthread", "-o", "@/norm-mpfr"],
         [*cxx, str(BASE / "norm_view.cpp"), "-o", "@/norm-view"],
         [
             "clang",
@@ -152,7 +161,7 @@ def acquire(revision, jobs, keep=None):
     inputs = sources()
     check_revision(revision, inputs)
     start = now()
-    libs = shlex.split(command("pkg-config", "--cflags", "--libs", "flint"))
+    libs = shlex.split(command("pkg-config", "--cflags", "--libs", "flint", "mpfr"))
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         directory = Path(temp)
         for cmd in commands(libs):
@@ -186,6 +195,8 @@ def acquire(revision, jobs, keep=None):
         second.unlink()
         view = command(directory / "norm-view", table).splitlines()
         print(*view[-2:], sep="\n", flush=True)
+        audit = command(directory / "norm-mpfr", table, str(jobs))
+        print(audit, flush=True)
         runs = command(live, table, str(jobs))
         print(runs, flush=True)
         checks = {
@@ -228,6 +239,8 @@ def acquire(revision, jobs, keep=None):
             "table_bytes": table.stat().st_size,
             "view": view,
             "live": runs,
+            "audit": audit,
+            "mpfr": command("pkg-config", "--modversion", "mpfr"),
             "independent": checks,
         }
 

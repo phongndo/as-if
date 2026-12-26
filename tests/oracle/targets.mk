@@ -255,13 +255,13 @@ ifeq ($(shell uname -sm),Linux x86_64)
 check portable-kernels: norm-cells
 check: norm-cells-live
 endif
-norm-cells: build/norm-cells build/norm-view
+norm-cells: build/norm-cells build/norm-view build/norm-mpfr
 	python3 -BO $(ORACLE)/norm_quick.py
 
 norm-cells-live: build/norm-live build/norm-cross
 	python3 -BO $(ORACLE)/norm_quick.py --live
 
-norm-cells-full: build/norm-cells build/norm-view build/norm-live build/norm-cross
+norm-cells-full: build/norm-cells build/norm-view build/norm-mpfr build/norm-live build/norm-cross
 	python3 -BO $(ORACLE)/norm_run.py --jobs $$(nproc) --output build/norm-cells.json
 
 # Exact integer norms. Test native scalar and vector paths without a libm oracle.

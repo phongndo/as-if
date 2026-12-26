@@ -4,7 +4,7 @@
 
 typedef struct {
     double rounded_sum[8], rounded_root[8];
-    uint32_t naive[8], scalar[8], vector[8], previous[8], host[8];
+    uint32_t naive[8], scalar[8], vector[8], reference[8], host[8];
 } NormPacket;
 
 #ifdef __cplusplus

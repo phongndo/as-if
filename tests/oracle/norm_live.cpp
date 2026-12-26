@@ -1,6 +1,6 @@
 // Replay all scales, signs and operand orders. One normalized input
 // generates 8*(253-d) distinct pairs. Check the rounded sum and root
-// separately from any answer computed by the three project kernels.
+// separately from the scalar and vector answers and the selected reference.
 #include "../sweep_threads.h"
 #include "norm_packet.h"
 #include "norm_table.h"
@@ -11,7 +11,9 @@
 #include <cstring>
 #include <iostream>
 #include <string_view>
+#if defined(__x86_64__)
 #include <xmmintrin.h>
+#endif
 
 using namespace norms;
 
@@ -52,7 +54,7 @@ enum Fault {
   Naive,
   Scalar,
   Vector,
-  Previous,
+  Reference,
   Skip,
   Sign,
   Host
@@ -69,7 +71,18 @@ uint32_t encode(uint32_t z, unsigned s) {
 }
 
 bool nearest() {
-  return fegetround() == FE_TONEAREST && (_mm_getcsr() & 0xffc0) == 0x1f80;
+  if (fegetround() != FE_TONEAREST)
+    return false;
+#if defined(__x86_64__)
+  return (_mm_getcsr() & 0xffc0) == 0x1f80;
+#elif defined(__aarch64__)
+  uint64_t fpcr;
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  // Reject flushing, alternative handling, enabled traps and directed rounding.
+  return !(fpcr & ((7u << 22) | (1u << 15) | (31u << 8) | 3u));
+#else
+#error "Specify the floating-point controls for this target."
+#endif
 }
 
 template <bool control> void packet(Row r, Hit h, unsigned j, Tally &out) {
@@ -111,8 +124,8 @@ template <bool control> void packet(Row r, Hit h, unsigned j, Tally &out) {
       v.scalar[4] ^= 1;
     if (fault == Vector)
       v.vector[7] ^= 1;
-    if (fault == Previous)
-      v.previous[6] ^= 1;
+    if (fault == Reference)
+      v.reference[6] ^= 1;
   }
   for (unsigned lane = 0; lane < 8; ++lane) {
     const uint32_t wx = std::bit_cast<uint32_t>(x[lane]);
@@ -131,8 +144,8 @@ template <bool control> void packet(Row r, Hit h, unsigned j, Tally &out) {
       fail("scalar correction");
     if (v.vector[lane] != want)
       fail("vector correction");
-    if (v.previous[lane] != want)
-      fail("scalar boundary check");
+    if (v.reference[lane] != want)
+      fail("reference kernel");
     if (v.host[lane] > 0x7f800000)
       fail("invalid host word");
     if (v.host[lane] != want) {
@@ -192,8 +205,8 @@ int main(int argc, char **argv) {
   if (parsed.ec != std::errc() || parsed.ptr != end || jobs < 1 || jobs > 256)
     fail("threads");
   if (argc == 4) {
-    constexpr std::array names{"omit",   "root",     "sum",  "naive", "scalar",
-                               "vector", "previous", "skip", "sign",  "host"};
+    constexpr std::array names{"omit",   "root",      "sum",  "naive", "scalar",
+                               "vector", "reference", "skip", "sign",  "host"};
     auto i = std::find(names.begin(), names.end(), std::string_view(argv[3]));
     if (i == names.end())
       fail("unknown fault");

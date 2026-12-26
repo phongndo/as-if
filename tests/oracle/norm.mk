@@ -8,7 +8,7 @@ NORM_READ := $(NORM_BASE) $(NORM_DIR)/norm_table.h
 NORM_CALL := $(NORM_DIR)/norm_packet.h
 
 build/norm-cells: $(NORM_DIR)/norm_cells.cpp $(NORM_BASE) tests/sweep_threads.h | build
-	$(NORM_CXX) $< $$(pkg-config --cflags --libs flint) -pthread -o $@
+	$(NORM_CXX) $< $$(pkg-config --cflags --libs flint mpfr) -pthread -o $@
 
 build/norm-view: $(NORM_DIR)/norm_view.cpp $(NORM_READ) | build
 	$(NORM_CXX) $< -o $@
@@ -21,3 +21,6 @@ build/norm-live: $(NORM_DIR)/norm_live.cpp build/norm-packet.o $(NORM_READ) $(NO
 
 build/norm-cross: $(NORM_DIR)/norm_cross.cpp $(NORM_BASE) tests/sweep_threads.h | build
 	$(NORM_CXX) -march=x86-64-v4 -fno-math-errno $< -pthread -o $@
+
+build/norm-mpfr: $(NORM_DIR)/norm_mpfr.cpp $(NORM_BASE) tests/sweep_threads.h | build
+	$(NORM_CXX) $< $$(pkg-config --cflags --libs flint mpfr) -pthread -o $@
