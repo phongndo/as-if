@@ -226,7 +226,16 @@ class Coverage(unittest.TestCase):
                 ]
                 cache = Path(tmp, label)
                 with self.subTest(case=label):
-                    with self.assertRaises(ValueError):
+                    # The enclosing Make transcript must contain only real
+                    # diagnostics. Check the simulated child output here.
+                    captured = io.StringIO()
+                    reason = (
+                        "failed shard" if err else "missing or malformed oracle summary"
+                    )
+                    with (
+                        contextlib.redirect_stdout(captured),
+                        self.assertRaisesRegex(ValueError, reason),
+                    ):
                         shard(
                             cache,
                             cmd,
@@ -234,6 +243,9 @@ class Coverage(unittest.TestCase):
                             4,
                             False,
                         )
+                    self.assertEqual(
+                        captured.getvalue(), f"{err}\n{out}" if err else ""
+                    )
                     self.assertFalse(cache.exists())
 
     def archive(self, rows):
