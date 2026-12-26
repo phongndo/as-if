@@ -78,6 +78,14 @@ BATCHES = {
         "tests/colab/direct.py",
     ],
     "cubic": CUBIC,
+    "nan-words": [
+        "kernels/x86_64/math_core_cr.h",
+        "tests/oracle/functions.inc",
+        "tests/oracle/candidate.c",
+        "tests/colab/math_core.py",
+        "tests/colab/nan_words.cu",
+        "tests/colab/nan_words.py",
+    ],
     "math-core": [
         "kernels/x86_64/math_core_cr.h",
         "tests/oracle/functions.inc",
