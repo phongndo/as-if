@@ -121,6 +121,8 @@ run_cmd do
 -- The statements that the documentation names.
 #print axioms AsIfReal.exp2f_correct
 #print axioms AsIfReal.exp2f_special
+#print axioms AsIfReal.GateInterval.staged_eq_half
+#print axioms AsIfReal.GateInterval.one_comparison_insufficient
 #print axioms AsIfReal.Math64.rounds32_iff
 #print axioms AsIfReal.Math64.Nearest.unique
 #print axioms AsIfReal.Math64.Nearest.closest

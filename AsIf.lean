@@ -1,4 +1,5 @@
 import AsIf.Semantics.Thresholds
+import AsIf.Observations
 import AsIf.Float.Binary
 import AsIf.Float.IEEE754
 import AsIf.Float.Nearest
@@ -1035,6 +1036,12 @@ import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
 import AsIf.X86.BF16Row
+import AsIf.X86.BF16Trace
+import AsIf.X86.PackedRelocation
+import AsIf.X86.BF16MaskedLanes
+import AsIf.X86.BF16MaskedCode
+import AsIf.X86.BF16MaskedAccess
+import AsIf.X86.BF16Masked
 import AsIf.X86.Pins
 import AsIf.X86.PinBound
 import AsIf.X86.PinCap
@@ -1081,7 +1088,6 @@ import AsIf.Optimizations.QuantScale
 import AsIf.Optimizations.ScaledDot
 import AsIf.X86.QuantDot
 import AsIf.Optimizations.TransformerBlock
-import AsIf.Optimizations.SoftmaxArgmax
 import AsIf.Optimizations.RoPE
 import AsIf.Optimizations.RsqrtCR
 import AsIf.Optimizations.RootReduction
@@ -1724,6 +1730,8 @@ import AsIf.AArch64.Lines.Tree
 import AsIf.AArch64.Lines.RmsRows
 import AsIf.AArch64.Lines.RmsWitness
 import AsIf.Machine.Lines.UniformGroups
+import AsIf.Machine.Lines.UniformCodes
+import AsIf.Machine.Lines.Contiguous
 import AsIf.X86.Lines.Ndimage
 import AsIf.X86.Lines.UniformGroups
 import AsIf.AArch64.Lines.Ndimage

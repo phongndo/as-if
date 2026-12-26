@@ -3,6 +3,9 @@ import AsIfReal.NeighbourCache
 import AsIfReal.Exp2
 import AsIfReal.ExpCore
 import AsIfReal.Exp
+import AsIfReal.GateInterval
+import AsIfReal.Softmax
+import AsIfReal.SoftmaxReciprocal
 import AsIfReal.Exp10
 import AsIfReal.Rsqrt
 import AsIfReal.Pi
