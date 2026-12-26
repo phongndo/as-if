@@ -79,5 +79,5 @@ positive inputs.
 
 No archived timing exists for the Vulkan version of these loops.
 [Its driver](../tests/kernels/vulkan_explog.c) checks output words and was
-[found to accept a shader that wrote nothing](verification-tiers.md#reproduced-false-positives)
+[found to accept a shader that wrote nothing](verification-tiers.md#detector-failures-and-controls)
 before its checks were strengthened.

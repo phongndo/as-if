@@ -633,7 +633,13 @@ def validate(lines, required, receipts):
                     and machine_reports.unexpected(current, line)
                 )
                 or (
-                    current in {"bfone-cross-replay", "observation-replay"}
+                    current
+                    in {
+                        "bfone-cross-replay",
+                        "frozen-proof",
+                        "observation-replay",
+                        "portable-objects",
+                    }
                     and line.startswith("replaying ")
                 )
             ):

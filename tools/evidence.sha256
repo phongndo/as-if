@@ -30,6 +30,8 @@ e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO be
 d788b31491aa4c08e24f1797c353ff690c5fbc569c4e49e4d12840ce790f722b  python3 -BO benchmarks/archives.py
 8756eb20d5feaf61d3891caa6d78cbe9eef152b3836019d60de9add30998420d  python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl  CLM-097
 8fc45fb4f9da51f9a179499fae4ede96c0f79864f31bae267f3cf0fe87d5e0db  python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl  CLM-097
+0fe91de2c63895113463a7e20b84fad2b7ff274104fb73cd1d71919ee8bbbd7e  python3 -BO tests/cross/leaf_record.py  CLM-024b CLM-024e CLM-024g
+b1722c6fb191eb926045ee3bae27efb0b21cbdce74e935e4fc38ad0c0e2f55ed  python3 -BO tests/llvm/frozen_record.py  CLM-145b CLM-145c
 82afa9f1c39231a153a68c4d5ab53b52735067ee84957f271e2611feeb6e4f69  python3 -B benchmarks/retime.py  CLM-008d CLM-039
 3d87dd18cc8743f1b8d4797bfa21523ed352dbf0eef9db7022c1133cc2a06bab  python3 -B tests/colab/folds.py show --detail  CLM-005d
 1d60a9a90fca1a0f0f47c31a76d0eadba86ad6f4be50de3819ecb3a54a3f6f40  python3 -B benchmarks/folds_arm.py show benchmarks/evidence/folds-m4.json.gz  CLM-005d
@@ -89,7 +91,8 @@ cec4331ce57ce2e6dc360e58bf8bf21e26a4c10ae7e7423426dffc47d24a6482  python3 -BO te
 4c6f337fbbbb885291608445ecc4fd0466e71ac31a4c940c2ca8eb382c8661fc  python3 -BO tests/oracle/packet_record.py  CLM-137e
 5f38efab23fe68103b17298200c2e3b785e3ac3f08021042354622f9ed5aa698  python3 -BO tests/oracle/second_record.py  CLM-025f CLM-142c
 d7a3e0855dcc655ed3e314c34051aa4f022955c9bd095c3b88c170a721e6d057  python3 -BO tests/oracle/norm_record.py  CLM-143b CLM-143c CLM-143d
-f532ab49e167569244329e60c3e556b5101f0f164555f0294b2b7baa7dd08efb  python3 -BO tests/oracle/reduction_record.py  CLM-144a CLM-144b CLM-144c CLM-144d
+a89673f849a803f9adea65215dee33cb1e45185b8bc45abf80668a9bcf8b303f  python3 -BO tests/oracle/reduction_record.py  CLM-144a CLM-144b CLM-144c CLM-144d
 1d1d70216dc52db6c10620371e4948f04fb6ccde298dff5d48bdc55d5595a335  python3 -BO tests/oracle/vector_record.py  CLM-025c
+f36a6cfb08245c235121902b39f9dda36d9af487ce3099285ddc1841c61799e3  python3 -BO tests/oracle/vector_fault.py  CLM-025w
 e5b203b71494be2cd791cbe1bd281f82ef17841c1da8a67d00461812f39ac309  python3 -BO tests/observations/nan_message.py  CLM-134a CLM-134b CLM-134c CLM-134d
 dac7d292f8da38729a31ac97e4154a5fcef9993b5e5ffa69509b73d36ab6511a  python3 -BO tests/observations/nan_packet.py  CLM-137a CLM-137b CLM-137c CLM-137d CLM-137g CLM-138a CLM-138b

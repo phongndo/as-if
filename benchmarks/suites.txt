@@ -125,6 +125,7 @@ oracle.test_norm_record.Integer.test_fibers
 oracle.test_packet_record.PacketRecords.test_envelope
 oracle.test_packet_record.PacketRecords.test_identity
 oracle.test_packet_record.PacketRecords.test_transcript
+oracle.test_reduction_record.Arithmetic.test_distinct_queries
 oracle.test_reduction_record.Arithmetic.test_negative_displacement
 oracle.test_reduction_record.Arithmetic.test_projection
 oracle.test_reduction_record.Arithmetic.test_published_probes
@@ -194,3 +195,7 @@ oracle.test_sweep.Coverage.test_identity_and_bounds
 oracle.test_sweep.Coverage.test_process_output
 oracle.test_sweep.Coverage.test_program_identity
 oracle.test_sweep.Coverage.test_stale_cache
+oracle.test_vector_fault.CoefficientFault.test_diagnostic
+oracle.test_vector_fault.CoefficientFault.test_only_one_edit
+oracle.test_vector_fault.CoefficientFault.test_packets
+oracle.test_vector_fault.CoefficientFault.test_record

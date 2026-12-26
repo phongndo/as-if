@@ -48,6 +48,13 @@ AUDIT_CONTROLS = (
 # even when the transcript already contains every required line.
 REPORT_PREFIXES = (
     "ActGate sigmoidf_eq_half ",
+    "Reflected ",
+    "CheckFrozen ",
+    "replaying CheckFrozen",
+    "replaying CheckObjects",
+    "replaying LeafContracts",
+    "ELF contracts checked ",
+    "CheckObjects ",
     "LLVM sweep ",
     "softmax ",
     "Native softmax ",
@@ -99,12 +106,14 @@ REPORT_PREFIXES = (
     "Shift vectors ",
     "Shift adaptive ",
     "Shift schedules matched ",
+    "Vector policies matched ",
     "Shift decisions matched ",
     "shift controls ",
     "sample entries=",
     "Shift refusals ",
     "all 2^32 words checked for ",
     "AVX-512 sweep covers ",
+    "AVX-512 atanhf ",
     "The second reference covers ",
     "Reduction windows rows=",
     "Reduction probes checked ",
@@ -168,7 +177,7 @@ NAN_MESSAGES = (
 )
 
 SCALAR_SWEEPS = (
-    "Reduction windows rows=238 calls=1996488704 probes=4422 builds=2 small=5542",
+    "Reduction windows rows=238 calls=1996488704 probes=4152 builds=2 small=5542",
     "Reduction endpoints Bessel-singletons=125 trig-final=[-17729,+14943] size=32673",
     "Reduction Bessel window=160/160 table=294/294 shared probes=3 visible=284/320",
     "Reduction trig window=118/119 table=248/248 trig probes=4 visible=225/320",
@@ -202,6 +211,7 @@ SCALAR_SWEEPS = (
     "Minimum errors on unordered magnitude pairs from root=231906128 sum=131033992",
     "The second reference covers 64 functions, 274877906944 comparisons, formula=537150154 special=2675966970 nan_block=44791210400 polynomial=179100120420 extreme=42488643232 wave=5284815768 nodes=439787628, integer boundaries=21374173173 ties=2",
     "AVX-512 sweep covers 100 functions at the current sources",
+    "AVX-512 atanhf sample=1686 wrong=0 sweep=4294967296 wrong=4 NEON=4",
 )
 
 # Bind common output lines to their own target. A successful vector
@@ -473,7 +483,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "midpoint checked=92772 wrong=0",
     ),
     "reduction-windows": (
-        "Reduction probes checked 4422 replies per build with 2 builds and 10 typed source controls",
+        "Reduction probes checked 4152 replies per build with 2 builds and 10 typed source controls",
     ),
     "norm-cells": (
         "Norm census matched 713 hits, 636 ties and 34 errors at precisions 3 to 10",
@@ -580,11 +590,21 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads",
         "Shift decisions matched 21 merged masks in Lean and rejected 3 changes",
         "Shift schedules matched 3 Lean strategies and rejected 3 branch swaps",
+        "Vector policies matched 6 traces and 12 Lean paths, separated 6 hidden edits and 6 mode swaps",
         *AUDIT_CONTROLS,
         "the audit found a proof of defined C with a hypothesis and one that is missing",
     ),
     "portable-objects": (
         "ELF extraction, recipe coverage and negative controls passed",
+        "ELF contracts checked 94 byte statements and 42 decoded lists, 44 final returns, rejected 6 wrong links",
+        "replaying CheckObjects with --fresh",
+        "CheckObjects rejected 5 altered theorem statements",
+    ),
+    "frozen-proof": (
+        "Reflected 68 scalar filters and rejected 204 verified IR edits",
+        "CheckFrozen audited 68 original and 32 split refinements and 4 split evaluations",
+        "replaying CheckFrozen with --fresh",
+        "CheckFrozen rejected 5 altered theorem statements",
     ),
     "bfone-cross-replay": (
         "CheckBFOne: audited 5 certificates and 4 helpers",
@@ -594,7 +614,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "bench-test": (
         "Passed 108 synthetic diagnostic controls.",
-        "Verified one edit site for each of 171 defects in memory.",
+        "Verified one edit site for each of 172 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),
@@ -624,6 +644,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "exp2(+x)=3f804385 score=bcf3a937 exp2(score)=3f7ac6b1 denominator=3ffd6358 P[1,0]=O[1,0]=dV[0,0]=3efd5c74",
     ),
     "oracle-vector-regression": (
+        "AVX-512 atanhf packets=4 words=64 wrong=0 planted=1",
         "binary32 lanes=16",
         "checked=188 wrong=0 signaling_outputs=0",
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
@@ -663,6 +684,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "second_record unit coverage complete",
         "norm_record unit coverage complete",
         "reduction_record unit coverage complete",
+        "vector_fault unit coverage complete",
         "shift_record unit coverage complete",
         "shift_costs unit coverage complete",
         "packet_record unit coverage complete",

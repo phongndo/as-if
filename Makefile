@@ -64,6 +64,7 @@ proof-real: proof
 	python3 -BO tools/replay_shards.py --real
 	python3 -BO tests/oracle/checked32_controls.py
 	python3 -BO tests/oracle/shift_questions.py
+	python3 -BO tests/cross/vector_policy.py
 
 build:
 	mkdir -p $@
@@ -153,6 +154,7 @@ evidence-math:
 	python3 -BO tests/oracle/norm_record.py
 	python3 -BO tests/oracle/reduction_record.py
 	python3 -BO tests/oracle/vector_record.py
+	python3 -BO tests/oracle/vector_fault.py
 	python3 -BO tests/observations/nan_message.py
 	python3 -BO tests/observations/nan_packet.py
 	python3 -BO tests/observations/apple_record.py
@@ -176,8 +178,10 @@ evidence-records:
 	python3 -B benchmarks/retime.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only
+	python3 -BO tests/cross/leaf_record.py
 	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl
 	python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl
+	python3 -BO tests/llvm/frozen_record.py
 	python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
 	python3 -B tests/llvm/lin_rec_refine.py --read tests/llvm/evidence/lin-rec-refine.jsonl
 	python3 -B tests/llvm/row_nest_refine.py --read tests/llvm/evidence/row-nest-refine.jsonl

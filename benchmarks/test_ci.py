@@ -182,6 +182,14 @@ assembly:
         with contextlib.redirect_stdout(io.StringIO()):
             for target, bogus in (
                 ("softmax-sweep", "softmax shifted=1 ties=1 second=0 prev=0"),
+                (
+                    "oracle-vector-regression",
+                    "AVX-512 atanhf packets=3 words=48 wrong=0 planted=1",
+                ),
+                (
+                    "oracle-coverage",
+                    "AVX-512 atanhf sample=1686 wrong=0 sweep=4294967296 wrong=3 NEON=4",
+                ),
                 ("softmax-check", "Native softmax width=49152 unit_rows=0"),
                 ("apple-controls", "Metal gap recorder rejected 0 host faults"),
                 ("apple-controls", "RN denominators=1 direct_ties=0 scaled_ties=0"),
@@ -198,6 +206,7 @@ assembly:
                 ("oracle-scalar-sample", "sample entries=0"),
                 ("proof-real", "Shift decisions matched 0 merged masks in Lean"),
                 ("proof-real", "Shift schedules matched 0 strategies"),
+                ("proof-real", "Vector policies matched 0 traces"),
                 ("oracle-coverage", "Shift costs masks=0"),
                 ("oracle-scalar-sample", "Shift adaptive policies=0"),
             ):
@@ -889,6 +898,7 @@ assembly:
         schedules = (
             "Shift schedules matched 3 Lean strategies and rejected 3 branch swaps"
         )
+        policies = "Vector policies matched 6 traces and 12 Lean paths, separated 6 hidden edits and 6 mode swaps"
         replay = ci.replay_shards.real_receipt(ci.replay_shards.real_modules()) + "\n"
         lines = [
             doctor,
@@ -905,6 +915,7 @@ assembly:
             checked,
             schedules,
             questions,
+            policies,
         ]
         with contextlib.redirect_stdout(io.StringIO()):
             ci.validate(lines, required, marks)
@@ -923,6 +934,7 @@ assembly:
                 checked,
                 schedules,
                 questions,
+                policies,
             ):
                 moved = lines.copy()
                 moved.remove(record)
@@ -932,7 +944,14 @@ assembly:
                 moved.insert(moved.index(other) + 1, record)
                 with self.assertRaises(ValueError):
                     ci.validate(moved, required, marks)
-            for record in (root_tables, tables, defined, controls[-1], checked):
+            for record in (
+                root_tables,
+                tables,
+                defined,
+                controls[-1],
+                checked,
+                policies,
+            ):
                 for replacement in ("0", "1"):
                     changed = re.sub(r"\d+", replacement, record)
                     for bad in (
@@ -1117,6 +1136,7 @@ assembly:
                     "proof",
                     "portable-objects",
                     "bfone-cross-replay",
+                    "frozen-proof",
                     "observation-replay",
                 }
             }
@@ -1134,19 +1154,23 @@ assembly:
                 for arch in portable_bytes.ARCH_ELF
             }
             objects = f"Lean vs ELF objects {counts}, single-bit control rejected (no execution)"
+            extraction, *executions = ci.BY_TARGET["portable-objects"]
             launch = "python3 -BO tools/portable_bytes.py"
             child = "kernels/targets.mk:1: target 'build/adamw_moments-x86_64.o' does not exist"
             records = [
                 "Makefile:1: target 'doctor' does not exist",
                 *good,
                 "tools/ci.mk:1: target 'portable-objects' does not exist",
-                *ci.BY_TARGET["portable-objects"],
+                extraction,
                 launch,
                 child,
+                *executions,
                 objects,
                 "experiments/odd/bfone.mk:1: target 'bfone-cross-replay' does not exist",
                 *ci.BY_TARGET["bfone-cross-replay"],
                 *fresh,
+                "llvm/targets.mk:1: target 'frozen-proof' does not exist",
+                *ci.BY_TARGET["frozen-proof"],
                 "tests/observations/targets.mk:1: target 'observation-replay' does not exist",
                 observations,
                 "Makefile:1: target 'replay' does not exist",
@@ -1159,10 +1183,44 @@ assembly:
                 [line for line in records if line != observations],
                 [line.replace("sha256=", "sha256=0") for line in records],
                 [*records, fresh[0]],
+                [
+                    *records,
+                    "CheckFrozen audited 67 original and 32 split refinements and 4 split evaluations",
+                ],
+                [*records, "replaying CheckFrozen"],
+                [
+                    line
+                    for line in records
+                    if not line.startswith("CheckFrozen rejected ")
+                ],
+                [*records, "CheckFrozen rejected 4 altered theorem statements"],
+                [
+                    line
+                    for line in records
+                    if line != "replaying CheckFrozen with --fresh"
+                ],
                 [*records, fresh[0].removesuffix(" with --fresh")],
                 [*records, "CheckBFOne: audited 0 certificates and 0 helpers"],
                 [*records, "Lean vs ELF objects {}, no control"],
                 [line for line in records if line != launch],
+                *([line for line in records if line != x] for x in executions),
+                [*records, executions[0]],
+                [
+                    *records,
+                    "ELF contracts checked 93 byte statements and 42 decoded lists",
+                ],
+                [*records, "replaying CheckObjects"],
+                [*records, "CheckObjects rejected 4 altered theorem statements"],
+                [
+                    line.replace("44 final returns", "43 final returns")
+                    for line in records
+                ],
+                [*records, "replaying LeafContracts with --fresh"],
+                [
+                    *records[: records.index(child)],
+                    "replaying Wrong",
+                    *records[records.index(child) :],
+                ],
                 [line.replace("adamw_moments", "unexpected") for line in records],
                 [re.sub(r"'X86': \d+", "'X86': 0", line) for line in records],
                 [
@@ -1176,10 +1234,12 @@ assembly:
                     ci.validate(bad, targets, marks)
             for report in (
                 objects,
+                *executions,
                 replay,
                 observations,
                 *fresh,
                 *ci.BY_TARGET["bfone-cross-replay"],
+                *ci.BY_TARGET["frozen-proof"],
             ):
                 moved = records.copy()
                 moved.remove(report)

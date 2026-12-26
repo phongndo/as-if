@@ -15,8 +15,8 @@ missing checks, unexpected skips and ignored failures.
 | `unit` (10 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. The [coverage index](claim-coverage.md) accounts for every claim and study page. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
 | `replay` (30 parts, 180 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
 | `assemble` (120 min) | `make proof-coverage` on the combined replay artifacts | All modules import through the library root. Lake completes the build and the [axiom audit](../tests/Audit.lean) passes. | Kernel replay of modules outside the parts. |
-| `verify`, `proofs` | `portable-proof` and `make replay REPLAY_SHARD=rest` | The kernel replays the modules that no part had and the generated BF16 certificates. Object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
-| `verify`, `real` | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
+| `verify`, `proofs` | `portable-proof` and `make replay REPLAY_SHARD=rest` | The kernel replays the modules that no part had and the generated BF16 certificates. [The generated execution statements](multi-arch.md#from-an-elf-symbol-to-an-execution-theorem) use the extracted object bytes. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
+| `verify`, `real` | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, the kernel replays them, and [the policy check](vector-policy.md) compares recorded replies with the proved strategies. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
 | `verify`, `machine` | `make portable-images` | Changes to [selected machine-code proofs](machine-code.md) have the expected diagnostic or pass as predicted. | That every change fails for the right reason. Some original choices hit limits and are reported separately. |
 | `verify`, `native` | `check` outside `portable-images` and `portable-math64` on supported CPUs. Otherwise `portable-backends` and the [supported additions](#when-native-checks-run). | The run log identifies which native tests ran. Model checks of [PTX](machine-code.md) and TPU code run on either path. | Any native execution on an unsupported runner, or measurements on accelerator hardware. |
 | `validate`, `kernels` (60 min) | Baseline x86-64 targets of `portable-kernels` outside `portable-math64` | Portable C, compiler passes on fixtures and Vulkan shaders on llvmpipe agree with their references on the planned inputs. Scalar BF16 conversion covers all 2³² words. | Behavior of AVX-512 code, physical GPUs or other drivers. |
@@ -81,6 +81,14 @@ Each edit has a test name.
 Removing one from the table fails [discovery](../benchmarks/test_ci.py)
 before the first proof runs.
 
+For the [fused comparisons](refinement.md#follow-one-ir-module-through-both-checks),
+the evidence job checks the archived solver answers offline.
+The proofs job runs `make frozen-proof`. It regenerates the masked and
+unmasked IR, checks their shared digests, proves each reflected comparison
+and replays `CheckFrozen`. The [statement controls](../tests/llvm/frozen_controls.py)
+must elaborate first and then fail the [independent audit](../tests/llvm/AuditFrozen.lean).
+CI does not call Alive2.
+
 The [expected machine reports](../tools/machine_reports.py) name the
 required observations, including outcomes where a changed program
 should still pass. The [runner](../tools/ci.py) checks each report
@@ -96,7 +104,13 @@ download.
 `make portable-proof` checks object and linked bytes and replays
 [recorded Zen 5 outputs](../tests/isa/zen5.vectors) against the Lean model.
 It also runs the [observation studies](methodology.md) and their independent
-readers. Neither needs native AVX-512.
+readers. Neither needs native AVX-512. The [object audit](../tests/isa/AuditObjects.lean)
+checks source theorem references and full statement shapes. Its [controls](../tests/isa/leaf_controls.py)
+compile genuine proofs of weaker or unrelated propositions and require
+the audit to reject them. Compiling into a new directory prevents a dry
+run from reusing old objects. The [QEMU archive](../tests/cross/leaves.json.gz)
+has an [offline check](../tests/cross/leaf_record.py) in `evidence`.
+It needs neither a cross toolchain nor executable permissions on the images.
 
 ## Larger-domain math tests
 
@@ -183,16 +197,18 @@ No hosted job repeats the full shift census.
 
 ## Vector math is checked by a record
 
-No CI job runs the 16-lane AVX-512 functions on every input. When `make check`
-runs, it executes a 188-word regression corpus and its 99,264-word lane panels.
-Such a sample can miss an error confined to a few inputs near a rounding
-boundary. Changing one coefficient of the vector `atanh` from `3d690c3d` to
-`3d6d0c3d` gives a wrong result on 4 of 2³² inputs, starting at `3e68ae50`.
+No hosted job repeats the full [AVX-512 sweep](../tests/oracle/evidence/avx512-full.json).
+The recorded clean build compared all 100 functions with the scalar core
+on all 2³² inputs using 16 workers. Ordinary results agree by word.
+NaNs must be quiet and otherwise agree only by class.
 
-`make oracle-vector-sweep` compares all 100 functions with the scalar core on all
-2³² inputs and finds that error. NaNs must be quiet and otherwise agree only by
-class. The scalar object is built with the interval ledgers' compiler flags. The
-sweep takes about 12 minutes on 32 threads.
+The [coefficient experiment](math-audit.md#four-errors-missed-by-two-test-suites)
+edited only `atanhf`. Two sampled suites passed. The dedicated
+[AVX-512 capture](../tests/oracle/evidence/vector-fault.json) and
+[NEON capture](../tests/oracle/evidence/ports-full.json) show the same
+four wrong words. The [fast regression](../tests/oracle/vector_fault.py)
+now exercises the four packets on capable x86 hosts. The archive check
+and the live packet test have [different failure criteria](../tests/mutation_diagnostics.py).
 
 [`make oracle-coverage`](../tests/oracle/targets.mk) runs in the `kernels` suite on
 every runner, and again in `make check`. It executes no AVX-512 math
@@ -239,13 +255,15 @@ its own target, a zero exit status and no ignored Make error. Expanded variable
 values, ordinary file targets and the branches inside a test are not pinned. A
 pinned command can still run a defective test.
 
-## Reproduced false positives
+## Detector failures and controls
 
-Each check below once accepted bad or missing evidence, or blamed the wrong
-thing. Defects were planted in copies or in memory. None shows that an archived
-result was fabricated. The revision contains the defect.
+The cases below include accepted bad evidence, incorrect attributions and
+valid runs that failed. Some controls caught the planted defect correctly.
+The revision identifies the code under test. Changes to the evidence were
+made in memory or in copies. These tests establish what a reader can
+detect. They give no evidence of fabrication.
 
-| Revision | Failure mode | How it was caught | Fix |
+| Revision | Behavior under test | Observation | Check or fix |
 |---|---|---|---|
 | `f58634cd` | Discovery exited zero after a failed Lean build and dropped the SiLU error count. | Named a missing module, planted a nonzero count | [Exact records, exit status propagated](../benchmarks/test_discover.py) |
 | `f58634cd` | The pass-cost reader accepted negative times and another study's file. | Replaced every timing line | [Strict columns, pinned study](../benchmarks/test_pass_integrity.py) |
