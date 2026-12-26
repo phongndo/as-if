@@ -460,6 +460,14 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "pairs=92772 record_sha256=67a4b2941fb72a7d8b69f032ef818f1f4897b58e8ce7b6290d8b97b3c751ea22",
         "midpoint checked=92772 wrong=0",
     ),
+    "norm-cells": (
+        "Norm census matched 713 hits, 636 ties and 34 errors at precisions 3 to 10",
+        "Norm reader rejected 6 malformed tables",
+    ),
+    "norm-cells-live": (
+        "Norm cross-check matched 713 hits, 636 ties and 34 errors",
+        "Norm kernels checked 22056 calls and rejected 10 faults",
+    ),
     "norm3-vectors": ("build/norm3.vectors: OK",),
     "norm3-scalar": ("norm3 simd=0 triples=105402 decisions=25714090 wrong=0",),
     "norm3-avx512": ("norm3 simd=1 triples=105402 decisions=25714090 wrong=0",),

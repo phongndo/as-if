@@ -248,6 +248,22 @@ oracle-compare-control: | build
 	python3 -BO $(ORACLE)/compare_control.py build/compare-control
 endif
 
+include $(ORACLE)/norm.mk
+
+.PHONY: norm-cells norm-cells-live norm-cells-full
+ifeq ($(shell uname -sm),Linux x86_64)
+check portable-kernels: norm-cells
+check: norm-cells-live
+endif
+norm-cells: build/norm-cells build/norm-view
+	python3 -BO $(ORACLE)/norm_quick.py
+
+norm-cells-live: build/norm-live build/norm-cross
+	python3 -BO $(ORACLE)/norm_quick.py --live
+
+norm-cells-full: build/norm-cells build/norm-view build/norm-live build/norm-cross
+	python3 -BO $(ORACLE)/norm_run.py --jobs $$(nproc) --output build/norm-cells.json
+
 # Exact integer norms. Test native scalar and vector paths without a libm oracle.
 build/hypot-midpoint: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h kernels/x86_64/hypot.h $(ORACLE)/targets.mk | build
 	clang $(FLAGS) $(if $(filter x86_64,$(ARCH)),-march=x86-64-v4 -DLEGACY,) $< -lm -o $@
