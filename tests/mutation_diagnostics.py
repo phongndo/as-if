@@ -382,7 +382,7 @@ expect("oracle-second", "hard-sigmoid", r"sigmoidf bf1964d0 got=3eb584b2 want=3e
 expect(
     "oracle-second",
     "second-accepts",
-    r"\('sweep', 1, '(\w+)', '[0-9a-f]+', '[1-9a-f][0-9a-f]*'\): status 0\n\1 inputs=65536 wrong=0 unresolved=0 signaling=0 mpfr=\d+ nodes=\d+",
+    r"\('sweep', 1, '(\w+)', '[0-9a-f]+', '[1-9a-f][0-9a-f]*'\): status 0\n\1 inputs=65536 wrong=0 unresolved=0 signaling=0 formula=\d+ nodes=\d+",
 )
 expect(
     "oracle-coverage",
