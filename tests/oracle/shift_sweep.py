@@ -58,7 +58,7 @@ def sources():
             )
         ),
     ]
-    return {str(p): sha(p) for p in paths}
+    return {str(p.resolve().relative_to(shift_sites.ROOT)): sha(p) for p in paths}
 
 
 def commands():
