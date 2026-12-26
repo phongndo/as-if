@@ -1,6 +1,8 @@
 """Static import paths for review. Never import or run an evidence script."""
 
 import ast
+import os
+import re
 from collections import defaultdict, deque
 from functools import cache
 from pathlib import Path
@@ -9,6 +11,63 @@ if __package__:
     from tools import lean_sources
 else:
     import lean_sources
+
+
+NATIVE = frozenset(
+    [
+        ".c",
+        ".cc",
+        ".cpp",
+        ".cxx",
+        ".cu",
+        ".cuh",
+        ".h",
+        ".hh",
+        ".hpp",
+        ".inc",
+        ".m",
+        ".metal",
+        ".mm",
+        ".s",
+        ".S",
+    ]
+)
+SOURCES = NATIVE | {".py", ".lean"}
+INCLUDE = re.compile(
+    rb'^[ \t]*(?:#[ \t]*(?:include|import)|\.include)[ \t]*"([a-zA-Z0-9_+./-]+)"',
+    re.MULTILINE,
+)
+
+
+def includes(root: Path, path: Path, index):
+    """Resolve literal includes without invoking a compiler or evaluating macros.
+
+    Prefer the including file's directory. For include search paths and
+    staged builds retain every in-tree match of the requested suffix.
+    """
+    for match in INCLUDE.finditer((root / path).read_bytes()):
+        name = Path(match[1].decode("ascii"))
+        if name.is_absolute() or name.suffix not in NATIVE:
+            continue
+        local = Path(os.path.normpath(path.parent / name))
+        if ".." in local.parts:
+            continue
+        if (root / local).is_file():
+            yield local
+        elif ".." not in name.parts:
+            for candidate in index.get(name.name, ()):
+                if candidate.parts[-len(name.parts) :] == name.parts:
+                    yield candidate
+
+
+def native_index(root: Path):
+    files = defaultdict(list)
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "build"]
+        for filename in names:
+            if Path(filename).suffix in NATIVE:
+                files[filename].append((Path(folder) / filename).relative_to(root))
+    return files
 
 
 def python_modules(path: Path):
@@ -63,9 +122,9 @@ def import_paths(
 ) -> dict[Path, tuple[Path, ...]]:
     """One shortest path from a cited source to a changed file or directory.
 
-    Resolve the two Lean libraries and Python imports reachable from the
-    register. This is a review aid. A module may be unused and dynamic
-    loading, subprocesses and custom search paths can introduce more inputs.
+    Follow Lean and Python imports and quoted native includes reachable
+    from the register. This is a review aid. Conditional code may be
+    unused and generated sources or custom loaders can add other inputs.
     """
     root = root.resolve()
 
@@ -73,6 +132,10 @@ def import_paths(
     def local(file):
         path = root / file
         return path.is_file() and path.resolve() == path
+
+    @cache
+    def index():
+        return native_index(root)
 
     users: dict[Path, list[Path]] = defaultdict(list)
     paths = {}
@@ -82,7 +145,12 @@ def import_paths(
         path = todo.popleft()
         if path == changed or changed in path.parents:
             paths[path] = (path,)
-        for dep in sorted(set(candidates(root, path))):
+        dependencies = (
+            includes(root, path, index())
+            if path.suffix in NATIVE
+            else candidates(root, path)
+        )
+        for dep in sorted(set(dependencies)):
             if not local(dep):
                 continue
             users[dep].append(path)

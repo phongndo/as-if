@@ -60,6 +60,29 @@ limits algorithms restricted to that set of possibilities. In the
 which neither order can produce. In the [index search](index-search.md),
 independent intervals admit vectors that need never occur in a given model.
 
+**Count what a view loses.** When completions are actual inputs, give
+each input a weight. For a binary decision let $L_v$ and $U_v$ be the
+total weights of the two answers among inputs with the same view $v$.
+Any decoder using just that view makes mistakes of weight at least
+$\min(L_v,U_v)$. A majority vote attains the bound on every group at once.
+With all weights positive, zero loss is exactly sufficiency. The
+[finite proof](../real/AsIfReal/ObservationLoss.lean) uses unit weights
+and treats different physical inputs as separate points. Forgetting
+information can only increase the minimum loss. Computing the majority
+table itself can be prohibitively expensive.
+
+The [distance census](norm-cells.md#the-best-possible-answer-with-less-information)
+measures this loss twice. First group the real inputs by the rounded
+square root. Split those groups using the rounded sum of squares.
+The residual uncertainty is a lower bound on mistakes by **any** rule
+using both values, including one trained on every input.
+
+The [rounding audit](algebraic-midpoints.md) illustrates the distinction
+between deciding and computing. A candidate verifier can ask two exact
+comparisons with its neighboring boundaries. To show that both are needed,
+follow a path that skips one and change the result just across that boundary.
+This lower bound depends on the allowed questions and the input set.
+
 ## When more than one result is legal
 
 Use the full observable range of executions. A target refines a source if

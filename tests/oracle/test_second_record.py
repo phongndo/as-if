@@ -243,7 +243,7 @@ class Comparison(unittest.TestCase):
             re.sub(r"ordered=\w+", "ordered=0000000000000000", row),
             re.sub(r"polynomial=\d+,", "polynomial=0,", row),
             re.sub(r"(polynomial=\d+,)[^,]+", r"\g<1>0x1.0000000000001p-1", row),
-            re.sub(r"(lost_bits=\d+,)[^,]+", r"\g<1>nan", row),
+            re.sub(r"(precision_delta=\d+,)[^,]+", r"\g<1>nan", row),
             re.sub(r"(polynomial=\d+,[^,]+,)\w+", r"\g<1>00000000", row),
             row.replace("wave=0,0x0p+0,00000000", "wave=0,0x1p-4,00000000"),
         ):

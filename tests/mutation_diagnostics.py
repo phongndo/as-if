@@ -518,6 +518,12 @@ expect(
     r"\[2/4\] 1-ULP Top-P nucleus flip: exact_sum=3f766667\(kept=3\) vs 1ulp_drift=3f666666\(kept=3\): FAIL",
 )
 expect("reduction-order", "order-query", r"ValueError: integer schedule")
+expect("norm-cells", "norm-upper-boundary", r"ValueError: wrong p=6, workers=1")
+expect(
+    "oracle-midpoints",
+    "algebraic-odd-tie",
+    r"ValueError: midpoints row [1-9]\d* expected b'hypot1f 44ffffff 45000001 lower=0 upper=-1 accept=0\\n', got b'hypot1f 44ffffff 45000001 lower=0 upper=-1 accept=1\\n'",
+)
 expect(
     "hypot",
     "hypot-margin",
@@ -596,6 +602,13 @@ BROKEN = re.compile(
     r"|^Packed: skipped\b"
     r"|\x00|\ufffd",
     re.MULTILINE | re.IGNORECASE,
+)
+# CPython displays the source of Future.result while propagating a worker's
+# exception. The parameter name on that one line is not a timeout verdict.
+FUTURE_CALL = re.compile(
+    r'^(  File "[^"\n]+/concurrent/futures/_base\.py", line \d+, in _result_or_cancel\n)'
+    r"    return fut\.result\(timeout\)$",
+    re.MULTILINE,
 )
 # Apply this second filter only outside the expected diagnostic.
 CONFLICT = re.compile(
@@ -711,6 +724,8 @@ def classify(target, name, status, output):
     if status != 2 or not footer or footer[1] != check.failed:
         return "INCONCLUSIVE", f"exit {status}, expected make Error 1 at {check.failed}"
     body = output[: footer.start()]
+    if TRACEBACK in body:
+        body = FUTURE_CALL.sub(r"\1", body)
     if blocked := BROKEN.search(body):
         return "INCONCLUSIVE", blocked[0]
     if not (matched := check.pattern.search(body)):
@@ -813,6 +828,15 @@ def self_test():
     args = {"name": "evidence-bit", "target": "evidence-bf16"}
     tail = end.replace("cpu", args["target"])
     verify("caught", f"{TRACEBACK}\n{hit}\n" + tail, **args)
+    frame = (
+        '  File "/lib/python3.14/concurrent/futures/_base.py", line 312, in _result_or_cancel\n'
+        "    return fut.result(timeout)\n"
+    )
+    worker = f"{TRACEBACK}\n{frame}{hit}\n"
+    verify("caught", worker + tail, **args)
+    verify("INCONCLUSIVE", worker + "TimeoutError\n" + tail, **args)
+    verify("INCONCLUSIVE", worker + "timeout\n" + tail, **args)
+    verify("INCONCLUSIVE", worker.replace("_base.py", "test.py") + tail, **args)
     verify("INCONCLUSIVE", f"{TRACEBACK}\n    raise {hit}\n" + tail, **args)
     verify("INCONCLUSIVE", f"{TRACEBACK}\nKeyError: 'manifest.json'\n" + tail, **args)
     args = {"name": "bfone-far", "target": "bfone-proof"}

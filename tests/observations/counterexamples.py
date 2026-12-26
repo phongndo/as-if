@@ -116,6 +116,46 @@ def examples():
         show(root(x * x + y * y)),
     )
 
+    # The sum and root coincide in binary64, yet both neighbors are required.
+    legs = [
+        (0x3F80010F, 0x39B505B3),
+        (0x3EF0F2F0, 0x3F61E3C1),
+        (0x3F7FD774, 0x3D13C842),
+    ]
+    squares = [read(a) ** 2 + read(b) ** 2 for a, b in legs]
+    sums = {rn(z, 53) for z in squares}
+    wide = read(0x3FF00043E047FC10, 53)
+    mid = read(0x3FF00021F0000000, 53)
+    if sums != {wide} or root(wide, 53) != mid or squares[1] != mid**2:
+        raise ValueError("the three inputs must share a rounded sum and midpoint")
+    lower, tie, higher = map(root, squares)
+    if not lower < tie == higher == rn(mid) or not squares[0] < squares[1] < squares[2]:
+        raise ValueError("the common view must require two different outputs")
+    yield "norm-cells", "`3f80010f`, `39b505b3`", show(rn(mid)), show(lower)
+
+    # Both requested precisions represent the same sticky surrogate exactly.
+    a = read(0x8021)
+    real = a / (1 + a)
+    unit = power(-220)
+    part, tail = divmod(real, unit)
+    sticky = (part + F(bool(tail), 2)) * unit
+    if sticky != a - unit / 2 or rn(sticky) != rn(real):
+        raise ValueError("sticky example must preserve the final word")
+
+    def at_precision(bits):
+        step = power(exponent(sticky) + 1 - bits)
+        return round(sticky / step) * step
+
+    def difference(left, right):
+        return "zero" if left == right else "nonzero"
+
+    yield (
+        "algebraic-midpoints",
+        "`softsignf 80008021`",
+        difference(at_precision(104), at_precision(1024)),
+        difference(at_precision(104), real),
+    )
+
     y, r, u = read(0x3FFFFFFF), read(0x3F000801), power(-24)
     if y * r - 1 != 4097 * u - 4098 * u**2:
         raise ValueError("missed exact seed boundary")

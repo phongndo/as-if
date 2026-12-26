@@ -14,6 +14,7 @@ distinguishes the code in a theorem from the code in a measurement.
 | Research question | Evidence to inspect first | Main open objection |
 |---|---|---|
 | [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
+| [How costly is lost information?](#count-mistakes-after-discarding-the-input) | Three norm inputs with the same wider sum and root | A search that skips an input may still match every emitted result |
 | [What does a device result reveal?](#change-the-public-information) | Raw NaN words from independent sweeps on two GPUs | Agreement after normalizing NaNs could hide a collision |
 | [What can a test report hide?](#recover-a-test-suite-from-its-answers) | A policy pair that only a per-entry verdict can distinguish | A test that never ran can look like a pass |
 | [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
@@ -56,6 +57,42 @@ realized scores. The executable checks expose the first ambiguous rank
 and complete probe paths, so the reviewer can test the claimed reason
 for a decision as well as the final bit. None of these counts measures
 elapsed time.
+
+## Count mistakes after discarding the input
+
+Read [the three pairs](norm-cells.md#three-inputs-with-the-same-intermediates)
+and predict what any function of the two wider words can return.
+The first and last pairs need different answers. The middle one
+is a genuine tie, so blindly changing every midpoint fails too.
+
+```sh
+python3 -BO tests/observations/counterexamples.py
+make norm-cells
+python3 -BO tests/oracle/norm_record.py --recount
+```
+
+First ask which arguments can make the rounded root land on a cut.
+Follow [the integer reduction](../real/AsIfReal/HypotCensus.lean)
+in both directions. A row counts many arguments. Check the lower
+scale, the odd leg of a true tie and the argument for eight distinct
+[sign and order choices](../real/AsIfReal/HypotCounting.lean).
+The completeness premise in `error_count` is where a reviewer must
+switch from reading a proof to checking an enumeration.
+
+Now compare [the two searches](norm-cells.md#two-enumerations).
+The first builds rows using an integer product. The second starts
+from the cut and checks each proposed numerator. Remove a candidate
+known to miss. Even a byte comparison of the hit streams cannot
+catch that edit. The [test](../tests/oracle/norm_quick.py) also
+checks the second search's coverage diagnostic.
+
+Finally group the inputs by the word the caller gets to keep.
+Ask how often even a perfect decision table must err. A group with
+two answers forces at least one mistake. The [sharp count](norm-cells.md#the-best-possible-answer-with-less-information)
+needs the two multiplicities. Using the cast's own mistakes would
+overstate the lower bound. To repeat the full comparison, including
+the [independent platform checks](running.md#norm-census), keep the
+generated table.
 
 ## Change the public information
 

@@ -4,8 +4,8 @@
 
 These examples test a natural shortcut or the detector used to justify
 it. The original arithmetic review covered revision `75a79f76`. The
-[review starting at `08753d34`](claim-register.md) added the cube and
-binary64 cancellation examples. The [coverage index](claim-coverage.md)
+[review starting at `08753d34`](claim-register.md) added tests of the cube, cancellation,
+indistinguishable norms and agreement between related references. The [coverage index](claim-coverage.md)
 gives a separate challenge for each current claim. Words are hexadecimal
 encodings.
 
@@ -63,6 +63,8 @@ each proposed shortcut independently of the C and Lean implementations.
 | `RN(√x) < y` equals `x < RN(y²)` ([study](root.md)) | `x = 40100001`, `y = 3fc00001` | true | false |
 | `RN(1/RN(√x))` equals `RN(1/√x)` ([study](rsqrt-cr.md)) | `x = 3f800001` | `3f800000` | `3f7fffff` |
 | Widening the squares to binary64 gives the rounded norm ([study](hypot-audit.md)) | `4b100bfd`, `454007fe` | `4b100bfe` | `4b100bfd` |
+| The wider sum and root determine which neighbor wins ([study](norm-cells.md)) | `3f80010f`, `39b505b3` | `3f800110` | `3f80010f` |
+| Comparing the same formula at two precisions reveals its error ([study](algebraic-midpoints.md)) | `softsignf 80008021` | zero | nonzero |
 | A reciprocal seed error of exactly `4097u − 4098u²` is small enough ([study](staged-root.md)) | denominator `3fffffff`, seed `3f000801` | `3f000000` | `3f000001` |
 | Two binary32 words hold every product error ([study](product-errors.md)) | `00000001 × 3f000000` | product 0, error 0 | 2⁻¹⁵⁰ |
 | A Q4 block update may always use an FMA ([study](q4-columns.md)) | prefix −2, scale 2047/1024, dot 8197 | `467ffffb` | `467ffffc` |
@@ -105,6 +107,8 @@ The next two studies test an error bound and count how often a shortcut fails.
 
 | False statement | Counterexample | Study |
 |---|---|---|
+| Every sign and order proves SIMD lane independence | Broadcast lane zero of a packet containing the same magnitudes. All answers agree. Rotate eight distinct answers to expose the error | [Mixed norm packets](norm-cells.md#what-the-binaries-returned) |
+| Comparing every emitted row proves all search work ran | At precision ten omit the last interval. Its only candidate misses. The emitted rows stay identical and the count of checked lanes changes | [Two searches](norm-cells.md#two-enumerations) |
 | A permutation check on the input counter proves the argument reached the call unchanged | Substitute `+0` for `−0` before all three `exp2f` calls. The output words, interval sums and input counters agree | [Argument check](scalar-words.md#a-correct-answer-to-the-wrong-question) |
 | A proof about modular exponent arithmetic covers the scalar C expression | At `cbrtf(0.5f)` the old code shifts −1 left before converting to unsigned. The compiled result can still agree with the proof | [Shift detector](math-core-cr.md#the-cube-root-shift) |
 | Equal result words satisfy the quiet-NaN contract | Flip bit zero of `eluf(+∞)` on the scalar path and read it back twice. Both copies of `7f800001` are signaling | [Scalar and vector controls](../tests/oracle/ports_run.py) |

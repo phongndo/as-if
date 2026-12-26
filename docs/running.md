@@ -236,6 +236,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |
+| [All widened midpoint cases](norm-cells.md) | `make norm-cells` and, on x86-64-v4, `make norm-cells-live`. See the [full run](#norm-census) |
 | [Cube root](cbrt.md) | `make cbrt cbrt-all cbrt-ir cbrt-native` |
 | [Exponentials, logarithms](explog.md) and [activations](actgate.md) | `make explog-ir explog-native actgate-ir actgate-native` |
 | [Math functions](math-core-cr.md), sampled | `make math-core-cr math-core-avx512` |
@@ -343,10 +344,56 @@ the port and CUDA experiments on x86-64. `make oracle-cbrt-shift`
 exercises the historical signed shift, the corrected binary and the
 exact midpoint checks on Linux x86-64.
 
+### Norm census
+
+Start with `make norm-cells` for the [two-dimensional norm](norm-cells.md).
+The small precisions use an unrestricted exponent range. On Linux
+x86-64-v4, `make norm-cells-live` also runs the second search, exercises
+mixed lanes and tests missing work. For an offline check of the pinned
+records use `python3 -BO tests/oracle/norm_record.py`. Add `--recount`
+to independently recompute the triple count, the last denominator,
+the endpoints and the search population.
+
+For the full comparison use Linux x86-64-v4 with the measured sources
+in Git and the pinned shell. Use fresh paths for the two outputs.
+Adjust the worker count for the host.
+
+```sh
+make build/norm-cells build/norm-view build/norm-mpfr build/norm-live build/norm-cross
+python3 -BO tests/oracle/norm_run.py --jobs 16 --output build/review.json --table build/hits.bin
+python3 -BO tests/oracle/norm_record.py build/review.json
+python3 -BO tests/oracle/norm_extrema.py build/hits.bin
+```
+
+`make norm-cells-full` writes `build/norm-cells.json` and discards
+the table. The extrema check requires the reviewed table digest.
+Compare the two searches before relying on the loss counts. Verify
+the first disagreement from raw words and check whether any host
+disagreement differs from the cast. A different system library may
+produce different answers.
+
+To repeat the separate [CORE-MATH comparison](norm-cells.md#what-the-binaries-returned),
+place a checkout of the [pinned source](https://gitlab.inria.fr/core-math/core-math/-/tree/df4d068f2408344133a0963b08b80ef6b0752fd2)
+at `.local/refs/core-math` or pass its path below. Preparation checks
+the revision and the source and preserves the license notice.
+
+```sh
+python3 -BO tests/oracle/norm_port.py prepare build/norm-port --core .local/refs/core-math
+(cd build/norm-port && python3 -BO tests/oracle/norm_port.py run ../hits.bin ../host.json --jobs 12)
+```
+
+Run the second command on Linux x86-64-v4 or macOS arm64 with Clang and
+Python. For a second machine transfer just the prepared directory and
+the table within the approved scope. The archive reader checks the
+[platform records](../tests/oracle/norm_record.py) alongside the census.
+
 ### Second reference
 
+Use `make oracle-midpoints` for the six exact cut comparisons alone.
 Use `make oracle-second` on Linux x86-64 to exercise the fixed corpus,
-single-word errors and coverage controls. The [offline reader](../tests/oracle/second_record.py)
+single-word errors and coverage controls. It also tests all the residual
+signs and acceptance decisions on the [algebraic panel](algebraic-midpoints.md).
+The [offline reader](../tests/oracle/second_record.py)
 requires no build. To repeat the [full comparison](math-audit.md#a-second-reference-for-the-other-64-functions)
 on Linux x86-64-v4, start in a clean checkout with the measured sources
 in Git. Use a separate path for review.
@@ -361,7 +408,9 @@ The writer checks the measured sources against `git rev-parse HEAD`
 or an explicit `--revision`, compares a private build with the Make
 output and checks the candidate object against the scalar build plan.
 Inspect each function's six counts, quiet NaNs, raw interval sums,
-sample counts and maximum-error witnesses. Where a count changed,
+sample counts and maximum-error witnesses. Check the second set of
+counts for the six integer boundary tests, including the two signed
+unit-leg ties and the absence of any other equality. Where a count changed,
 identify the cause before accepting the record. `make oracle-second-sweep`
 writes directly to the tracked path with the default worker count.
 After reviewing an acquisition, install the complete record, update the

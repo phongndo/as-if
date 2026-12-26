@@ -150,6 +150,7 @@ evidence-math:
 	python3 -BO tests/oracle/cuda_words.py
 	python3 -BO tests/oracle/packet_record.py
 	python3 -BO tests/oracle/second_record.py
+	python3 -BO tests/oracle/norm_record.py
 	python3 -BO tests/oracle/vector_record.py
 	python3 -BO tests/observations/nan_message.py
 	python3 -BO tests/observations/nan_packet.py

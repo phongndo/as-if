@@ -69,7 +69,7 @@ and some underlying MPFR operations with the interval reference. Both
 references were written here.
 
 The [sweep](../tests/oracle/evidence/second-full.json) compared every
-binary32 input at revision `27255b335a887f2dd4953803ffa58599fec38b63`
+binary32 input at revision `34a6db4e02a3a53c7d5b50324350f4013247c9ac`
 on a Ryzen 9 9950X with Clang 23.1.5. At round-to-nearest, ties to even,
 the [driver](../tests/oracle/second.cpp) checks the full word, including
 the sign of zero. For a NaN it requires a quiet NaN and ignores sign and
@@ -85,7 +85,8 @@ payload. Every comparison ended on exactly one of the following paths.
 | Formula | 537,150,154 | Evaluate a single input. This includes GMP integer arithmetic with a sticky bit, analytic shortcuts and MPFR calculations |
 | **Total** | **274,877,906,944** | **No mismatches, unresolved comparisons or signaling results** |
 
-For interpolation, fit through 14 words and check four **other** words.
+For each interpolated block, fit through 14 words and check four **other**
+words from that block.
 A poor fit splits the block down to a minimum of 32 words. At the
 smallest size, three of the previous check points coincided with fit
 points. The new code requires distinct positions at each size.
@@ -110,10 +111,23 @@ radius were
 The other sample cases were 221,742 special, 197,130 extreme and
 2,026 for which no block qualified. The [archive](../tests/oracle/evidence/second-full.json)
 gives each maximum in hexadecimal with the least input attaining it.
-The sample reuses the formulas. A common error can survive both
-precisions. Neither these samples nor the held-out points prove a
-bound between them. Exhaustive agreement describes the comparison
-with this empirical reference.
+The sample is distinct internally. A sample word can also be a fit
+point. The four held-out checks belong to each block, independently
+of this sampling procedure. Neither test establishes a bound at the
+remaining points.
+
+The diagnostic `precision_delta` compares two evaluations of the same
+formula. It is zero for `softsignf 80008021` even though both use the
+same inexact value. A tail clamp in `sinh_over_xf` can also survive a
+change in precision. [Replay the first example](review.md#arithmetic)
+using rational arithmetic.
+
+**Can we check a result without that approximation?** For six functions,
+[exact integer signs at the neighboring cuts](algebraic-midpoints.md)
+give a separate check on every regular argument. This covers 21,374,173,173
+of the comparisons above, with two exact ties. The integer check also runs
+when the polynomial would accept the answer. Elsewhere, exhaustive agreement
+is with the empirical reference described here.
 
 **How do we know the comparisons ran?** [A skipped block](review.md#a-skipped-block-can-look-like-a-correct-comparison)
 used to be able to hide a bad answer. The driver now checks the order
@@ -125,9 +139,9 @@ Sums can hide compensating changes. They supplement the live comparisons.
 
 `make oracle-second` runs 117,496 corpus cases and plants 1,521 errors,
 one per run. It checks the reported location, the changed value and
-that no other mismatch was reported. [Twelve additional controls](../tests/oracle/second_run.py)
-exercise missing work, duplicate work, invalid margins and signaling
-NaNs. The [run guide](running.md#second-reference) separates this
+that no other mismatch was reported. [Fifteen additional controls](../tests/oracle/second_run.py)
+exercise missing work, duplicate work, invalid margins, malformed input
+records and signaling NaNs. The [run guide](running.md#second-reference) separates this
 short test from the full acquisition and offline review.
 
 ## CLM-025. Correct rounding on the inherited scalar implementation

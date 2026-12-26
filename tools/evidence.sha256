@@ -87,7 +87,8 @@ b7eee5561d12ea539340748c78e66db972be4b0ea975598d0e228439f1705c91  python3 -BO te
 6ceec46e8a53a3aed1b344ffa1253425ec4713032e88e80afbe7e7e756660c12  python3 -BO tests/observations/positive.py  CLM-141g
 cec4331ce57ce2e6dc360e58bf8bf21e26a4c10ae7e7423426dffc47d24a6482  python3 -BO tests/oracle/cuda_words.py  CLM-134f CLM-137f
 4c6f337fbbbb885291608445ecc4fd0466e71ac31a4c940c2ca8eb382c8661fc  python3 -BO tests/oracle/packet_record.py  CLM-137e
-abc3be11e616726d798ba60d2075fa63107356717411843ffc1bdf186d019f7c  python3 -BO tests/oracle/second_record.py  CLM-025f
+5f38efab23fe68103b17298200c2e3b785e3ac3f08021042354622f9ed5aa698  python3 -BO tests/oracle/second_record.py  CLM-025f CLM-142c
+d7a3e0855dcc655ed3e314c34051aa4f022955c9bd095c3b88c170a721e6d057  python3 -BO tests/oracle/norm_record.py  CLM-143b CLM-143c CLM-143d
 1d1d70216dc52db6c10620371e4948f04fb6ccde298dff5d48bdc55d5595a335  python3 -BO tests/oracle/vector_record.py  CLM-025c
 e5b203b71494be2cd791cbe1bd281f82ef17841c1da8a67d00461812f39ac309  python3 -BO tests/observations/nan_message.py  CLM-134a CLM-134b CLM-134c CLM-134d
 dac7d292f8da38729a31ac97e4154a5fcef9993b5e5ffa69509b73d36ab6511a  python3 -BO tests/observations/nan_packet.py  CLM-137a CLM-137b CLM-137c CLM-137d CLM-137g CLM-138a CLM-138b

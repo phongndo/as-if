@@ -40,21 +40,29 @@ python3 -BO tools/claims.py --show 124c
 python3 -BO tools/claims.py --affected tests/llvm/bfone_recount.c
 python3 -BO tools/claims.py --impact AsIf/Semantics/Observation.lean
 python3 -BO tools/claims.py --impact tests/observations/trace_mean.py
+python3 -BO tools/claims.py --impact tests/sweep_threads.h
 python3 -BO tools/claims.py --readers
 python3 -BO tools/claims.py --replay 008d
 ```
 
 `--affected` lists direct references including assigned reader scripts.
-`--impact` adds one shortest import path from each indirectly affected
-finding's cited Lean or Python files to a changed module or directory.
+`--impact` adds one shortest path from each indirectly affected
+finding's cited sources to a changed file or directory.
 For instance, a change to the mean trace reader leads back to CLM-124c.
 Read its challenge with `--show 124c` and compare executable traces again
-with `make observations`. The [source scan](tools/review_sources.py)
-follows both Lean libraries and local Python imports, including conditional
-ones. It considers the script directory and checkout root, without running
-Python code. Dynamic loads, custom paths, subprocesses and external data
-can introduce other dependencies. An import can also be unused. Inspect
-the actual statements and call sites before deciding what to rerun.
+with `make observations`. The worker header links the second math
+reference, vector sweeps and several other studies to the same thread
+completion check.
+
+The [source scan](tools/review_sources.py) follows both Lean libraries
+and static Python imports from the script directory or checkout root.
+For quoted native includes, it tries the sibling path first. If absent
+it reports matching path suffixes in the source tree, including ambiguous
+matches that could be selected by different compiler options. It never
+builds or runs the sources. Unused imports and inactive branches can
+appear. Macros, generated headers, dynamic loads and external files can
+introduce other dependencies. Inspect the actual statements, compiler
+flags and call sites before deciding what to rerun.
 
 `--readers` lists findings with offline checks. In the last example,
 `--replay` first verifies the review index and the

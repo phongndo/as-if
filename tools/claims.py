@@ -323,7 +323,10 @@ def impact(findings, path, root=ROOT):
     target = (root / path).resolve().relative_to(root.resolve())
     direct = affected(findings, target, root)
     cited = {
-        p for f in findings.values() for p in f.files if p.suffix in {".lean", ".py"}
+        p
+        for f in findings.values()
+        for p in f.files
+        if p.suffix in review_sources.SOURCES
     }
     paths = review_sources.import_paths(root, target, cited)
     for key in direct:
@@ -384,7 +387,7 @@ def main():
     mode.add_argument(
         "--impact",
         metavar="PATH",
-        help="include claims whose cited Lean or Python sources transitively import this path",
+        help="trace dependencies through Lean and Python imports and quoted native includes",
     )
     args = parser.parse_args()
     try:
@@ -413,7 +416,7 @@ def main():
         elif args.impact is not None:
             findings = load()
             for key, route in impact(findings, args.impact):
-                source = " imports ".join(map(str, route)) or "direct reference"
+                source = " -> ".join(map(str, route)) or "direct reference"
                 print(key, source)
         else:
             print(f"Review index matches {verify()} registered claims")

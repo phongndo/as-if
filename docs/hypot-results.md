@@ -1,6 +1,8 @@
 # Distance comparison measurements on Zen 5
 
 These are timings for the [distance kernels and compiler pass](hypot.md).
+The [midpoint census](norm-cells.md) tests rounding separately. Equal
+words in a timing run cannot establish equality on all inputs.
 The archives hold 174 comparisons and 5,220 paired blocks. The
 [plan](../benchmarks/hypot-v2-plan.md) fixed the inputs and baselines first.
 

@@ -1139,6 +1139,22 @@ end AsIf.X86.Machine32""",
         "const Term *x = queries[j ? j-1 : 0];",
         "const Term *x = queries[0];",
     ),
+    # The high binade includes its outer sum tie. An odd result, by
+    # contrast, must reject equality with its lower rounding boundary.
+    Defect(
+        "norm-upper-boundary",
+        "norm-cells",
+        "tests/oracle/norm_cells.cpp",
+        "16 * gap > scale",
+        "16 * gap >= scale",
+    ),
+    Defect(
+        "algebraic-odd-tie",
+        "oracle-midpoints",
+        "tests/oracle/second_bounds.h",
+        "(lo > 0 || (even && !lo))",
+        "(lo >= 0)",
+    ),
     # Error margins, hidden while the test compared a kernel with its own fallback
     Defect(
         "hypot-margin",

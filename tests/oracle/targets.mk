@@ -91,6 +91,11 @@ check portable-kernels: oracle-second
 endif
 oracle-second: build/oracle-second
 	python3 -BO $(ORACLE)/second_record.py --quick
+
+.PHONY: oracle-midpoints
+oracle-midpoints: build/oracle-second
+	python3 -BO $(ORACLE)/second_record.py --panel
+
 # About half an hour on 32 threads.
 oracle-second-sweep: build/oracle-second-v4
 	python3 -BO $(ORACLE)/second_record.py --sweep
@@ -194,6 +199,8 @@ oracle-coverage:
 	python3 -B $(ORACLE)/ports_record.py
 	python3 -BO benchmarks/unit.py --suite second_record
 	python3 -BO $(ORACLE)/second_record.py
+	python3 -BO benchmarks/unit.py --suite norm_record
+	python3 -BO $(ORACLE)/norm_record.py
 	python3 -BO benchmarks/unit.py --suite apple_direct
 	python3 -BO benchmarks/unit.py --suite cuda_words
 	python3 -BO benchmarks/unit.py --suite scalar_record

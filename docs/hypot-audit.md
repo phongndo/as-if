@@ -1,6 +1,6 @@
 # When widening a two-dimensional norm loses the last bit
 
-[Distance study](hypot.md) · [Reproducer](../tests/kernels/hypot_widen.c)
+[Distance study](hypot.md) · [All widened midpoint cases](norm-cells.md) · [Reproducer](../tests/kernels/hypot_widen.c)
 
 Computing a binary32 norm in binary64 and narrowing the result is not always
 correctly rounded, even for normal inputs. Two 24-bit significands 12 binades

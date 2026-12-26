@@ -149,6 +149,22 @@ got CPUs with every feature, started the fixtures and were cancelled at the
 They now have their own job, which needs no AVX-512. A cancelled job supplies no
 verdict.
 
+## Which norm checks run
+
+The [norm census](norm-cells.md) separates three experiments.
+
+* `portable-kernels` runs `norm-cells`. It compares the enumeration with
+  small exhaustive integer grids and replays selected binary32 cases,
+  including rounding ties and collisions. `oracle-coverage` tests the
+  reader and checks the saved counts and source digests.
+* `check` on the full x86 feature set adds `norm-cells-live`, including
+  AVX-512 and the second search on selected ranges. See the
+  [quick checks](../tests/oracle/norm_quick.py) for the exact cases.
+* The [full acquisition](running.md#norm-census) and the Linux and macOS
+  library comparisons are offline experiments. No hosted job repeats
+  the full enumeration. The Mathlib job checks the counting argument
+  conditional on a complete enumeration.
+
 ## Which shift checks run
 
 The [shift study](shift-guards.md) spans several jobs. `oracle-coverage`

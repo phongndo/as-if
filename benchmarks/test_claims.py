@@ -240,6 +240,51 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(claims.impact(findings, "..", self.root))
 
+    def test_native_include_paths(self):
+        # Include a cycle, an ambiguous header staged without its parent
+        # directory, a closer header and a possible external file. Nothing
+        # is compiled, even in a source with a preprocessor error.
+        for name, body in {
+            "tests/cuda/panel.cu": (
+                '#error do not compile\n#include "../shared.h"\n'
+                '#include "local.h"\n#import "ext/staged.cuh"\n'
+                '#include <foreign.h>\n#include "../../../external.h"\n'
+            ),
+            "tests/shared.h": ' # include "cuda/panel.cu"\n#include "core/entry.inc"\n',
+            "core/entry.inc": '#if 0\n#include "op.h"\n#endif\n',
+            "core/op.h": "",
+            "tests/cuda/local.h": "",
+            "kernels/local.h": "",
+            "kernels/ext/staged.cuh": '.include "leaf.S"\n',
+            "kernels/ext/leaf.S": "",
+            "tests/ext/staged.cuh": "",
+            "build/ext/staged.cuh": "",
+            "other/staged.cuh": "",
+            "foreign.h": "",
+        }.items():
+            file = self.root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(body)
+        self.register.write_text(
+            self.register.read_text().replace("record.json", "tests/cuda/panel.cu")
+        )
+        findings = claims.load(self.root)
+        for tail in (
+            ("tests/shared.h", "core/entry.inc", "core/op.h"),
+            ("tests/cuda/local.h",),
+            ("tests/ext/staged.cuh",),
+            ("kernels/ext/staged.cuh", "kernels/ext/leaf.S"),
+        ):
+            target = tail[-1]
+            with self.subTest(path=target):
+                self.assertEqual(
+                    list(claims.impact(findings, target, self.root)),
+                    [("CLM-001", tuple(map(Path, ("tests/cuda/panel.cu", *tail))))],
+                )
+        for path in ("foreign.h", "other", "kernels/local.h", "build"):
+            self.assertFalse(list(claims.impact(findings, path, self.root)))
+        self.assertFalse(claims.affected(findings, "core/op.h", self.root))
+
     def test_python_import_paths(self):
         # A reader reaches helpers by script-local name and by package
         # path. Static analysis must neither execute them nor loop on cycles.

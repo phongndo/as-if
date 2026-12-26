@@ -218,6 +218,23 @@ observation invalidates a result.
 | 141f | Certificate | Mixed | None | Full verdict patterns and the length of each query path | Keep the Bessel pair false while changing its normalization bit, sometimes by changing two checks. Treat overlapping extra obligations as disjoint or silently shorten a vector. |
 | 141g | Model | Exhaustive | None | Number of single-bit flips changing the result, attainable means and optimal first moves | Give the search every possible AND. The triangle still has a strict gap. Break a pair apart only after an earlier answer, and keep a case with an eligible first question and a dead end. |
 
+### Verifying the nearest word with exact comparisons
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 142a | Model | None | None | Accept a fixed finite magnitude | At the candidate itself, skip one adjacent cut and move just beyond it without changing any response on that path. |
+| 142b | Model | None | None | The sign of the residual and equality to a finite rounding cut | Try a dyadic tie at odd precision. For binary32 include the negative input, the zero result boundary and the last finite cut. |
+| 142c | None | Mixed | None | The candidate word, both residual signs, tie and acceptance decision | Give the upper odd neighbor the lower tie. Truncate the input line or supply an extra token. |
+
+### What a widened sum and square root lose
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 143a | Model | None | None | One direct result word and the staged result for any ordered pair of binary32 words | Reverse both legs, include a subnormal leg, drop one endpoint at the change of sum spacing or count the overflow cut twice. |
+| 143b | None | Exhaustive | None | Complete sorted stream, direction of each error and strict upper and lower bounds on its size | Change the inclusive cut to a strict one. Skip a known miss. Search all errors again at a resolution finer than their excess over half an ulp. |
+| 143c | Model | Exhaustive | None | Minimum possible number of wrong binary32 words for each retained observation | Make a true tie and two opposite answers share both words. Count each scale before pooling by the retained word. Compare with an independent suffix update. |
+| 143d | None | Mixed | None | Sum, root, provisional word and final words on each scale, sign and order | Broadcast a single lane, repeat a scale or substitute the next valid disagreement for the first one. Check that each diagnostic distinguishes these from an arithmetic miss. |
+
 ### Narrow formats
 
 | ID | Proof | Execution | Timing | Observable | Challenge |

@@ -1,5 +1,6 @@
 """Check the 64-function comparison against a second, empirical reference.
 
+    make oracle-midpoints       # all six exact sign checks on the panel
     make oracle-second          # corpus, planted errors and controls
     make oracle-second-sweep    # refresh the whole record on x86-64-v4
     python3 -BO tests/oracle/second_record.py  # offline check
@@ -26,7 +27,7 @@ from scalar_words import require
 from sweep_record import unique
 
 RECORD = ORACLE / "evidence/second-full.json"
-ARCHIVE = "e0b2a08d5770610cfbe19e656e22d5021e0a013c743770c9f9054e8e297b8839"
+ARCHIVE = "a48448e542c2c6be2e141f7061d052b4a1b22fc74c7aa6c181aded796b1364f8"
 FIELDS = {
     "started",
     "finished",
@@ -240,6 +241,9 @@ def main():
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--quick", action="store_true")
+    mode.add_argument(
+        "--panel", action="store_true", help="only the integer cut comparisons"
+    )
     mode.add_argument("--sweep", action="store_true")
     parser.add_argument("--revision", help="commit containing all measured sources")
     parser.add_argument("-j", type=int, default=os.cpu_count() or 1)
@@ -247,6 +251,13 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.j <= 256 or (args.revision and not args.sweep):
         parser.error("expected 1..256 workers and --revision only with --sweep")
+    if args.panel:
+        report = second_midpoints.check(run.PROGRAM)
+        require(report == run.PANEL, "unexpected midpoint panel coverage")
+        print(
+            f"Integer rounding checks matched {report['rows']} candidates for {report['inputs']} inputs"
+        )
+        return
     if args.quick:
         run.quick(run.PROGRAM, args.j)
         return

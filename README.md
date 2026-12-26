@@ -16,6 +16,7 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 | What the caller observes | What might be unnecessary | Where to start |
 | --- | --- | --- |
 | Which source edits pass a set of checks | Testing every possible input | [Which tests distinguish all the edits?](docs/guard-tests.md) |
+| A correctly rounded distance | Saving the inputs after computing a wider sum and root | [Which bit does widening lose?](docs/norm-cells.md) |
 | A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |
 | The exact word returned by a CPU call | Saving the input while a GPU runs | [How much of a NaN must survive?](docs/nan-messages.md) |
 | The BF16 words left in memory | Reading the source again after conversion | [Which lanes must be read twice?](docs/bf16-masked.md) |

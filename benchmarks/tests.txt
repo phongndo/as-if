@@ -129,6 +129,7 @@ test_claims.Review.test_manifest
 test_claims.Review.test_measured_needs_record
 test_claims.Review.test_missing_or_duplicate
 test_claims.Review.test_mixed_domain
+test_claims.Review.test_native_include_paths
 test_claims.Review.test_negative_status
 test_claims.Review.test_offline_receipts
 test_claims.Review.test_offline_replay

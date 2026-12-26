@@ -6,6 +6,8 @@ contract says which changes the caller can detect.
 
 | Question | Study | How to challenge the claim |
 | --- | --- | --- |
+| How many inputs still need a correction? | [Counting widened norms](norm-cells.md) | Construct three inputs with the same sum and root, then count every ambiguous group |
+| Can an approximate reference hide an error? | [Exact rounding boundaries](algebraic-midpoints.md) | Make two precision settings share an approximation. Then change an answer at a tie |
 | Which source edits can tests distinguish? | [Minimum guard tests](guard-tests.md) and [the binary32 experiment](shift-guards.md) | Return one pass bit for the entire input and compare which edits become indistinguishable |
 | What must a producer retain? | [BF16 side information](bfone-message.md) | Merge two messages and demand the right word for both inputs |
 | What can the GPU word tell us? | [Exact NaN reconstruction](nan-messages.md) | Require the same encoder for sine and logarithm, then try positive infinity |
@@ -66,7 +68,7 @@ include the remaining tests for each recipient.
 | [Root and quotient folds on other CPUs](folds-hosts.md) | Whether both folds are still faster away from Zen 5 |
 | [Differences](difference.md) | How to fuse a subtraction and a division in a comparison |
 | [Audio levels](rms.md) | Root and division removed from a silence test |
-| [Distances](hypot.md), [widening audit](hypot-audit.md), [measurements](hypot-results.md) | Radius tests and rounded norms |
+| [Distances](hypot.md), [widening audit](hypot-audit.md), [midpoint census](norm-cells.md), [measurements](hypot-results.md) | Radius tests and rounded norms |
 | [Object detection](nms.md), [measurements](nms-results.md) | Exact non-maximum suppression, and why the detector does not get faster |
 | [Cube roots](cbrt.md) | Comparisons and values of `cbrt` |
 | [Exponentials and logarithms](explog.md) | Preimages of monotone functions |
@@ -90,6 +92,7 @@ include the remaining tests for each recipient.
 | [Typed cube root](checked-cbrt.md) | Which source operations are valid even when the erased words agree |
 | [When one test per site is optimal](guard-access.md) | Compare two lower bounds with every decision tree, even when extra questions are allowed |
 | [Cost of a test limit](guard-mean.md) | Minimize the mean number of questions while promising a worst-case limit |
+| [Six algebraic functions](algebraic-midpoints.md) | Decide candidate words by integer comparisons at both neighboring cuts |
 | [Shift policies](shift-guards.md) | Choose a minimum set of input words to recover every signed-shift verdict |
 | [Math proofs](math-core-lean.md) | What Lean proves about those functions, and how |
 | [Beyond 2³² inputs](math64-lean.md) | Which functions of two arguments or of a binary64 argument are proved correctly rounded |
