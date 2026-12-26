@@ -114,6 +114,7 @@ than all the output words in their original positions.
 
 | What the implementation can do | Sufficient evidence | What defeats a cheaper rule | Cost being counted |
 | --- | --- | --- | --- |
+| [Choose a smaller test suite](guard-tests.md) | Recover the verdict for every untested input | Waive one fewer site and change the answer **only on one mask** | Number of tests, or input positions for a vector of tests |
 | [Save part of a BF16 addend](bfone-message.md) | Decode a single-rounded result from a wide result and a message | Equal wide results with **different required BF16 words** force distinct messages | Number of possible messages, including joint encodings |
 | [Repair a packed conversion](bf16-masked.md) | Derive the source lanes to read again from the hardware result alone | Change one omitted input without changing the initial conversion | Additional active word reads |
 | [Identify a buffer schedule](line-queries.md) | Label rows cyclically and test unresolved positions or save parities | Leave an entire family of partitions with identical replies even to adaptive queries | Whole images, individual boundaries and terminal bits |

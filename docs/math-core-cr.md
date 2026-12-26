@@ -78,7 +78,9 @@ The [corrected expression](../kernels/x86_64/math_core_cr.h) `((uint32_t)(q - 50
 arithmetic. The [Metal implementation](../kernels/metal/asif_math_core_cr.metal)
 also converts first. The earlier [Lean translation](math-core-lean.md)
 already computed this modular result, which explains why a proof of
-the translated function missed the C defect.
+the translated function missed the C defect. The [typed calculation](checked-cbrt.md)
+retains both observations and asks the kernel to classify the two
+spellings for every input.
 
 `make oracle-cbrt-shift` on Linux x86-64 reconstitutes the old header
 [from the exact edit](../tools/math32_history.py). It requires the

@@ -11,10 +11,11 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 
 [Method](docs/methodology.md) · [Studies](docs/README.md) · [Worked reviews](docs/research.md) · [Claim register](docs/claim-register.md) · [Run guide](docs/running.md)
 
-## One question across eight studies
+## One question across the lab
 
 | What the caller observes | What might be unnecessary | Where to start |
 | --- | --- | --- |
+| Which source edits pass a set of checks | Testing every possible input | [Which tests distinguish all the edits?](docs/guard-tests.md) |
 | A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |
 | The exact word returned by a CPU call | Saving the input while a GPU runs | [How much of a NaN must survive?](docs/nan-messages.md) |
 | The BF16 words left in memory | Reading the source again after conversion | [Which lanes must be read twice?](docs/bf16-masked.md) |

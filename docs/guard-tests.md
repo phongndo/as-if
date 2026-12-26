@@ -1,0 +1,165 @@
+# Which tests distinguish all the edits?
+
+[Method](methodology.md) · [Proof](../real/AsIfReal/GuardTests.lean) · [Batches and errors](../real/AsIfReal/GuardBatches.lean) · [Target certificates](../real/AsIfReal/GuardTarget.lean) · [Independent check](../tests/observations/guards.py)
+
+A source edit can preserve every result bit of a word model and still
+invalidate a computation. The [cube-root example](math-core-cr.md#the-cube-root-shift)
+does exactly that. Suppose there are many candidate edits. We can afford
+to inspect a few inputs. Which ones tell us whether the current version
+is safe? Which ones tell us **everything the full suite would say**,
+whatever subset of the edits we get?
+
+Here is a small instance. Probe $x$ would fail at site $a$. Probe $y$
+would fail at both $a$ and $b$. Call the set of checks waived by a
+configuration $S$. A check at a waived site cannot cause failure.
+
+| Waived sites | $x$ | $y$ | Smallest certificate of this behavior |
+| --- | --- | --- | --- |
+| Neither, or only $b$ | Fail | Fail | $x$ |
+| Only $a$ | Pass | Fail | $x$ and $y$ |
+| Both | Pass | Pass | $y$ |
+
+One test certifies the all-pass configuration. Two fixed tests recover
+all behaviors. If one input runs both probes and reports both bits, one
+input suffices. If it returns their conjunction, the middle row becomes
+indistinguishable from the first. These differences survive perfect
+measurements. [The controls](../tests/observations/guards.py) check them.
+
+## The observation
+
+Each input $x$ has a finite set $M_x$ of checks that would fail. Repeated
+visits count once. For a fixed configuration the observable is the
+function
+
+$$
+V_S(x) = [M_x \subseteq S].
+$$
+
+Two assumptions matter. Every subset of sites is a possible $S$. And
+the input determines its mask independently of $S$. For example, if a
+checked operation has the same result bits whenever it succeeds, we
+can run the total word calculation to collect the mask. A real failure
+already settles the verdict. We demand no result from the failing
+source execution. An edit that changes a successful branch decision
+needs a separate argument.
+
+The inputs, sites and set of test positions can be infinite. The finite
+formulas below count symbols or positions, with no model of latency.
+
+## How many different answers?
+
+Let $U(S)$ be the union of the masks of all passing inputs. Then
+$U(S)\subseteq S$ and $V_{U(S)} = V_S$. Indeed every passing input
+contributes every site it needs. Conversely equal verdict functions
+give equal unions. Each union of realizable masks occurs by choosing
+the union itself as the waivers.
+
+So the **exact message alphabet** for answering arbitrary later probes
+has one symbol per such union, including the empty union.
+[`equivalent` and `messages`](../real/AsIfReal/GuardTests.lean) give both
+the encoder and the lower bound via [`Sufficient`](../AsIf/Semantics/Observation.lean).
+Counting all subsets can overestimate this cost, as in the first two
+configurations above.
+
+## How many fixed probes?
+
+A realizable mask $M$ is **essential** if some $i \in M$ occurs in no
+realizable proper subset of $M$. The empty mask is never essential.
+
+* **Necessity.** Compare waiving $M$ with waiving $M \setminus \{i\}$.
+  Only inputs with mask exactly $M$ tell these configurations apart.
+  This produces a pair of indistinguishable alternatives for any test
+  suite that misses $M$.
+* **Sufficiency.** Suppose $S$ passes a probe that $T$ fails. Pick a
+  site $i$ in its mask absent from $T$. Among the realizable submasks
+  containing $i$, choose one of least size. It is essential and still
+  distinguishes $S$ from $T$. Finiteness of the original mask suffices.
+
+A fixed suite is complete exactly when it realizes **each essential
+mask at least once**. For example, adding the union of two already available masks
+does not introduce another requirement.
+[`isolated`, `distinction` and `complete`](../real/AsIfReal/GuardTests.lean)
+prove these steps. They also show why the quantifier over configurations
+matters. Restrict the opening table to the two extreme configurations
+and either probe alone is complete.
+
+## Certifying one answer
+
+Fix the intended configuration $S$ and put $U = U(S)$. A competing
+configuration only needs to be distinguished if its function differs
+from $V_S$. There are two kinds of requirements.
+
+1. The passing tests must cover every site in $U$. Otherwise remove a
+   missed site from $S$. No tested pass changes and no failure can
+   become a pass.
+2. Remove $U$ from every mask. For each inclusion-minimal nonempty
+   remainder $R$, test a failure with remainder $R$. Otherwise
+   $U \cup R$ turns that failure into a pass while satisfying every
+   tested verdict.
+
+These requirements suffice. A competitor that passes the first group
+must waive $U$. If it admits any extra mask, the remainder of that
+mask contains a minimal nonempty remainder, so a tested failure
+would have changed. [`certifies_iff`](../real/AsIfReal/GuardTarget.lean)
+uses the equivalent condition of finding a tested obstruction inside
+every rejected remainder. The same argument counts separate positions
+of disagreement. In particular an all-pass certificate just needs to
+cover the union of all masks.
+
+These are fixed suites. A transcript that distinguishes its answers
+from every other possible behavior must also meet the target conditions.
+This gives a lower bound on that path of an adaptive strategy. Different
+paths need not attain their separate minima in one strategy.
+
+## Charging for a whole input
+
+Suppose position $j$ supplies one input to several entry points, and
+we receive the **vector** of verdicts. For unrestricted identification
+we now need a set cover. Each input covers the essential masks realized
+by at least one entry point there. The necessity pair above differs
+at a position exactly when that position covers its mask. The same
+argument works for the two target requirements.
+
+If two behaviors must differ in at least $d$ positions, require $d$
+distinct covering positions for each obligation. Multiple hits within
+one position count once. In the scalar case with $r$ essential masks
+the exact budget is $rd$ probes with repetition. To correct $e$ arbitrary
+wrong positions and $s$ known erasures take
+
+$$
+d=2e+s+1.
+$$
+
+A smaller distance lets two behaviors give the same received transcript.
+Erase up to $s$ disagreements and split the rest between the two error
+budgets. Conversely a common transcript could hide at most $s+2e$
+disagreements. [`correction_iff`](../real/AsIfReal/GuardBatches.lean)
+charges an entire damaged vector as one error. Repeating a probe does
+nothing against a systematic error on every repetition.
+
+## Reproduce and challenge
+
+Run `python3 -BO tests/observations/guards.py`. For every family on
+three sites it enumerates waiver sets and compares literal answer
+strings, both individually and in pairs of probes. It checks the
+minimal sets of differing positions and the optimum against every
+subsuite, once for unrestricted comparisons and once per target.
+A separate control shows a limitation of a convenient lower bound.
+For inputs covering pairs $ab, ac, bc$, every two requirements can
+be met together. No single input meets all three. The exact solver
+branches on a missing requirement when a packing bound is insufficient.
+
+## Relation to earlier work
+
+[Shin, Yoo and Bae](https://coinse.github.io/publications/pdfs/Shin2017rw.pdf)
+study distinguishing mutants by their test outcomes. The nonempty
+essential masks here are the irreducible generators of a union-closed
+family. See [Eppstein, Falmagne and Uzun, Definition 3](https://arxiv.org/pdf/0704.2919#page=3)
+for bases and their uniqueness. We allow the empty union for free
+because every configuration passes a probe with an empty mask.
+
+The contribution here is the connection from a source guard to the
+precise observer, its distinguishing configurations and the cost of
+a test input. The algebra needs the fixed-mask assumption. Substituting
+an arbitrary set of compiler mutants for that model would invalidate
+the necessity argument.

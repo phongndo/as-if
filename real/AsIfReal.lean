@@ -4,6 +4,13 @@ import AsIfReal.Exp2
 import AsIfReal.ExpCore
 import AsIfReal.Exp
 import AsIfReal.GateInterval
+import AsIfReal.GuardTests
+import AsIfReal.GuardTarget
+import AsIfReal.GuardBatches
+import AsIfReal.Checked32
+import AsIfReal.CbrtSource
+import AsIfReal.CbrtDefined
+import AsIfReal.BesselGuard
 import AsIfReal.NaNMessage
 import AsIfReal.NaNJoint
 import AsIfReal.SparseCode

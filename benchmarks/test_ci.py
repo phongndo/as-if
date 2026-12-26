@@ -190,6 +190,7 @@ assembly:
                 ("oracle-coverage", "Apple raw reconstruction checked 1 words"),
                 ("oracle-coverage", "CUDA words logf=0 sinf=0 other=0"),
                 ("observation-oracles", "NaN packet reduced views=0"),
+                ("observation-oracles", "Shift guards checked 1 mask family"),
             ):
                 trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
                 lines = [trace, *ci.BY_TARGET[target]]
@@ -338,7 +339,7 @@ assembly:
 
     def test_translation_and_defect_reports(self):
         for target, expected in {
-            "oracle-lean-source": 1,
+            "oracle-lean-source": 2,
             "oracle-lean-source64": 2,
             "oracle-lean-defined64": 2,
             "oracle-lean-core": 2,
@@ -750,6 +751,7 @@ assembly:
         ]
         self.assertEqual(ci.BY_TARGET["proof-coverage"], tuple(controls))
         wrong = "the audit found a proof of defined C with a hypothesis and one that is missing"
+        checked = "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads"
         replay = ci.replay_shards.real_receipt(ci.replay_shards.real_modules()) + "\n"
         lines = [
             doctor,
@@ -763,6 +765,7 @@ assembly:
             *controls,
             wrong,
             replay,
+            checked,
         ]
         with contextlib.redirect_stdout(io.StringIO()):
             ci.validate(lines, required, marks)
@@ -778,6 +781,7 @@ assembly:
                 *controls,
                 wrong,
                 replay,
+                checked,
             ):
                 moved = lines.copy()
                 moved.remove(record)
@@ -787,7 +791,7 @@ assembly:
                 moved.insert(moved.index(other) + 1, record)
                 with self.assertRaises(ValueError):
                     ci.validate(moved, required, marks)
-            for record in (root_tables, tables, defined, controls[-1]):
+            for record in (root_tables, tables, defined, controls[-1], checked):
                 for replacement in ("0", "1"):
                     changed = re.sub(r"\d+", replacement, record)
                     for bad in (

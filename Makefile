@@ -62,6 +62,7 @@ proof-real: proof
 	cd real && lake env lean -DwarningAsError=true Audit.lean
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
 	python3 -BO tools/replay_shards.py --real
+	python3 -BO tests/oracle/checked32_controls.py
 
 build:
 	mkdir -p $@

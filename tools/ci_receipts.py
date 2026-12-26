@@ -56,6 +56,9 @@ REPORT_PREFIXES = (
     "RN denominators=",
     "Lean matched ",
     "Choice sharing checked ",
+    "Shift guards checked ",
+    "Cube root typed operations=",
+    "Cube root checked ",
     "NaN messages ",
     "NaN packet ",
     "T4 joint ",
@@ -204,6 +207,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "observation-oracles": (
         *NAN_MESSAGES,
         "Replayed 14 arithmetic counterexamples with exact rationals",
+        "Shift guards checked 256 mask families, 71586 fixed suites against literal verdicts",
         "Call contracts, 1024 pairs, 25 total refinements, 88 input swaps, 56 missing inputs, 171 hidden aborts",
         "Choice sharing checked 40071 relation splits, 4800 threshold splits, 80910 spectra, 19913 valid of 284477 pruning cases",
         "Line visibility passed 820 layouts, 397928 final states, 24506 impulses, 1785 interval families, 24795 targets, two shifts, five counterexamples and 9 negative controls",
@@ -516,6 +520,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "proof-coverage": AUDIT_CONTROLS,
     "proof-real": (
         "as-if-real: C defines every operation of 38 functions",
+        "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads",
         *AUDIT_CONTROLS,
         "the audit found a proof of defined C with a hypothesis and one that is missing",
     ),
@@ -549,7 +554,10 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "checked=188 wrong=0 signaling_outputs=0",
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
-    "oracle-lean-source": ("101 functions, 53 helpers and 382 tables",),
+    "oracle-lean-source": (
+        "101 functions, 53 helpers and 382 tables",
+        "Cube root typed operations=74 current=0 former=1 signed left shifts",
+    ),
     "oracle-lean-source64": (
         "66 headers and 38 public functions",
         "lean_core64 unit coverage complete",

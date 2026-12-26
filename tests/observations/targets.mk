@@ -8,6 +8,7 @@ observation-replay: proof-sources
 
 observation-oracles:
 	python3 -BO tests/observations/counterexamples.py
+	python3 -BO tests/observations/guards.py
 	python3 -BO tests/observations/sharing.py
 	python3 -BO tests/observations/line_visibility.py
 	python3 -BO tests/observations/line_identification.py

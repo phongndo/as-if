@@ -26,10 +26,13 @@ item names an experiment or proof that could close one of those gaps.
    The [raw comparisons](docs/scalar-words.md) include an instrumented
    build on every binary32 input. A compiler can eliminate a check or
    change the program before instrumentation.
-   *Next step* — connect the source's signed operands, shift counts
-   and conversions to their translated definitions. Keep the historical
-   expression as a counterexample. Continue to distinguish a changed
-   decoded instruction from one outside the machine model.
+   The [checked cube root](docs/checked-cbrt.md) keeps the typed
+   operations and recovers the historical failure domain exactly.
+   *Next step* — extend this argument to functions that read tables
+   and enter loops. Prove the index bounds for the branch that actually
+   performs each read, including calls from other functions. Continue
+   to distinguish a changed decoded instruction from one outside the
+   machine model.
 
 2. Vector functions on Arm and GPUs. [AVX-512](tests/oracle/evidence/avx512-full.json)
    and [NEON](tests/oracle/evidence/ports-full.json) have lane comparisons

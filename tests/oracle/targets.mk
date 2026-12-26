@@ -134,6 +134,7 @@ check portable-kernels: oracle-coverage oracle-filters oracle-lean-source
 .PHONY: oracle-lean-source oracle-lean-core
 oracle-lean-source:
 	python3 -B $(ORACLE)/lean_core.py
+	python3 -BO $(ORACLE)/checked32.py
 
 check portable-proof: oracle-lean-core
 oracle-lean-core: proof
