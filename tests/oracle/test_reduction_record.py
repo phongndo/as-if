@@ -65,6 +65,16 @@ class Arithmetic(unittest.TestCase):
         doc = run.BASE.parents[1] / "docs/reduction-windows.md"
         self.assertIn(audit.probe_table(), doc.read_text())
 
+    def test_distinct_queries(self):
+        data, replies = run.fixtures(model.rows())
+        requests = {data[k : k + 52] for k in range(0, len(data), 52)}
+        self.assertEqual(len(requests) * 52, len(data))
+        self.assertEqual(len(requests), len(replies.splitlines()))
+        self.assertEqual(len(requests), 4152)
+        changed = int(model.table_bits(), 2) ^ (3 << 71)
+        for query in run.SUITES["trig"]:
+            self.assertIn(run.packet(changed, query), requests)
+
     def test_two_safe_changes(self):
         t = int(model.table_bits(), 2)
         x, y = 1 << (58 + 13), 1 << (58 + 14)

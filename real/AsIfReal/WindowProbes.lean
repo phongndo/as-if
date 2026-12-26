@@ -104,7 +104,7 @@ private theorem top_fixed (p : Probe) (h : p.shift + p.width = 284) :
   exact ⟨rfl,rfl⟩
 
 /-- A single remaining probe cannot separate both neighbors. -/
-private theorem adjacent (p : Probe) :
+theorem adjacent (p : Probe) :
     read (target - 1) p = read target p ∨ read (target + 1) p = read target p := by
   by_cases h : p.shift = 0
   · have shape := p.shape

@@ -97,7 +97,7 @@ theorem answer (t : ℕ) (p : Probe) :
     ((run t p).toNat : ℤ) = WindowProbes.read (WindowProbes.view t) p :=
   (run_eq _ _).trans (WindowProbes.productRead_eq _ _)
 
-private theorem agree (t : ℕ) (p : Probe) :
+theorem agree (t : ℕ) (p : Probe) :
     run t p = run TT p ↔
       WindowProbes.read (WindowProbes.view t) p = WindowProbes.read WindowProbes.target p := by
   unfold WindowProbes.target
@@ -135,7 +135,7 @@ theorem shared_minimum (d : ℕ) :
 
 def trig (t : ℕ) (p : TrigClass.Probe) := run t p.shared
 
-private theorem trig_agree (t : ℕ) (p : TrigClass.Probe) :
+theorem trig_agree (t : ℕ) (p : TrigClass.Probe) :
     trig t p = trig TT p ↔
       TrigClass.read (TrigClass.view t) p = TrigClass.read TrigClass.target p := by
   unfold TrigClass.target trig

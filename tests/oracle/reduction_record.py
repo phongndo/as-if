@@ -11,7 +11,7 @@ from scalar_words import require
 from sweep_record import unique
 
 RECORD = run.BASE / "evidence/reduction-windows.json"
-ARCHIVE = "29bf5961ab212e92cdbc729970acacb885080ec08131b9ae839511748a845097"
+ARCHIVE = "e4304ffa285b9129b976e29b4ccfc4cf3adb4b391e52907f2fdffe6c9f159e96"
 FIELDS = {
     "started",
     "finished",
@@ -45,7 +45,7 @@ def verify(record):
     require(set(record) == FIELDS, "record fields")
     require(instant(record["started"]) < instant(record["finished"]), "time order")
     require(
-        record["revision"] == "89bc206fef36fb8cc5f249ca3b055d5b642a900d"
+        record["revision"] == "860d0ec156bf5db95a2ef6888074828c582a2e3d"
         and record["sources"] == run.sources()
         and digest(record["generated"]),
         "measurement inputs",

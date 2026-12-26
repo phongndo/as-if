@@ -18,6 +18,11 @@ question to depend on all the earlier replies. The smaller contract also
 has a smaller set of allowed questions. A Bessel reply shows more bits
 of the product. Access to that reply is what makes the first test cheaper.
 
+The table above allows all ten words to change, including the leading
+zero word. [Fixing that word](#what-if-the-leading-zeros-are-known) keeps
+both minima. The counts of free bits in the table refer to the unrestricted
+problem.
+
 These bounds apply when a tester knows the code and the reference table
 and can observe the intermediate words of one fixed candidate. Reading
 the candidate table directly would make a byte comparison possible.
@@ -71,6 +76,12 @@ $$
 | `asif_mc_payne_hanek` | 142 through 254 | 128 | 62 | 2 + 64 | $[22,262)$ |
 | `asif_bessel_payne_hanek` | 130 through 254 | 160 | 32 | 2 + 126 | $[10,294)$ |
 
+The [encoding proof](../real/AsIfReal/ReductionEncoding.lean) recovers
+every ten-word list from its integer value, including leading zeros.
+Conversely, encoding the decoded list gives the input modulo $2^{320}$.
+The same proof shows that the probe arguments range over exactly the
+positive words in `[0x41000000, 0x7f800000)` for Bessel and
+`[0x47000000, 0x7f800000)` for trig. These are helper entry domains.
 The [load proof](../real/AsIfReal/WindowLoad.lean) covers arbitrary
 ten-word arrays, including the lookahead word. The [product proof](../real/AsIfReal/ReductionSlice.lean)
 uses the existing [four-limb](../AsIf/MathCore/TrigReduce.lean) and
@@ -154,11 +165,48 @@ both lower bounds.
   $2^{32}$. At other shifts the lower neighbor already has the same slice.
   See [`necessary`](../real/AsIfReal/WindowProbes.lean).
 * **Trig.** The two first failures demand two separate tests at $E=254$.
-  No other window sees them, and one such product cannot cross two
-  quotient boundaries over that interval. Only $E=142$ sees the top bit.
+  At smaller exponents the extracted window can change, but
+  [every packed reply stays the same](../real/AsIfReal/TrigClass.lean).
+  At $E=254$ one product cannot cross two quotient boundaries over that
+  interval. Only $E=142$ sees the top bit.
   A change of $2^{128}$ in the view passes **every** question at both
   extreme exponents. A fourth, interior question is necessary.
   See [`necessary`](../real/AsIfReal/TrigProbes.lean).
+
+### What if the leading zeros are known?
+
+Both top-bit changes above alter the leading zero word. The
+[stronger lower bounds](../real/AsIfReal/FixedPadding.lean) hold even
+when that word stays zero. For each contract it suffices to let the
+stored bits in the range below vary freely and fix every other bit to
+its reference value. Stored bit zero is still the most significant bit.
+
+Let $k$ count the low bits of the view skipped before extracting a window.
+In the [shared view](../real/AsIfReal/WindowProbes.lean), $k=254-E$ for
+Bessel and $k=286-E$ for trig. The [trig-only view](../real/AsIfReal/TrigClass.lean)
+already omits the lowest 32 bits of the shared view, so it uses $k=254-E$.
+
+* **Shared.** Stored bits $[132,294)$ are the low 162 bits of the 284-bit
+  view. Rejecting both immediate neighbors of the reference takes two
+  Bessel probes with $k\le 1$. The lower neighbor requires $k=0$. The upper one can
+  also be seen at $k=1$, as `shift_one` demonstrates. Even a 160-bit
+  window at either position misses an increment of $2^{161}$. This
+  third alternative needs a third probe.
+* **Trig.** Stored bits $[65,262)$ are the low 197 bits of the 240-bit view.
+  As before, two questions must have $k=0$. For any third question
+  $(k,m)$, consider the increments $j\,2^{128}$ for $0\le j\le 2^{67}$.
+  Group $m j\,2^{128-k}\bmod 2^{128}$ by its high 67 bits.
+  Two increments land in the same group, since there is one more
+  increment than groups. Their positive difference $d$ is between
+  $2^{128}$ and $2^{195}$. Its product contribution modulo the period
+  is less than half a quotient interval from zero on the modular scale.
+  Thus at least one of the two changes $+d$ and $-d$ keeps the third reply. Both
+  changes preserve the $k=0$ replies, fit inside the permitted bits of
+  this particular table and lie outside the equivalence interval.
+
+These promises suffice for the lower bounds. We have not minimized
+the number of freely editable bits. The original suites remain valid
+because every table satisfying either promise was already allowed.
 
 ## Separate edits do not compose
 
@@ -210,9 +258,11 @@ The driver keeps the checked prefix, supplies the table as an argument
 and packs the observation. Its reference extracts each table bit directly
 and splits the product at the discarded bits. The [two recorded builds](../tests/oracle/evidence/reduction-windows.json)
 each matched the reference on $(113+125)\cdot2^{23}=1,996,488,704$
-helper inputs and on [4,422 directed queries](../tests/oracle/reduction_run.py).
-The full walk covers the literal table. The directed queries also
-exercise replacements. A caller may bypass a particular input via a
+helper inputs and on [4,152 distinct directed queries](../tests/oracle/reduction_run.py).
+The full walk covers the literal table. The directed check removes
+repeated table and input pairs, and includes the joint edit above.
+Both builds use the absolute path of the freshly extracted header.
+A caller may bypass a particular input via a
 special case. No coverage count here extends to the later sign fold,
 floating operations, exceptions, return through the ABI or an arbitrary
 compiled replacement. For the literal table the

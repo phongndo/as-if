@@ -104,7 +104,7 @@ theorem suffix :
   exact Nat.le_of_succ_le_succ (le_trans (Nat.add_le_add_left (Nat.succ_le_of_lt hs) _) hi)
 
 /-- One probe always accepts at least one of these two neighbors. -/
-private theorem adjacent (p : Probe) :
+theorem adjacent (p : Probe) :
     read (first - 1) p = read target p ∨ read (last + 1) p = read target p := by
   by_cases h : p.k = 0
   · obtain ⟨lo, hi⟩ := p.normal

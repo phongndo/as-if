@@ -1,15 +1,15 @@
 {
   "builds": {
     "checked": {
-      "binary": "ebf4a0d0fde20aafb509de11225e1ea363348a657cbc544ea01c3edac981bd0d",
-      "command": "clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -fno-wrapv -fsanitize=undefined,local-bounds -fno-sanitize-recover=all -I@ tests/oracle/reduction_walk.c -lm -o @/checked",
-      "replies": "73063c76dac43e17ebd4bacba8422e4097ba2a41a0509717ab7878d0dd5d7e53",
+      "binary": "daa2cdcfab5b9caf652eaf992bc5fee42806da7db071d75c1e6546429e942d7d",
+      "command": "clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -fno-wrapv -fsanitize=undefined,local-bounds -fno-sanitize-recover=all '-DASIF_REDUCTION_STEPS=\"@/reduction-steps.h\"' tests/oracle/reduction_walk.c -lm -o @/checked",
+      "replies": "0d50a2e19c3dd8c6b43935e4fe1904ae22c68a38b3bae16ea207647e79fe9d39",
       "rows": "2efc1409a11ff21b034e55d761161c69d83060346f0242e46a93f8e65d5a40f2"
     },
     "optimized": {
       "binary": "7d3b26918bbe19edc7ebc88a8606623882c13cc533915b0446c47b719c0b2324",
-      "command": "clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -I@ tests/oracle/reduction_walk.c -lm -o @/optimized",
-      "replies": "73063c76dac43e17ebd4bacba8422e4097ba2a41a0509717ab7878d0dd5d7e53",
+      "command": "clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto '-DASIF_REDUCTION_STEPS=\"@/reduction-steps.h\"' tests/oracle/reduction_walk.c -lm -o @/optimized",
+      "replies": "0d50a2e19c3dd8c6b43935e4fe1904ae22c68a38b3bae16ea207647e79fe9d39",
       "rows": "2efc1409a11ff21b034e55d761161c69d83060346f0242e46a93f8e65d5a40f2"
     }
   },
@@ -20,12 +20,12 @@
   "compiler": "clang version 23.1.5",
   "controls": 10,
   "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
-  "finished": "2026-12-26T19:31:39.612765+00:00",
+  "finished": "2026-12-26T20:06:10.846967+00:00",
   "generated": "65e02a152b749a3c15ffa7ead10ca08b5e6adf2c1fa3ec11ce693b4d5910303d",
   "platform": "Linux-6.18.67-x86_64-with-glibc2.44",
   "python": "3.14.6",
-  "request": "50affa87c43306226b492771826cda37e6be60a0ba1a32590598b754025524fb",
-  "revision": "89bc206fef36fb8cc5f249ca3b055d5b642a900d",
+  "request": "2b0d819152e345bc65aff4f22755d24649c664944a71b29714de4729f70e489b",
+  "revision": "860d0ec156bf5db95a2ef6888074828c582a2e3d",
   "rows": [
     "128 142 000000000000000000a2f9836e4e4415 0a7f09d5f47d4d37 19108 238170 9012376 15911295 7 1 62 8388608",
     "128 143 00000000000000000145f306dc9c882a 14fe13abe8fa9a6e 38216 211323 9012376 16404750 7 1 62 8388608",
@@ -272,10 +272,10 @@
     "kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c",
     "tests/oracle/lean_core.py": "a439c3f47fbed1cd1e44387e12621118726869adeb7540150fa17865442b46ad",
     "tests/oracle/reduction_prefix.py": "a9542077b2d3d0d231081153c00bef77d153bcb4172361d5ab92af4464ccf41a",
-    "tests/oracle/reduction_run.py": "b9fb37051a17fb8c94869a881ea7cc1cbef9976bcd110daa2c9811d86f3acf5e",
-    "tests/oracle/reduction_walk.c": "bb5df14c3ff26cab573393fc19bc1e2eb47fec67d9e029a19116b0e26e8ca72a",
+    "tests/oracle/reduction_run.py": "53f420c011d82f66cd1cfc12402e098e95c8a0a0eac963dc1bfbf722fbc6169f",
+    "tests/oracle/reduction_walk.c": "5d1acdcc2d8c9fbfa1a2c2325ae28d261d37ee1760a2ae08c204f3c44de79f9e",
     "tests/oracle/reduction_windows.py": "fdb566aa317fd7bfa1308fc3e2205fe7716feec4ff983adc9955f73a997891c0",
     "tests/oracle/scalar_words.py": "8e38d2852d63bd78d1995367d420e6dc3d0d83e244f03981dcb496613db7b80b"
   },
-  "started": "2026-12-26T19:31:11.822423+00:00"
+  "started": "2026-12-26T20:05:43.599412+00:00"
 }
