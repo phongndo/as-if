@@ -16,7 +16,7 @@ concurrency:
 jobs:
   unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +37,8 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
+      - if: matrix.suite == 'evidence'
+        run: nix develop --command env UV_PYTHON_PREFERENCE=only-system make lint
 
   # The result mutants alone have consumed most of the old kernel job.
   # Run the MPFR and sanitizer controls, result mutants and rounding-mode
@@ -106,6 +108,7 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          digest-mismatch: error
           pattern: lean-*
           merge-multiple: false
           path: build/lean-shards
@@ -149,6 +152,7 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          digest-mismatch: error
           name: audited-lean
           path: .lake/build
       - run: python3 -BO tools/lean_artifacts.py check 30 --seal-digest "$ASIF_INVENTORY"

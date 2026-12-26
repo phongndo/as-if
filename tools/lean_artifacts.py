@@ -103,6 +103,18 @@ class Plan:
     rest: list[str]
 
 
+def source_digest(root: Path, modules: list[str]) -> str:
+    """Bind every shard to the same ordered inputs, even outside its imports."""
+    sources = hashlib.sha256()
+    for name in [
+        "lean-toolchain",
+        "lakefile.toml",
+        *(m.replace(".", "/") + ".lean" for m in modules),
+    ]:
+        sources.update(f"{digest(root / name)}  {name}\n".encode())
+    return sources.hexdigest()
+
+
 def distribution(root: Path, count: int) -> Plan:
     modules = replay.discover_modules(root)
     require(1 <= count <= len(modules), "invalid number of Lean artifacts")
@@ -132,14 +144,9 @@ def distribution(root: Path, count: int) -> Plan:
         sorted(all_checks) == replay.drop_import_lists(modules, modules, root),
         "incorrect Lean replay partition",
     )
-    sources = hashlib.sha256()
-    for name in [
-        "lean-toolchain",
-        "lakefile.toml",
-        *(m.replace(".", "/") + ".lean" for m in modules),
-    ]:
-        sources.update(f"{digest(root / name)}  {name}\n".encode())
-    return Plan(sources.hexdigest(), modules, closures, built, owned, checked, deferred)
+    return Plan(
+        source_digest(root, modules), modules, closures, built, owned, checked, deferred
+    )
 
 
 def unique(items):
@@ -255,11 +262,21 @@ def write(folder: Path, manifest) -> None:
 
 
 def stage(
-    root: Path, choice: str, out: Path, verified: list[str], before: dict[str, str]
+    root: Path,
+    choice: str,
+    out: Path,
+    verified: list[str],
+    before: dict[str, str],
+    *,
+    before_sources: str,
 ):
     """Called by replay_shards only after all individual checks succeeded."""
     index, count = map(int, choice.split("/"))
     plan = distribution(root, count)
+    require(
+        plan.sources == before_sources,
+        "Lean sources changed during build or replay",
+    )
     require(
         1 <= index <= count and verified == plan.checked[index - 1],
         "wrong replay list",

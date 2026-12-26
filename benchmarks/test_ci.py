@@ -197,6 +197,9 @@ assembly:
                 ("oracle-scalar-sample", "shift controls 0"),
                 ("oracle-scalar-sample", "sample entries=0"),
                 ("proof-real", "Shift decisions matched 0 merged masks in Lean"),
+                ("proof-real", "Shift schedules matched 0 strategies"),
+                ("oracle-coverage", "Shift costs masks=0"),
+                ("oracle-scalar-sample", "Shift adaptive policies=0"),
             ):
                 trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
                 lines = [trace, *ci.BY_TARGET[target]]
@@ -214,8 +217,101 @@ assembly:
         for feature in ci.FEATURES:
             second = cpu(1, ci.FEATURES - {feature})
             self.assertEqual(ci.missing_features(all_flags + second), [feature])
-        for missing in ("", "processor: 0\n", all_flags + "processor: 1", "flags: avx"):
-            self.assertTrue(ci.missing_features(missing))
+        for missing in (
+            "",
+            "processor: 0\n",
+            all_flags + "processor: 1",
+            "flags: avx",
+            cpu("?", ci.FEATURES),
+            all_flags + all_flags,
+            cpu(1, set()),
+        ):
+            self.assertEqual(ci.missing_features(missing), [ci.INCOMPLETE_CPU])
+        sparse = all_flags + cpu(3, ci.FEATURES)
+        self.assertFalse(ci.missing_features(sparse, required_cpus={3}))
+        self.assertEqual(
+            ci.missing_features(sparse, required_cpus={1, 3}), [ci.INCOMPLETE_CPU]
+        )
+
+    def test_native_fallback(self):
+        scalar, softmax = "oracle-scalar-sample", "softmax-sweep"
+        both = {scalar, softmax}
+        base = {"proof", "doctor", "machine-stops"}
+        tiers = {
+            "portable-backends": {"proof", "machine-stops"},
+            "portable-proof": {"proof", "observations"},
+            "portable-kernels": {"softmax-check"},
+            "portable-images": {"machine-bytes"},
+        }
+        portable = set.union(*tiers.values())
+        tiers["check"] = portable | base | both | {"bench-test", "packed"}
+        flags = {"avx", "fma", "bmi1", "bmi2", "abm"}
+        for second, extra in (
+            (cpu(1, flags), both),
+            (cpu(1, ci.FEATURES - {"avx512_bf16"}), both),
+            (cpu(1, {"avx", "fma"}), {softmax}),
+            *((cpu(1, flags - {f}), {softmax}) for f in ("abm", "bmi1", "bmi2")),
+            (cpu(1, ci.FEATURES - {"avx"}), set()),
+            (cpu(1, ci.FEATURES - {"fma"}), set()),
+            ("processor: 1", set()),
+            ("", set()),
+        ):
+            missing = ci.missing_features(
+                cpu(0, ci.FEATURES) + second, required_cpus={0, 1}
+            )
+            with self.subTest(missing=missing):
+                args, required, marks = ci.plan("native", tiers, missing)
+                self.assertEqual(args, ["doctor", "portable-backends", *sorted(extra)])
+                self.assertEqual(required, base | extra)
+                self.assertEqual(marks, ci.audit_receipts())
+                self.assertEqual(
+                    ci.native_omissions(tiers, required),
+                    sorted({"packed"} | (both - extra)),
+                )
+
+    def test_native_fallback_receipts(self):
+        # Use the real pinned recipes and summaries without running either ISA.
+        recipes = {
+            name: digest
+            for name, _, digest in (
+                row.split() for row in ci.PINS.read_text().splitlines()
+            )
+        }
+        scalar, softmax = "oracle-scalar-sample", "softmax-sweep"
+        tiers = {"portable-backends": {"proof"}, "check": {"proof", scalar, softmax}}
+        missing = ["avx512f"]
+        _, required, marks = ci.plan("native", tiers, missing)
+        records = [
+            "Makefile:1: target 'doctor' does not exist",
+            "Makefile:2: target 'proof' does not exist",
+            "as-if: audited 937 theorems",
+            table_report("as-if", "AsIf"),
+        ]
+        for name, folder, prefix in (
+            (scalar, "oracle", "Shift refusals policies="),
+            (softmax, "observations", "softmax shifted="),
+        ):
+            source = (ROOT / "tests" / folder / "targets.mk").read_text()
+            self.assertIn(f"check: {name}\n", source)
+            body = re.findall(rf"^{name}:[^\n]*\n((?:\t.*\n)+)", source, re.MULTILINE)
+            self.assertEqual(len(body), 1)
+            recipe = "\n".join(line[1:] for line in body[0].splitlines())
+            self.assertEqual(hashlib.sha256(recipe.encode()).hexdigest(), recipes[name])
+            lines = ci.BY_TARGET[name]
+            self.assertTrue(any(line.startswith(prefix) for line in lines))
+            records.extend([f"Makefile:3: target '{name}' does not exist", *lines])
+            with (
+                patch.dict(ci.BY_TARGET, {name: ()}),
+                self.assertRaisesRegex(ValueError, "completion records"),
+            ):
+                ci.plan("native", tiers, missing)
+            with self.assertRaisesRegex(ValueError, "fallback target"):
+                ci.plan("native", {**tiers, "check": tiers["check"] - {name}}, missing)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate(records, required, marks)
+            for i in range(len(records)):
+                with self.assertRaises(ValueError):
+                    ci.validate(records[:i] + records[i + 1 :], required, marks)
 
     def test_hosted_budget(self):
         for available, cores, threads in (
@@ -250,12 +346,21 @@ assembly:
                 "machine-bytes32",
                 "machine-stops",
                 "packed-isa",
+                "oracle-scalar-sample",
+                "softmax-sweep",
                 "arithmetic",
             },
             "evidence": {"evidence-core"},
         }
         goals = {
-            "check": ["doctor", "proof", "machine-stops", "packed-isa"],
+            "check": [
+                "doctor",
+                "proof",
+                "machine-stops",
+                "packed-isa",
+                "oracle-scalar-sample",
+                "softmax-sweep",
+            ],
             "portable-kernels": ["oracle-scalar-regression"],
             "evidence": list(ci.readers()),
         }
@@ -265,7 +370,7 @@ assembly:
                 "real": {"doctor", "proof", "proof-real"},
                 "proofs": tiers["portable-proof"] | {"doctor", "replay"},
                 "machine": tiers["portable-images"] | {"doctor"},
-                "native": {"doctor", "proof", "machine-stops"}
+                "native": {"doctor", "proof", "machine-stops", "softmax-sweep"}
                 if missing
                 else set(goals["check"]),
                 "kernels": {"doctor", "oracle-scalar-regression"},
@@ -470,6 +575,26 @@ assembly:
         ):
             with self.assertRaises(ValueError):
                 log.check_live(target, [s.replace(old, new) for s in body])
+
+    def test_math_reference_reports(self):
+        for target in ("oracle-second", "oracle-filters"):
+            trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
+            lines = [trace, *ci.BY_TARGET[target]]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate(lines, {target}, set())
+                for i, row in enumerate(lines[1:], 1):
+                    bad = re.sub(r"\d+", "0", row, count=1)
+                    self.assertNotEqual(row, bad)
+                    for fault in (
+                        lines[:i] + lines[i + 1 :],
+                        [*lines, row],
+                        [*lines, bad],
+                    ):
+                        with (
+                            self.subTest(target=target, fault=fault),
+                            self.assertRaises(ValueError),
+                        ):
+                            ci.validate(fault, {target}, set())
 
     def test_backend_receipts(self):
         for target in ("tpu-text", "ptx64-text", "ptx64-record"):
@@ -761,6 +886,9 @@ assembly:
         questions = (
             "Shift decisions matched 21 merged masks in Lean and rejected 3 changes"
         )
+        schedules = (
+            "Shift schedules matched 3 Lean strategies and rejected 3 branch swaps"
+        )
         replay = ci.replay_shards.real_receipt(ci.replay_shards.real_modules()) + "\n"
         lines = [
             doctor,
@@ -775,6 +903,7 @@ assembly:
             wrong,
             replay,
             checked,
+            schedules,
             questions,
         ]
         with contextlib.redirect_stdout(io.StringIO()):
@@ -792,6 +921,7 @@ assembly:
                 wrong,
                 replay,
                 checked,
+                schedules,
                 questions,
             ):
                 moved = lines.copy()

@@ -53,6 +53,13 @@ FEATURES = {
     "avx512_bf16",
     "avx512_vnni",
 }
+INCOMPLETE_CPU = "incomplete CPU inventory"
+# The linked scalar image uses BMI1, BMI2 and LZCNT (Linux abm). The
+# exhaustive softmax driver is compiled with -mfma. Neither requires AVX-512.
+NATIVE_FALLBACK = {
+    "oracle-scalar-sample": {"avx", "fma", "bmi1", "bmi2", "abm"},
+    "softmax-sweep": {"avx", "fma"},
+}
 
 
 # Suite-dependent reports and variable fields still belong to a single
@@ -103,7 +110,7 @@ STRICT_REPORTS = (
 NUMBERED_REPORT = re.compile(
     r"^[0-9]+ (?:operations (?:agree with C|and [0-9]+ functions agree)|"
     r"functions agree with C|functions, [0-9]+ helpers and |headers and |"
-    r"defects: [0-9]+ found,)"
+    r"corpus rows agree|scalar and Metal dictionaries|defects: [0-9]+ found,)"
 )
 RESIDUAL3 = literal(
     "residual3",
@@ -175,22 +182,34 @@ def shard(names, choice):
     return sorted(names)[int(match[1]) - 1 :: int(match[2])]
 
 
-def missing_features(source: str) -> list[str]:
-    cores = []
+def missing_features(
+    source: str, *, required_cpus: set[int] | None = None
+) -> list[str]:
+    cores = {}
     for block in re.split(r"\n\s*\n", source.strip()):
         fields = [line.partition(":") for line in block.splitlines()]
+        ids = [
+            value.strip()
+            for key, colon, value in fields
+            if colon and key.strip() == "processor"
+        ]
         flags = [
             value.split()
             for key, colon, value in fields
             if colon and key.strip() == "flags"
         ]
         if (
-            len(flags) != 1
-            or sum(key.strip() == "processor" for key, _, _ in fields) != 1
+            len(ids) != 1
+            or not re.fullmatch(r"[0-9]+", ids[0])
+            or int(ids[0]) in cores
+            or len(flags) != 1
+            or not flags[0]
         ):
-            return ["incomplete CPU inventory"]
-        cores.append(set(flags[0]))
-    return sorted(FEATURES - set.intersection(*cores))
+            return [INCOMPLETE_CPU]
+        cores[int(ids[0])] = set(flags[0])
+    if required_cpus is not None and not required_cpus <= cores.keys():
+        return [INCOMPLETE_CPU]
+    return sorted(FEATURES - set.intersection(*cores.values()))
 
 
 def summary(message):
@@ -399,11 +418,20 @@ def observation_receipt(targets):
     return {literal("observation-replay", report)}
 
 
+def native_omissions(tiers, required):
+    """Subtract the scheduled fallback and the other jobs from make check."""
+    covered = required | {"bench-test"}  # unit
+    for root, targets in tiers.items():
+        if root not in {"check", "portable-backends"}:
+            covered.update(targets)
+    return sorted(tiers["check"] - covered)
+
+
 def plan(suite, tiers, missing, part="1/1", *, goals=None):
     if suite == "math64":
         # The pinned MPFR and defect drivers compile with -mfma. Neither
         # switching ISA nor accepting an illegal-instruction crash verifies them.
-        if {"fma", "avx", "incomplete CPU inventory"}.intersection(missing):
+        if {"fma", "avx", INCOMPLETE_CPU}.intersection(missing):
             raise ValueError("math64 requires AVX and FMA on every CPU")
         leaves = tiers["portable-math64"]
         if leaves != math64_record.TARGETS.keys() or not all(
@@ -464,9 +492,14 @@ def plan(suite, tiers, missing, part="1/1", *, goals=None):
         )
     if suite == "native":
         if missing:
+            unavailable = set(missing)
+            available = FEATURES - unavailable if unavailable <= FEATURES else set()
+            extra = [t for t, needs in NATIVE_FALLBACK.items() if needs <= available]
+            if not all(t in tiers["check"] and BY_TARGET.get(t) for t in extra):
+                raise ValueError("missing native fallback target or completion records")
             return (
-                ["doctor", "portable-backends"],
-                tiers["portable-backends"] | {"doctor"},
+                ["doctor", "portable-backends", *extra],
+                tiers["portable-backends"] | {"doctor", *extra},
                 audit_receipts(),
             )
         if goals is None:
@@ -706,30 +739,28 @@ def main():
             print(pins, end="")
             return
         tiers, goals = graph(database.stdout)
-        missing = missing_features(Path("/proc/cpuinfo").read_text())
+    if suite in {"native", "math64"}:
+        try:
+            missing = missing_features(
+                Path("/proc/cpuinfo").read_text(), required_cpus=os.sched_getaffinity(0)
+            )
+        except OSError:
+            missing = [INCOMPLETE_CPU]
+    args, required, marks = plan(suite, tiers, missing, options.shard, goals=goals)
     if suite == "native":
         summary(
             "Hosted coverage excludes physical GPUs, real model weights and controlled timings."
         )
         if missing:
             summary(
-                "::warning::Native make check omitted. Missing on at least one CPU — "
+                "::warning::Reduced native checks. CPU requirements unavailable — "
                 + ", ".join(missing)
             )
+            summary("Native fallback targets — " + ", ".join(args[1:]))
             summary(
-                "Outside portable coverage — "
-                + ", ".join(
-                    sorted(
-                        tiers["check"]
-                        - tiers["portable-images"]
-                        - tiers["portable-backends"]
-                        - tiers["portable-proof"]
-                        - tiers["portable-kernels"]
-                        - {"doctor", "proof", "bench-test"}
-                    )
-                )
+                "Make check targets outside hosted coverage — "
+                + (", ".join(native_omissions(tiers, required)) or "none")
             )
-    args, required, marks = plan(suite, tiers, missing, options.shard, goals=goals)
     with subprocess.Popen(
         ["make", "--trace", *args],
         env=env,

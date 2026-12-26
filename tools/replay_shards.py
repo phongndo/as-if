@@ -299,14 +299,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     modules = discover_modules(ROOT)
-    closures = read_closures(modules)
+    closures = read_closures(modules, ROOT)
     require_root(closures, "AsIf")
     selected = select_shard(closures, args.shard)
-    replayed = drop_import_lists(selected, modules)
+    replayed = drop_import_lists(selected, modules, ROOT)
     if args.list:
         for mod in selected:
             print(mod)
         return 0
+
+    # Bind the source bytes before Lake starts. The import graph alone
+    # would miss a change to a definition during the build or replay.
+    destination = os.environ.get("ASIF_REPLAY_STAGE")
+    if destination:
+        from tools import lean_artifacts
+
+        if "/" not in args.shard:
+            parser.error("ASIF_REPLAY_STAGE requires a numbered shard")
+        before_sources = lean_artifacts.source_digest(ROOT, modules)
 
     # `make replay` builds the whole library first, but not for one shard.
     if "/" in args.shard and (status := lean_build.main(selected)):
@@ -314,14 +324,8 @@ def main(argv: list[str] | None = None) -> int:
 
     checker = checker_path(ROOT)
 
-    # CI stages only the uniquely assigned subset of this shard's build.
     # Capture the object identities before launching any kernel checker.
-    destination = os.environ.get("ASIF_REPLAY_STAGE")
     if destination:
-        from tools import lean_artifacts
-
-        if "/" not in args.shard:
-            parser.error("ASIF_REPLAY_STAGE requires a numbered shard")
         inputs = sorted(set().union(*(closures[name] for name in selected)))
         build = ROOT / lean_artifacts.BUILD
         lean_artifacts.check_imports(build, inputs, closures, local=True)
@@ -362,7 +366,14 @@ def main(argv: list[str] | None = None) -> int:
     if completed != replayed:
         raise ValueError("missing, reordered or unexpected Lean checker result")
     if destination:
-        lean_artifacts.stage(ROOT, args.shard, Path(destination), completed, before)
+        lean_artifacts.stage(
+            ROOT,
+            args.shard,
+            Path(destination),
+            completed,
+            before,
+            before_sources=before_sources,
+        )
 
     print(shard_receipt(completed, len(modules), args.shard), flush=True)
     return 0

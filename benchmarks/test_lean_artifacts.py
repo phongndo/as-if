@@ -89,7 +89,14 @@ class Handoff(unittest.TestCase):
         self.second = self.root / lib.INCOMING / "lean-2"
         for i, folder in enumerate((self.first, self.second)):
             before = lib.objects(self.worker / lib.BUILD, self.plan.built[i])
-            lib.stage(self.worker, f"{i + 1}/2", folder, self.plan.checked[i], before)
+            lib.stage(
+                self.worker,
+                f"{i + 1}/2",
+                folder,
+                self.plan.checked[i],
+                before,
+                before_sources=self.plan.sources,
+            )
 
     def first_object(self):
         return lib.object_name(self.plan.checked[0][0])
@@ -225,7 +232,12 @@ class Handoff(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "wrong files"),
         ):
             lib.stage(
-                self.worker, "1/2", self.worker / "out", self.plan.checked[0], before
+                self.worker,
+                "1/2",
+                self.worker / "out",
+                self.plan.checked[0],
+                before,
+                before_sources=self.plan.sources,
             )
 
     def test_rejects_parent_and_manifest_links(self):
@@ -233,7 +245,14 @@ class Handoff(unittest.TestCase):
         staging.symlink_to(self.root)
         before = lib.objects(self.worker / lib.BUILD, self.plan.built[0])
         with self.assertRaisesRegex(ValueError, "unexpected symlink"):
-            lib.stage(self.worker, "1/2", staging / "out", self.plan.checked[0], before)
+            lib.stage(
+                self.worker,
+                "1/2",
+                staging / "out",
+                self.plan.checked[0],
+                before,
+                before_sources=self.plan.sources,
+            )
         self.assertFalse((self.root / "out").exists())
         lib.install(self.root, 2)
         build(self.root, LATE)
@@ -315,16 +334,29 @@ class Handoff(unittest.TestCase):
                     self.worker / "unused",
                     self.plan.checked[0],
                     fault,
+                    before_sources=self.plan.sources,
                 )
         with self.assertRaisesRegex(ValueError, "wrong replay list"):
-            lib.stage(self.worker, "1/2", self.worker / "unused", [], data)
+            lib.stage(
+                self.worker,
+                "1/2",
+                self.worker / "unused",
+                [],
+                data,
+                before_sources=self.plan.sources,
+            )
 
     def test_rejects_changed_dependency_during_replay(self):
         data = lib.objects(self.worker / lib.BUILD, self.plan.built[1])
         data["AsIf.Shared"] = "a" * 64
         with self.assertRaisesRegex(ValueError, "changed during replay"):
             lib.stage(
-                self.worker, "2/2", self.worker / "unused", self.plan.checked[1], data
+                self.worker,
+                "2/2",
+                self.worker / "unused",
+                self.plan.checked[1],
+                data,
+                before_sources=self.plan.sources,
             )
 
     def test_rejects_disagreement_about_shared_import(self):
@@ -369,6 +401,7 @@ class Handoff(unittest.TestCase):
                     self.worker / "unused",
                     self.plan.checked[1],
                     data,
+                    before_sources=self.plan.sources,
                 )
 
     def test_rejects_unplanned_import_before_install(self):

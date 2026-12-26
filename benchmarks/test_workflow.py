@@ -9,6 +9,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/check.yml"
 SHARDS = {"math64": 3, "replay": 30, "sweeps": 6}
 SUITES = {"validate": "kernels evidence", "verify": "proofs real machine native"}
 RUN = "nix develop --command bash tools/ci.sh"
+LINT = "nix develop --command env UV_PYTHON_PREFERENCE=only-system make lint"
 ARTIFACT = "python3 -BO tools/lean_artifacts.py"
 UPLOAD = "actions/upload-artifact"
 DOWNLOAD = "actions/download-artifact"
@@ -54,7 +55,7 @@ def expected_actions():
             "nix develop .#cross --command bash tests/cross/run-rvv.sh",
             "nix develop .#cross --command python3 -B tests/cross/leaves.py",
         ],
-        "validate": [suite],
+        "validate": [suite, LINT],
         "assemble": [
             DOWNLOAD,
             f"{ARTIFACT} install {n}",
@@ -103,7 +104,10 @@ class Workflow(unittest.TestCase):
                 if command == "df -h .":
                     self.assertEqual(step.get("if", "always()"), "always()")
                     continue
-                self.assertNotIn("if", step)
+                if command == LINT:
+                    self.assertEqual(step.get("if"), "matrix.suite == 'evidence'")
+                else:
+                    self.assertNotIn("if", step)
                 actions.append(command)
                 if name == "replay":
                     stage = fields(step["env"])["ASIF_REPLAY_STAGE"]
@@ -117,6 +121,8 @@ class Workflow(unittest.TestCase):
             if action == UPLOAD:
                 self.assertEqual(options["include-hidden-files"], "true")
                 self.assertEqual(options["if-no-files-found"], "error")
+            else:
+                self.assertEqual(options.get("digest-mismatch"), "error")
             if name == "assemble" and action == DOWNLOAD:
                 self.assertEqual(options["pattern"], "lean-*")
                 self.assertEqual(options["merge-multiple"], "false")
@@ -212,6 +218,9 @@ class Workflow(unittest.TestCase):
             (r"^ *- *run: .*lean_artifacts\.py +check ", r"# \g<0>"),
             (r" +--after-use", ""),
             (r"merge-multiple: +false", "merge-multiple: true"),
+            (r"digest-mismatch: +error", "digest-mismatch: warn"),
+            (r"matrix\.suite == 'evidence'", "matrix.suite == 'none'"),
+            (r"make lint", "make lint || true"),
             (r"include-hidden-files: +true", "include-hidden-files: false"),
             (r"path: +\.lake/build", "path: build"),
             (r"- id: audit", "- id: other"),
