@@ -54,12 +54,18 @@ enum Fault {
   Tag,
   NoSign,
   NoLow,
-  WrongFunction
+  WrongFunction,
+  LogClean,
+  LogShared,
+  LogCPU,
+  LogDevice
 };
 static const char *const controls[] = {
-    "clean", "zero",   "hole",    "scalar", "signal",        "payload",
-    "omit",  "repeat", "input",   "lane0",  "lane1",         "lane2",
-    "lane3", "tag",    "no-sign", "no-low", "wrong-function"};
+    "clean",     "zero",           "hole",      "scalar",     "signal",
+    "payload",   "omit",           "repeat",    "input",      "lane0",
+    "lane1",     "lane2",          "lane3",     "tag",        "no-sign",
+    "no-low",    "wrong-function", "log-clean", "log-shared", "log-cpu",
+    "log-device"};
 
 typedef struct {
   uint32_t compared, wrong, payload;
@@ -68,6 +74,7 @@ typedef struct {
 typedef struct {
   uint32_t scalar, misplaced, uncovered, quiet;
   uint32_t inputNaNs, canonical, reconstructed, different;
+  uint32_t logWords, wrongCPU, wrongDevice;
   uint64_t sum;
   Check check[Channels];
 } Report;
@@ -151,6 +158,7 @@ static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
   uint32_t reference[Tile];
   uint8_t seen[Tile] = {0};
   int keep = preserves(functions[f].name);
+  int checkLog = !strcmp(functions[f].name, "logf");
   for (unsigned i = 0; i < Tile; i++) {
     uint32_t x = in[i];
     r.misplaced += word(x) != base + i;
@@ -165,6 +173,10 @@ static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
       w = 0x7f800001u;
     if (!i && fault == Payload)
       w = 0x7fc00123u;
+    if (fault == LogShared && i == 16)
+      w = 0xffc00000u;
+    if (fault == LogCPU && i == 1)
+      w ^= 1u;
     reference[i] = w;
     r.scalar++;
     int quiet = (w & 0x7fffffffu) >= 0x7fc00000u;
@@ -176,6 +188,16 @@ static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
     if ((x & 0x7fffffffu) > 0x7f800000u) {
       r.inputNaNs++;
       r.canonical += device[i] == 0x7fc00000u;
+    }
+    // A separate raw prediction for every NaN and every negative
+    // nonzero input, including -infinity. Neither the message nor
+    // the answer from the other processor is the expected value.
+    if (checkLog && x > 0x7f800000u && x != 0x80000000u) {
+      uint32_t cpu =
+          ((x & 0x7fffffffu) > 0x7f800000u) ? (x | 0x00400000u) : 0x7fc00000u;
+      r.logWords++;
+      r.wrongCPU += w != cpu;
+      r.wrongDevice += device[i] != 0x7fc00000u;
     }
     uint32_t tag = message(x);
     if (fault == NoSign && !i)
@@ -213,6 +235,8 @@ static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
           y[lane] = 0x7f800001u;
         if (!i && fault == Payload)
           y[lane] = 0xffc00456u;
+        if (fault == LogShared && i == 16)
+          y[lane] = 0xffc00000u;
         compare(&r.check[lane], y[lane], reference[i], v[lane], lane, &seen[i],
                 fault == Clean);
       }
@@ -295,6 +319,10 @@ static int block(unsigned f, uint32_t base, unsigned n, enum Fault fault) {
     y[0] = 0x7f800001u;
   if (fault == Payload)
     y[0] = 0xffc00456u;
+  // Change every compared path at the same negative finite input.
+  // Even reconstruction still succeeds. Only the raw prediction fails.
+  if (fault == LogShared || fault == LogDevice)
+    y[16] = 0xffc00000u;
   dispatch_apply(n / Tile, pool, ^(size_t t) {
     unsigned b = t * Tile;
     tiles[t] = evaluate(f, base + b, x + b, y + b, fault);
@@ -311,6 +339,9 @@ static int block(unsigned f, uint32_t base, unsigned n, enum Fault fault) {
     r.canonical += t->canonical;
     r.reconstructed += t->reconstructed;
     r.different += t->different;
+    r.logWords += t->logWords;
+    r.wrongCPU += t->wrongCPU;
+    r.wrongDevice += t->wrongDevice;
     r.sum += t->sum;
     for (unsigned j = 0; j < Channels; j++) {
       r.check[j].compared += t->check[j].compared;
@@ -330,6 +361,10 @@ static int block(unsigned f, uint32_t base, unsigned n, enum Fault fault) {
   printf(" %u/%u %u/%u", r.inputNaNs, r.canonical, r.reconstructed,
          r.different);
   failed |= r.inputNaNs != r.canonical || r.reconstructed != n || r.different;
+  if (!strcmp(functions[f].name, "logf")) {
+    printf(" %u/%u/%u", r.logWords, r.wrongCPU, r.wrongDevice);
+    failed |= r.logWords != r.quiet || r.wrongCPU || r.wrongDevice;
+  }
   require(printf("\n") > 0 && !fflush(stdout), "output");
   return failed;
 }
@@ -348,6 +383,11 @@ int main(int argc, char **argv) {
       for (unsigned i = Tag; i <= WrongFunction; i++)
         failed |= block(i == WrongFunction ? 42 : 0, 0xffc00000u, Tile,
                         (enum Fault)i);
+      require(!strcmp(functions[10].name, "logf") &&
+                  word(0xffc00010u) == 0xfec00010u,
+              "log controls");
+      for (unsigned i = LogClean; i <= LogDevice; i++)
+        failed |= block(10, 0xffc00000u, Tile, (enum Fault)i);
     } else if (argc == 1) {
       for (unsigned f = 0; f < Count; f++)
         for (unsigned i = 0; i < Blocks; i++)

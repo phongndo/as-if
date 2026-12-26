@@ -1,21 +1,28 @@
 --- tests/oracle/apple_direct.m
 +++ tests/oracle/apple_direct.m
-@@ -53,5 +53 @@
+@@ -53,9 +53 @@
 -  Lane3,
 -  Tag,
 -  NoSign,
 -  NoLow,
--  WrongFunction
+-  WrongFunction,
+-  LogClean,
+-  LogShared,
+-  LogCPU,
+-  LogDevice
 +  Lane3
-@@ -60,3 +56,2 @@
--    "clean", "zero",   "hole",    "scalar", "signal",        "payload",
--    "omit",  "repeat", "input",   "lane0",  "lane1",         "lane2",
--    "lane3", "tag",    "no-sign", "no-low", "wrong-function"};
+@@ -64,5 +56,2 @@
+-    "clean",     "zero",           "hole",      "scalar",     "signal",
+-    "payload",   "omit",           "repeat",    "input",      "lane0",
+-    "lane1",     "lane2",          "lane3",     "tag",        "no-sign",
+-    "no-low",    "wrong-function", "log-clean", "log-shared", "log-cpu",
+-    "log-device"};
 +    "clean",  "zero",  "hole",  "scalar", "signal", "payload", "omit",
 +    "repeat", "input", "lane0", "lane1",  "lane2",  "lane3"};
-@@ -70 +64,0 @@
+@@ -76,2 +64,0 @@
 -  uint32_t inputNaNs, canonical, reconstructed, different;
-@@ -123,24 +116,0 @@
+-  uint32_t logWords, wrongCPU, wrongDevice;
+@@ -130,24 +116,0 @@
 -// The message can be formed without knowing which function will run.
 -// The decoder sees only this message, the function and the device result.
 -static uint32_t message(uint32_t x) {
@@ -40,12 +47,28 @@
 -  return result | (tag & 0x003fffffu) | ((tag & 0x00400000u) << 9);
 -}
 -
-@@ -153 +122,0 @@
+@@ -160,2 +122,0 @@
 -  int keep = preserves(functions[f].name);
-@@ -176,18 +144,0 @@
+-  int checkLog = !strcmp(functions[f].name, "logf");
+@@ -176,4 +136,0 @@
+-    if (fault == LogShared && i == 16)
+-      w = 0xffc00000u;
+-    if (fault == LogCPU && i == 1)
+-      w ^= 1u;
+@@ -188,28 +144,0 @@
 -    if ((x & 0x7fffffffu) > 0x7f800000u) {
 -      r.inputNaNs++;
 -      r.canonical += device[i] == 0x7fc00000u;
+-    }
+-    // A separate raw prediction for every NaN and every negative
+-    // nonzero input, including -infinity. Neither the message nor
+-    // the answer from the other processor is the expected value.
+-    if (checkLog && x > 0x7f800000u && x != 0x80000000u) {
+-      uint32_t cpu =
+-          ((x & 0x7fffffffu) > 0x7f800000u) ? (x | 0x00400000u) : 0x7fc00000u;
+-      r.logWords++;
+-      r.wrongCPU += w != cpu;
+-      r.wrongDevice += device[i] != 0x7fc00000u;
 -    }
 -    uint32_t tag = message(x);
 -    if (fault == NoSign && !i)
@@ -61,22 +84,42 @@
 -                functions[f].name, x, tag, device[i], restored, w);
 -      r.different++;
 -    }
-@@ -310,4 +260,0 @@
+@@ -238,2 +166,0 @@
+-        if (fault == LogShared && i == 16)
+-          y[lane] = 0xffc00000u;
+@@ -322,4 +248,0 @@
+-  // Change every compared path at the same negative finite input.
+-  // Even reconstruction still succeeds. Only the raw prediction fails.
+-  if (fault == LogShared || fault == LogDevice)
+-    y[16] = 0xffc00000u;
+@@ -338,7 +260,0 @@
 -    r.inputNaNs += t->inputNaNs;
 -    r.canonical += t->canonical;
 -    r.reconstructed += t->reconstructed;
 -    r.different += t->different;
-@@ -330,3 +276,0 @@
+-    r.logWords += t->logWords;
+-    r.wrongCPU += t->wrongCPU;
+-    r.wrongDevice += t->wrongDevice;
+@@ -361,7 +276,0 @@
 -  printf(" %u/%u %u/%u", r.inputNaNs, r.canonical, r.reconstructed,
 -         r.different);
 -  failed |= r.inputNaNs != r.canonical || r.reconstructed != n || r.different;
-@@ -343 +287 @@
+-  if (!strcmp(functions[f].name, "logf")) {
+-    printf(" %u/%u/%u", r.logWords, r.wrongCPU, r.wrongDevice);
+-    failed |= r.logWords != r.quiet || r.wrongCPU || r.wrongDevice;
+-  }
+@@ -378 +287 @@
 -      for (unsigned i = 0; i < Tag; i++)
 +      for (unsigned i = 0; i < sizeof controls / sizeof *controls; i++)
-@@ -345,6 +288,0 @@
+@@ -380,11 +288,0 @@
 -      require(!strcmp(functions[0].name, "exp2f") &&
 -                  !strcmp(functions[42].name, "erfinvf"),
 -              "NaN controls");
 -      for (unsigned i = Tag; i <= WrongFunction; i++)
 -        failed |= block(i == WrongFunction ? 42 : 0, 0xffc00000u, Tile,
 -                        (enum Fault)i);
+-      require(!strcmp(functions[10].name, "logf") &&
+-                  word(0xffc00010u) == 0xfec00010u,
+-              "log controls");
+-      for (unsigned i = LogClean; i <= LogDevice; i++)
+-        failed |= block(10, 0xffc00000u, Tile, (enum Fault)i);
