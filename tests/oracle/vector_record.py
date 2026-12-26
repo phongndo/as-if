@@ -25,6 +25,7 @@ BUILD = [
     "candidate.o", "-lm", "-o", "vector-sweep",
 ]  # fmt: skip
 SWEEP = Sweep(
+    label="AVX-512",
     archive=ORACLE / "evidence/avx512-full.json",
     sources=(
         Path("kernels/x86_64/math_core_avx512.h"),

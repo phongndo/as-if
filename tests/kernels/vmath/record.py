@@ -35,6 +35,7 @@ def driver(isa):
 
 
 SWEEP = Sweep(
+    label="AVX2 and AVX-512",
     archive=Path("tests/oracle/evidence/vmath-full.json"),
     sources=(
         *(KERNELS / f"vmath_{i}.{end}" for i in ISAS for end in ("h", "inc")),

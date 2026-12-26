@@ -54,6 +54,7 @@ class Driver:
 
 @dataclass(frozen=True)
 class Sweep:
+    label: str
     archive: Path
     sources: tuple[Path, ...]
     names: tuple[str, ...]
@@ -92,6 +93,17 @@ class Sweep:
         ]
 
     def verify(self, record):
+        if not isinstance(record, dict) or set(record) != {
+            "date",
+            "base_revision",
+            "compiler",
+            "cpu",
+            "threads",
+            "commands",
+            "sources",
+            "results",
+        }:
+            raise ValueError("unexpected sweep record fields")
         threads = record.get("threads")
         if type(threads) is not int or not 1 <= threads <= 256:
             raise ValueError("invalid thread count, renew with --sweep THREADS")
@@ -99,19 +111,44 @@ class Sweep:
             raise ValueError("unexpected build or sweep commands")
         if record.get("results") != self.expected(threads):
             raise ValueError("the record is incomplete or reports a difference")
-        if not re.fullmatch(r"[0-9a-f]{40}", record.get("base_revision", "")):
+        for key in ("base_revision", "date", "cpu", "compiler"):
+            value = record[key]
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value.splitlines()) != 1
+            ):
+                raise ValueError(f"invalid sweep metadata for {key}")
+        if not re.fullmatch(r"[0-9a-f]{40}", record["base_revision"]):
             raise ValueError("invalid base revision")
-        if not record.get("cpu", "").strip() or "clang" not in record.get(
-            "compiler", ""
-        ):
-            raise ValueError("missing CPU or compiler")
-        date.fromisoformat(record.get("date", ""))
-        if record.get("sources") != self.hashes():
-            raise ValueError("sweep sources changed, renew with --sweep THREADS")
+        if "clang" not in record["compiler"]:
+            raise ValueError("missing compiler")
+        if date.fromisoformat(record["date"]).isoformat() != record["date"]:
+            raise ValueError("invalid sweep date")
+        old = record["sources"]
+        if not isinstance(old, dict) or not old:
+            raise ValueError("missing sweep source map")
+        new = self.hashes()
+        changed = sorted(
+            name
+            for name in old.keys() | new.keys()
+            if name not in new or old.get(name) != new[name]
+        )
+        if changed:
+            raise ValueError(
+                f"rerun the exhaustive {self.label} sweep for {changed} with --sweep THREADS"
+            )
 
     def corrupt(self, record):
         lines = record["results"]
         yield record | {"threads": 0}
+        yield record | {"threads": True}
+        yield record | {"unrecognized": 1}
+        yield record | {"date": record["date"].replace("-", "")}
+        yield record | {"compiler": ["clang"]}
+        yield record | {"cpu": "  "}
+        yield record | {"sources": record["sources"] | {"unknown.c": None}}
+        yield record | {"sources": {}}
         yield record | {"commands": record["commands"][1:]}
         changed = [a.replace("contract=off", "contract=fast") for a in SCALAR]
         yield record | {"commands": [changed, *record["commands"][1:]]}

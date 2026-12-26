@@ -356,7 +356,7 @@ expect(
 expect(
     "oracle-coverage",
     "vector-coefficient",
-    r"ValueError: rerun the exhaustive AVX-512 sweep for \['kernels/x86_64/math_core_avx512\.h'\]",
+    r"ValueError: rerun the exhaustive AVX-512 sweep for \['kernels/x86_64/math_core_avx512\.h'\] with --sweep THREADS",
 )
 expect(
     "llvm-lowering",
