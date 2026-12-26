@@ -1,6 +1,7 @@
 // Compare raw CUDA output words with candidate.c on the device host.
-// Every call returns both the result and the input used. No expected
+// The word sweep returns both the result and the input used. No expected
 // result, class, correction or message is passed to a GPU kernel.
+#include "nan_packet.h"
 #include <cfenv>
 #include <cinttypes>
 #include <cmath>
@@ -28,9 +29,14 @@ static constexpr Word Quiet = 0x00400000u;
 static constexpr Word Canonical = Inf | Quiet;
 static constexpr Word Marker = 0x7fffffffu;
 static constexpr Word Sign = 0x80000000u;
-#ifdef __CUDACC__
 static constexpr Word Chunk = 1u << 22;
-#endif
+
+// No output in this experiment may be 0xffffffff. In the last chunk
+// containing that input all arguments are NaNs. There 0x7f7f7f7f is
+// impossible as *either* field. A zero fill can hide sinf(+0).
+static int poison(Word first, Word n) {
+  return uint64_t(first) + n == (1ull << 32) ? 0x7f : 0xff;
+}
 
 static void require(bool ok, const char *reason) {
   if (!ok) {
@@ -60,9 +66,15 @@ template <typename F> __global__ void words(Word first, Word count, Pair *out) {
 }
 
 static Pair *device;
+
+static void prefill(Word first, Word n) {
+  require(n && n <= Chunk && uint64_t(first) + n <= (1ull << 32),
+          "chunk bounds");
+  checked(cudaMemset(device, poison(first, n), sizeof(Pair) * n));
+}
+
 template <typename F> static void run(Word first, Word n, Pair *host) {
-  // A missing pair must disagree even at x=+0, where logf returns -Inf.
-  checked(cudaMemset(device, 0, sizeof(Pair) * n));
+  prefill(first, n);
   words<F><<<(n + 255) / 256, 256>>>(first, n, device);
   checked(cudaGetLastError());
   checked(cudaMemcpy(host, device, sizeof(Pair) * n, cudaMemcpyDeviceToHost));
@@ -244,6 +256,20 @@ static void controls(unsigned log, unsigned sine) {
   Counts bad{};
   add(bad, Inf, {Inf, Canonical}, Canonical, Test::Sin);
   report("sin-shared", Inf, bad);
+  // Reproduce the old false pass, then remove a complete pair, an
+  // input only or a result only under the current initialization.
+  Counts legacy{};
+  add(legacy, 0, {0, 0}, scalar(sine, 0), Test::Sin);
+  report("zero-fill", 0, legacy);
+  Word start = 0x01010101u * poison(0, Chunk);
+  Word last = 0x01010101u * poison(0u - Chunk, Chunk);
+  Counts hole{}, input{}, output{};
+  add(hole, 0, {start, start}, scalar(sine, 0), Test::Sin);
+  add(input, ~0u, {last, Marker}, scalar(sine, ~0u), Test::Sin);
+  add(output, ~0u, {~0u, last}, scalar(sine, ~0u), Test::Sin);
+  report("sin-hole", 0, hole);
+  report("last-input", ~0u, input);
+  report("last-output", ~0u, output);
   // A duplicate range can return the same pair of words on CPU and GPU.
   Counts duplicate{};
   add(duplicate, expected(Test::Log, 2, 0), {1u << 28, 0}, 0, Test::Log);
@@ -269,6 +295,43 @@ static void range(Pair *buf, unsigned f, Word start, Word count, Test test,
     pos += take;
   }
 }
+
+static void check_prefill() {
+  for (Word x : {0u, ~0u}) {
+    // Deliberately omit the kernel. Check the actual device buffer.
+    prefill(x, 1);
+    Pair got;
+    checked(cudaMemcpy(&got, device, sizeof got, cudaMemcpyDeviceToHost));
+    Word fill = x ? 0x7f7f7f7fu : ~0u;
+    require(got.x == fill && got.result == fill, "missing-store control");
+  }
+  std::puts("CUDA omitted launches checked at both endpoints");
+}
+
+__global__ void packet_sine(const Word *in, Word *out, unsigned n) {
+  unsigned i = blockDim.x * blockIdx.x + threadIdx.x;
+  if (i < n)
+    out[i] = asif_mc_f2u(as_if_sinf_cr(asif_mc_u2f(in[i])));
+}
+
+static Word *packet_source, *packet_result;
+static void launch_packet(const Word *in, Word *out, unsigned n) {
+  size_t bytes = n * sizeof(Word);
+  checked(cudaMemcpy(packet_source, in, bytes, cudaMemcpyHostToDevice));
+  checked(cudaMemset(packet_result, 0xff, bytes));
+  packet_sine<<<(n + 255) / 256, 256>>>(packet_source, packet_result, n);
+  checked(cudaGetLastError());
+  checked(cudaMemcpy(out, packet_result, bytes, cudaMemcpyDeviceToHost));
+}
+#else
+static void simulate_sine(const Word *in, Word *out, unsigned n) {
+  for (unsigned i = 0; i < n; i++)
+    out[i] = i < n - Lanes ? Marker : scalar(2, in[i]);
+}
+static void simulate_log(const Word *in, Word *out, unsigned n) {
+  for (unsigned i = 0; i < n; i++)
+    out[i] = i < n - Lanes ? Canonical : scalar(10, in[i]);
+}
 #endif
 
 static void environment() {
@@ -277,12 +340,23 @@ static void environment() {
           "requires nearest-even, gradual underflow, masked traps");
 }
 
-int main() {
+int main(int argc, char **argv) {
   constexpr unsigned Log = 10, Sin = 2;
   environment();
   require(std::strcmp(calls[Log].name, "logf") == 0 &&
               std::strcmp(calls[Sin].name, "sinf") == 0,
           "function order");
+  packet_controls();
+#ifndef __CUDACC__
+  if (argc == 2 && !std::strcmp(argv[1], "--packets")) {
+    std::puts("Simulated markers on the CPU");
+    packet_run(CudaSine, simulate_sine, scalar);
+    packet_run(AppleLog, simulate_log, scalar);
+    environment();
+    return 0;
+  }
+#endif
+  require(argc == 1 && argv[0], "command line");
   controls(Log, Sin);
 #ifdef __CUDACC__
   int id, n;
@@ -300,6 +374,12 @@ int main() {
   Pair *host;
   checked(cudaMallocHost(&host, Chunk * sizeof(Pair)));
   checked(cudaMalloc(&device, Chunk * sizeof(Pair)));
+  check_prefill();
+  checked(cudaMalloc(&packet_source, PacketWords * sizeof(Word)));
+  checked(cudaMalloc(&packet_result, PacketWords * sizeof(Word)));
+  packet_run(CudaSine, launch_packet, scalar);
+  checked(cudaFree(packet_result));
+  checked(cudaFree(packet_source));
   for (unsigned f = 0; f < 100; f++) {
     environment();
     if (f == Log || f == Sin) {

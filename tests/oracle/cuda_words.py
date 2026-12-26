@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import apple_direct as apple
+import packet_record
 from cases import FUNCTIONS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -116,6 +117,10 @@ negative-zero 80000000 1 0 0 0 0 0 0 0 0 1 0 0 0 0 1 1 1 1
 sin-plus 7f800000 1 0 0 0 0 0 0 0 0 1 1 0 0 1 0 1 0 0
 sin-minus ff800000 1 0 0 0 0 0 0 0 0 1 1 0 0 1 0 0 0 0
 sin-shared 7f800000 1 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0
+zero-fill 00000000 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+sin-hole 00000000 1 1 0 0 0 0 0 0 0 1 0 0 0 0 1 1 1 1
+last-input ffffffff 1 1 1 1 0 1 0 0 0 1 0 0 0 0 0 0 0 0
+last-output ffffffff 1 0 1 1 0 0 0 0 1 1 0 0 0 0 0 1 1 1
 duplicate 20000000 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0""".splitlines()
 
 
@@ -192,9 +197,16 @@ def read(data):
         and bus.lower().zfill(16) == meta["bus"],
         "CUDA device identity",
     )
-    expected = [*CONTROLS, f"runtime 0 Tesla T4 7.5 {bus}", *rows(), "complete"]
+    expected = [
+        *CONTROLS,
+        f"runtime 0 Tesla T4 7.5 {bus}",
+        "CUDA omitted launches checked at both endpoints",
+        packet_record.prediction(sine=True),
+        *rows(),
+        "complete",
+    ]
     require(
-        len(expected) == 146 and len(body) == len(expected),
+        len(expected) == 152 and len(body) == len(expected),
         "incomplete CUDA word comparisons",
     )
     for i, (observed, want) in enumerate(zip(body, expected, strict=True)):
@@ -213,7 +225,7 @@ def main():
             and args.path.read_text().splitlines() == [*CONTROLS, "host controls only"],
             "host control rows",
         )
-        print("CUDA raw word classifier checked 14 synthetic rows on the CPU")
+        print("CUDA raw word classifier checked 18 synthetic rows on the CPU")
         return
     data = (args.path or RECORD).read_bytes()
     meta = read(data)
@@ -223,6 +235,7 @@ def main():
     print(f"CUDA word record {meta['device']} sha256={digest}")
     print(f"CUDA words logf={16 * SPAN} sinf={16 * SPAN} other=98x{2 * NAN} NaNs")
     print("CUDA shared reconstruction errors batch15=1 batch16=0 low15=0")
+    print(packet_record.prediction(sine=True))
 
 
 if __name__ == "__main__":

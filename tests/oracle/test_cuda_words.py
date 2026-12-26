@@ -48,6 +48,13 @@ class CUDARecords(unittest.TestCase):
                 )
         damage(runtime, b"runtime 0 Tesla T4 7.5 0000:ff:ff.7\n")
         damage(0, lines[0].replace(b"math_core_cr", b"math_core_cx"))
+        for token in (
+            b"drop-positive=32",
+            b"drop-negative=0",
+            b"truncate=2",
+            b"guards=40960",
+        ):
+            damage(runtime + 2, lines[runtime + 2].replace(token, token + b"0"))
         for i in (
             0,
             1,
@@ -55,6 +62,7 @@ class CUDARecords(unittest.TestCase):
             runtime - 1,
             runtime,
             runtime + 1,
+            runtime + 2,
             len(lines) - 4,
             len(lines) - 1,
         ):
@@ -93,7 +101,13 @@ class CUDARecords(unittest.TestCase):
 
     def test_controls(self):
         rows = {r.split()[0]: list(map(int, r.split()[2:])) for r in words.CONTROLS}
-        self.assertEqual(len(rows), 14)
+        self.assertEqual(len(rows), 18)
+        self.assertEqual(rows["zero-fill"], [1] + [0] * 17)
+        self.assertEqual(rows["sin-hole"][:2], [1, 1])
+        self.assertEqual(rows["sin-hole"][-4:], [1] * 4)
+        self.assertEqual(rows["last-input"][1], 1)
+        self.assertEqual(rows["last-output"][8], 1)
+        self.assertEqual(rows["last-output"][-3:], [1] * 3)
         self.assertEqual(rows["nan"][1:], [0] + rows["input"][2:])
         self.assertEqual(rows["input"][1], 1)
         self.assertEqual(

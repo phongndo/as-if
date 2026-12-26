@@ -83,6 +83,7 @@ BATCHES = {
         "tests/oracle/functions.inc",
         "tests/oracle/candidate.c",
         "tests/colab/math_core.py",
+        "tests/oracle/nan_packet.h",
         "tests/colab/nan_words.cu",
         "tests/colab/nan_words.py",
     ],
