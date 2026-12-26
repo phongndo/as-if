@@ -4,6 +4,14 @@ import AsIfReal.Exp2
 import AsIfReal.ExpCore
 import AsIfReal.Exp
 import AsIfReal.GateInterval
+import AsIfReal.NaNMessage
+import AsIfReal.NaNJoint
+import AsIfReal.SparseCode
+import AsIfReal.SparseCapacity
+import AsIfReal.NaNPacket
+import AsIfReal.NaNFiber
+import AsIfReal.NaNParity
+import AsIfReal.NaNOptimum
 import AsIfReal.Softmax
 import AsIfReal.SoftmaxReciprocal
 import AsIfReal.Exp10
