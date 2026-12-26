@@ -4,12 +4,13 @@
 // The interval ledgers cover the scalar core as built for x86-64. An Arm build
 // is another binary, so agreement with the Arm scalar core is not enough. The
 // digest of a function sums mix(input, result) over all inputs modulo 2^64. The
-// x86-64 build of this file prints the same digests for ledger-checked code, and
-// ports_record.py requires them to match. mix is a bijection, so one differing
-// result always changes the sum. More can cancel only by a 64-bit coincidence.
+// x86-64 build of this file prints the same digests for ledger-checked code,
+// and ports_record.py requires them to match. mix is a bijection, so one
+// differing result always changes the sum. Two or more changes can cancel.
 //
-// use: neon_sweep THREADS [FUNCTION [vector|scalar WORD]]
-// The last form flips the low bit of one vector lane or scalar result.
+// use: neon_sweep THREADS [FUNCTION [vector|scalar|signal WORD]]
+// vector and scalar flip one low bit, signal plants the same signaling
+// NaN on both paths. --controls tests just the comparison.
 #include "../sweep_threads.h"
 #include <fenv.h>
 #include <inttypes.h>
@@ -37,7 +38,7 @@ enum { Count = sizeof table / sizeof *table, Chunk = 1 << 16, Threads = 256 };
 float candidate(unsigned index, float x);
 
 static unsigned id;
-static int plant; // 1 for a vector lane, 2 for a scalar result
+static int plant; // 1 vector, 2 scalar, 3 signaling on both paths
 static uint32_t planted;
 static _Atomic uint32_t next;
 static _Atomic uint64_t inputs, wrong, digest;
@@ -56,6 +57,39 @@ static int nearest_gradual(void) {
 #else
   return fegetround() == FE_TONEAREST && !(__builtin_ia32_stmxcsr() & 0xe040);
 #endif
+}
+
+static int agrees(uint32_t want, uint32_t got) {
+  uint32_t mag = want & 0x7fffffffu;
+  if (mag <= 0x7f800000u)
+    return want == got;
+  return mag >= 0x7fc00000u && (got & 0x7fffffffu) >= 0x7fc00000u;
+}
+
+static int controls(void) {
+  static const struct {
+    uint32_t want, got;
+    int equal;
+  } cases[] = {
+      {0, 0, 1},
+      {0, 0x80000000u, 0},
+      {0x7f800000u, 0x7f800000u, 1},
+      {0x7f800000u, 0x7fc00000u, 0},
+      {0x3f800000u, 0x3f800001u, 0},
+      {0x7fc00000u, 0xffffffffu, 1},
+      {0x7f800001u, 0x7f800001u, 0},
+      {0xffbfffffu, 0xffbfffffu, 0},
+      {0xffbfffffu, 0x7fc00000u, 0},
+  };
+  size_t n = sizeof cases / sizeof *cases;
+  for (size_t i = 0; i < n; i++)
+    if (agrees(cases[i].want, cases[i].got) != cases[i].equal ||
+        agrees(cases[i].got, cases[i].want) != cases[i].equal)
+      return 1;
+  printf("Port comparator checked %zu ordered pairs including identical "
+         "signaling NaNs\n",
+         n * 2);
+  return 0;
 }
 
 static void *work(void *unused) {
@@ -82,12 +116,13 @@ static void *work(void *unused) {
 #endif
       for (unsigned k = 0; k < 4; k++) {
         got[k] ^= plant == 1 && in[k] == planted;
-        // NaNs agree by class. Both must be quiet.
+        if (plant == 3 && in[k] == planted)
+          got[k] = want[k] = 0x7f800001u;
         int nan = (want[k] & 0x7fffffff) >= 0x7fc00000;
-        if (nan ? (got[k] & 0x7fffffff) < 0x7fc00000 : want[k] != got[k])
+        if (!agrees(want[k], got[k]))
           if (!bad++)
-            fprintf(stderr, "%s x=%08x vector=%08x scalar=%08x\n", table[id].name,
-                    in[k], got[k], want[k]);
+            fprintf(stderr, "%s x=%08x vector=%08x scalar=%08x\n",
+                    table[id].name, in[k], got[k], want[k]);
         sum += mix((uint64_t)in[k] << 32 | (nan ? 0x7fc00000u : want[k]));
       }
     }
@@ -99,13 +134,18 @@ static void *work(void *unused) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 2 && !strcmp(argv[1], "--controls"))
+    return controls();
   static SweepThread pool[Threads];
   int threads = argc > 1 ? atoi(argv[1]) : 0, failed = 0, ran = 0;
   if (threads < 1 || threads > Threads || argc == 4 || argc > 5)
     return 2;
   if (argc == 5) {
     char *end;
-    plant = !strcmp(argv[3], "vector") ? 1 : !strcmp(argv[3], "scalar") ? 2 : 0;
+    plant = !strcmp(argv[3], "vector")   ? 1
+            : !strcmp(argv[3], "scalar") ? 2
+            : !strcmp(argv[3], "signal") ? 3
+                                         : 0;
     planted = (uint32_t)strtoul(argv[4], &end, 16);
     if (!plant || *end)
       return 2;
