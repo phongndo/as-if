@@ -1,10 +1,11 @@
-"""Match a Lean Code constant against a built ELF object and optional executables.
+"""Match Lean code bytes against an ELF object and optional linked images.
 
 This is a test of *which* bytes were proved. The ELF reader, loader, and
 binary's own report of its mapped text are outside the Lean proof.
 """
 
 import argparse
+import ctypes
 import hashlib
 import json
 import re
@@ -94,12 +95,33 @@ def text(path, name, expected_format="elf64-x86-64", *, linked=False):
     return data
 
 
+def check_library(path, name, expected_format, data):
+    """Check the ELF mapping and the bytes dlsym returns for this library.
+
+    The row study separately checks the defining file, virtual address,
+    executable mapping and dispatch of every timed entry in its own process.
+    """
+    if text(path, name, expected_format, linked=True) != data:
+        raise ValueError(f"{path}: linked {name} differs from object")
+    lib = ctypes.CDLL(str(path.resolve(strict=True)))
+    symbol = getattr(lib, name)
+    if ctypes.string_at(symbol, len(data)) != data:
+        raise ValueError(f"{path}: mapped {name} differs from object")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("constant", help="fully qualified Lean name below AsIf.X86")
     p.add_argument("symbol")
     p.add_argument("object", type=Path)
     p.add_argument("executables", type=Path, nargs="*")
+    p.add_argument(
+        "--shared",
+        type=Path,
+        action="append",
+        default=[],
+        help="load a shared library and compare the resolved symbol in memory",
+    )
     args = p.parse_args()
     m = re.fullmatch(r"AsIf\.(X86|AArch64|RISCV)(?:\.[a-zA-Z]\w*)+", args.constant)
     if not m:
@@ -114,6 +136,8 @@ def main():
         live = subprocess.check_output([exe.resolve(), "--text", args.symbol])
         if live != data:
             raise ValueError(f"{exe}: mapped {args.symbol} differs from object")
+    for path in args.shared:
+        check_library(path, args.symbol, expected_fmt, data)
     proof = Path("build") / f"Text_{args.symbol}.lean"
     proof.write_text(
         f"import AsIf\nexample : {args.constant} = {list(data)} := by decide +kernel\n",
@@ -122,7 +146,7 @@ def main():
     subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", proof], check=True)
     print(
         f"{args.symbol}: {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"
-        f" (Lean, {args.object}, {len(args.executables)} linked + mapped)"
+        f" (Lean, {args.object}, {len(args.executables) + len(args.shared)} linked + mapped)"
     )
 
 

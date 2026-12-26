@@ -49,7 +49,9 @@ def main():
             text = sh("llc", *options, more, str(SOURCE), "-o", "-")
             check(f"llc {cpu} {more}", text, right=True)
     # the compiler itself, because the wrapper of Nix has flags for the host
-    folder = re.search(r"^InstalledDir: (.*)$", sh("clang", "--version"), re.MULTILINE)
+    folder = re.search(r"^InstalledDir: (.+)$", sh("clang", "--version"), re.MULTILINE)
+    if folder is None:
+        raise SystemExit("clang --version did not report InstalledDir")
     options = [
         "--target=nvptx64-nvidia-cuda",
         "-march=sm_75",

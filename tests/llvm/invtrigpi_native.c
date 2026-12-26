@@ -1,7 +1,8 @@
 /* Compare 12 predicates compiled with the pass `as-if-inv-trigpi` (llvm/InvTrigPi.h) on
  * every binary32 input with the scalar as_if_{asin,acos,atan}pif_cr. This tests the pass,
  * not the accuracy of the scalar reference. Includes the threshold 0x3e70d331 next to the
- * double-rounding inputs +-0x3f693531 of atanpif. Then time them.
+ * double-rounding inputs +-0x3f693531 of atanpif.
+ * A fixed sample checks array counts against system libm expressions.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -40,11 +41,10 @@ __attribute__((noinline)) int k_bench_atanpi_asif(const float *a, int n) {
 
 #else
 
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../kernels/x86_64/math_core_cr.h"
 
@@ -64,21 +64,9 @@ extern int k_bench_asinpi_asif(const float *a, int n);
 extern int k_bench_acospi_asif(const float *a, int n);
 extern int k_bench_atanpi_asif(const float *a, int n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
-}
-
-typedef struct { uint64_t start, end, errs; uint32_t first_u; int first_k; } Job;
-
 static void *worker(void *arg) {
-    Job *j = (Job *)arg;
+    SweepJob *j = arg;
+    uint64_t next = j->start;
     uint64_t errs = 0;
     const float trap = asif_mc_u2f(0x3e70d331u);
     for (uint64_t u = j->start; u < j->end; ++u) {
@@ -107,45 +95,28 @@ static void *worker(void *arg) {
             }
             ++errs;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
+    j->completed = next - j->start;
     j->errs = errs;
     return NULL;
 }
 
-__attribute__((noinline)) static int bench_asinpi_base(const float *a, int n) {
+static int count_asinpi_libm(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (asinpif(a[i]) < 0.25f); return c;
 }
-__attribute__((noinline)) static int bench_acospi_base(const float *a, int n) {
+static int count_acospi_libm(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (acospif(a[i]) < 0.25f); return c;
 }
-__attribute__((noinline)) static int bench_atanpi_base(const float *a, int n) {
+static int count_atanpi_libm(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (atanpif(a[i]) < 0.25f); return c;
 }
 
-int main(void) {
-    enum { NT = 16 };
-    SweepThread th[NT]; Job jobs[NT];
-    uint64_t chunk = (1ULL << 32) / NT;
-    uint64_t t0 = now_ns();
-    for (int i = 0; i < NT; ++i) {
-        jobs[i] = (Job){ (uint64_t)i * chunk, (uint64_t)(i + 1) * chunk, 0, 0, -1 };
-        sweep_start(&th[i], worker, &jobs[i]);
-    }
-    uint64_t total_errs = 0; uint32_t first_u = 0; int first_k = -1;
-    for (int i = 0; i < NT; ++i) {
-        sweep_join(&th[i]);
-        if (jobs[i].errs && total_errs == 0) { first_u = jobs[i].first_u; first_k = jobs[i].first_k; }
-        total_errs += jobs[i].errs;
-    }
-    double sec = (double)(now_ns() - t0) * 1e-9;
-    printf("invtrigpi-native: %llu / 51,539,607,552 diffs (12 kernels x all 2^32, %.2f s)",
-           (unsigned long long)total_errs, sec);
-    if (total_errs) { printf(" FIRST_BAD k=%d u=0x%08x FAIL\n", first_k, first_u); return 1; }
-    printf(" PASS\n");
-
-    enum { N = 1 << 20, REPS = 15 };
-    float *au = (float *)malloc(N * sizeof(float));
-    float *at = (float *)malloc(N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 1 << 20 };
+    static float au[N];
+    static float at[N];
     uint32_t rng = 0x3b8e4c19u;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
@@ -153,35 +124,21 @@ int main(void) {
         au[i] = -0.99f + 1.98f * u;
         at[i] = -10.0f + 20.0f * u;
     }
-    int c0 = k_bench_asinpi_asif(au, N), r0 = bench_asinpi_base(au, N);
-    int c1 = k_bench_acospi_asif(au, N), r1 = bench_acospi_base(au, N);
-    int c2 = k_bench_atanpi_asif(at, N), r2 = bench_atanpi_base(at, N);
-    if (c0 != r0 || c1 != r1 || c2 != r2) {
-        fprintf(stderr, "BENCH COUNT MISMATCH\n"); return 1;
-    }
 
-    double ta0[REPS], tb0[REPS], ta1[REPS], tb1[REPS], ta2[REPS], tb2[REPS];
-    for (int r = 0; r < REPS; ++r) {
-        uint64_t s0 = now_ns(); (void)k_bench_asinpi_asif(au, N); uint64_t s1 = now_ns();
-        (void)bench_asinpi_base(au, N); uint64_t s2 = now_ns();
-        (void)k_bench_acospi_asif(au, N); uint64_t s3 = now_ns();
-        (void)bench_acospi_base(au, N); uint64_t s4 = now_ns();
-        (void)k_bench_atanpi_asif(at, N); uint64_t s5 = now_ns();
-        (void)bench_atanpi_base(at, N); uint64_t s6 = now_ns();
-        ta0[r] = (double)(s1-s0)/N; tb0[r] = (double)(s2-s1)/N;
-        ta1[r] = (double)(s3-s2)/N; tb1[r] = (double)(s4-s3)/N;
-        ta2[r] = (double)(s5-s4)/N; tb2[r] = (double)(s6-s5)/N;
-    }
-    qsort(ta0, REPS, sizeof(double), cmp_double); qsort(tb0, REPS, sizeof(double), cmp_double);
-    qsort(ta1, REPS, sizeof(double), cmp_double); qsort(tb1, REPS, sizeof(double), cmp_double);
-    qsort(ta2, REPS, sizeof(double), cmp_double); qsort(tb2, REPS, sizeof(double), cmp_double);
-    printf("  bench asinpif(x)<0.25f: as-if=%.4f ns/el vs glibc=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           ta0[REPS/2], tb0[REPS/2], tb0[REPS/2]/ta0[REPS/2], c0);
-    printf("  bench acospif(x)<0.25f: as-if=%.4f ns/el vs glibc=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           ta1[REPS/2], tb1[REPS/2], tb1[REPS/2]/ta1[REPS/2], c1);
-    printf("  bench atanpif(x)<0.25f: as-if=%.4f ns/el vs glibc=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           ta2[REPS/2], tb2[REPS/2], tb2[REPS/2]/ta2[REPS/2], c2);
-    free(au); free(at);
+    sweep_count("k_bench_asinpi_asif", "count_asinpi_libm",
+                k_bench_asinpi_asif(au, N), count_asinpi_libm(au, N), N);
+    sweep_count("k_bench_acospi_asif", "count_acospi_libm",
+                k_bench_acospi_asif(au, N), count_acospi_libm(au, N), N);
+    sweep_count("k_bench_atanpi_asif", "count_atanpi_libm",
+                k_bench_atanpi_asif(at, N), count_atanpi_libm(at, N), N);
+}
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("invtrigpi-native", jobs, inputs, 12);
     return 0;
 }
+
 #endif

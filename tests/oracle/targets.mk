@@ -63,7 +63,7 @@ build/oracle.vectors: build/oracle $(ORACLE)/cases.py $(ORACLE)/tables.py $(ORAC
 build/oracle-avx512: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
 	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 $< -lm -o $@
 
-# About 12 minutes on 32 threads. Archive the log with vector_record.py.
+# For an archived run use vector_record.py --sweep N to build and run in isolation.
 build/oracle-vector-sweep: $(ORACLE)/vector_sweep.c build/oracle-candidate.o $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h tests/sweep_threads.h $(ORACLE)/targets.mk
 	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 -pthread $< build/oracle-candidate.o -lm -o $@
 
@@ -79,10 +79,11 @@ oracle-port-sweep: build/oracle-port-sweep
 
 # A second reference, from MPFR and other identities, for the 64 functions that
 # CORE-MATH lacks. The first program runs anywhere, the second does the sweep.
-build/oracle-second: SECOND_ISA := -mfma
+build/oracle-second: build/oracle-portable.o
 build/oracle-second-v4: SECOND_ISA := -march=x86-64-v4
-build/oracle-second build/oracle-second-v4: $(ORACLE)/second.cpp $(ORACLE)/second.h build/oracle-candidate.o $(ORACLE)/functions.inc tests/sweep_threads.h $(ORACLE)/targets.mk
-	clang++ -std=c++20 $(ORACLE_FLAGS) -O3 $(SECOND_ISA) -pthread $< build/oracle-candidate.o $$(pkg-config --cflags --libs mpfr gmp) -lm -o $@
+build/oracle-second-v4: build/oracle-candidate.o
+build/oracle-second build/oracle-second-v4: $(ORACLE)/second.cpp $(ORACLE)/second.h $(ORACLE)/functions.inc tests/sweep_threads.h $(ORACLE)/targets.mk
+	clang++ -std=c++20 $(ORACLE_FLAGS) -O3 $(SECOND_ISA) -pthread $< $(filter %.o,$^) $$(pkg-config --cflags --libs mpfr gmp) -lm -o $@
 
 .PHONY: oracle-second oracle-second-sweep
 ifeq ($(shell uname -sm),Linux x86_64)
@@ -94,7 +95,11 @@ oracle-second: build/oracle-second
 oracle-second-sweep: build/oracle-second-v4
 	python3 -B $(ORACLE)/second_record.py --sweep
 
-.PHONY: oracle-avx512 oracle-vector-sweep
+.PHONY: oracle-avx512 oracle-vector-sweep oracle-vector-controls
+check: oracle-vector-controls
+oracle-vector-controls:
+	python3 -BO $(ORACLE)/vector_controls.py
+
 oracle-vector-sweep: build/oracle-vector-sweep
 	./build/oracle-vector-sweep $$(nproc)
 
@@ -137,9 +142,14 @@ oracle-lean-core: proof
 
 # The same for kernels/math64, and its tests against MPFR.
 .PHONY: oracle-lean-source64 oracle-lean-core64 oracle-lean-defined64 oracle-math64 oracle-math64-defects
-.PHONY: oracle-math64-sanitize oracle-math64-modes
-check portable-kernels: oracle-lean-source64 oracle-math64 oracle-math64-defects
-check portable-kernels: oracle-math64-sanitize oracle-math64-modes
+.PHONY: portable-math64 oracle-math64-sanitize oracle-math64-modes oracle-mode-controls
+# Local entry points retain the complete suite. Hosted CI schedules this
+# group once, independently of the architecture of the proofs runner.
+check portable-kernels: oracle-lean-source64 portable-math64 oracle-mode-controls
+portable-math64: oracle-math64 oracle-math64-defects oracle-math64-sanitize oracle-math64-modes
+oracle-mode-controls:
+	python3 -B tests/kernels/math64/mode_controls.py
+
 oracle-lean-source64:
 	python3 -B $(ORACLE)/lean_core64.py
 	python3 -B $(ORACLE)/test_lean_core64.py
@@ -227,12 +237,16 @@ build/thread-control: $(ORACLE)/thread_control.c tests/sweep_threads.h $(ORACLE)
 
 # The same driver as rsqrt-native. The fault occurs before the first
 # comparison, so these kernels need no plugin or vector ISA.
-build/absent-workers: tests/llvm/rsqrt_native.c tests/llvm/adversarial/skip_workers.c tests/sweep_threads.h $(ORACLE)/targets.mk | build
+build/absent-workers: tests/llvm/rsqrt_native.c tests/llvm/adversarial/skip_workers.c tests/llvm/sweep_domain.h tests/sweep_threads.h $(ORACLE)/targets.mk | build
 	clang $(FLAGS) -fno-math-errno -DBUILD_KERNELS -c $< -o $@.o
 	clang $(FLAGS) -fno-math-errno -pthread $< $@.o tests/llvm/adversarial/skip_workers.c -Wl,--wrap=pthread_create,--wrap=pthread_join -lm -o $@
 
-oracle-thread-errors: build/fail-threads build/thread-control build/absent-workers
+build/sweep-domain-control: tests/llvm/sweep_domain_control.c tests/llvm/sweep_domain.h tests/sweep_threads.h $(ORACLE)/targets.mk | build
+	clang $(FLAGS) -pthread $< -o $@
+
+oracle-thread-errors: build/fail-threads build/thread-control build/absent-workers build/sweep-domain-control
 	python3 -BO $(ORACLE)/threads.py
+	./build/sweep-domain-control
 endif
 
 build/scale-df: $(ORACLE)/scale_df.c kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build

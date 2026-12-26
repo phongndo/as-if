@@ -1,7 +1,8 @@
 /* Compare 10 predicates compiled with the pass `as-if-bessel-i` (llvm/BesselI.h) on every
  * binary32 input with the scalar as_if_{i0,i1,i0e}f_cr. This tests the pass, not the
  * accuracy of the scalar reference. Covers cyl_bessel_i0f, cyl_bessel_i1f and
- * cyl_bessel_i0ef, including constant folds outside the range. Then time them.
+ * cyl_bessel_i0ef, including constant folds outside the range.
+ * A fixed sample checks array counts against local scalar predicates.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -35,11 +36,10 @@ __attribute__((noinline)) int k_bench_i0e_asif(const float *a, int n) {
 
 #else
 
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../kernels/x86_64/math_core_cr.h"
 
@@ -56,21 +56,9 @@ extern int k_i0e_not_ge_half(float x);
 extern int k_bench_i0_asif(const float *a, int n);
 extern int k_bench_i0e_asif(const float *a, int n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
-}
-
-typedef struct { uint64_t start, end, errs; uint32_t first_u; int first_k; } Job;
-
 static void *worker(void *arg) {
-    Job *j = (Job *)arg;
+    SweepJob *j = arg;
+    uint64_t next = j->start;
     uint64_t errs = 0;
     for (uint64_t u = j->start; u < j->end; ++u) {
         float x   = asif_mc_u2f((uint32_t)u);
@@ -96,71 +84,42 @@ static void *worker(void *arg) {
             }
             ++errs;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
+    j->completed = next - j->start;
     j->errs = errs;
     return NULL;
 }
 
-__attribute__((noinline)) static int bench_i0_cr(const float *a, int n) {
+static int count_i0_cr(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (as_if_i0f_cr(a[i]) < 2.0f); return c;
 }
-__attribute__((noinline)) static int bench_i0e_cr(const float *a, int n) {
+static int count_i0e_cr(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (as_if_i0ef_cr(a[i]) < 0.5f); return c;
 }
 
-int main(void) {
-    enum { NT = 16 };
-    SweepThread th[NT]; Job jobs[NT];
-    uint64_t chunk = (1ULL << 32) / NT;
-    uint64_t t0 = now_ns();
-    for (int t = 0; t < NT; ++t) {
-        jobs[t].start = (uint64_t)t * chunk;
-        jobs[t].end   = (uint64_t)(t + 1) * chunk;
-        jobs[t].errs  = 0;
-        sweep_start(&th[t], worker, &jobs[t]);
-    }
-    uint64_t total_errs = 0;
-    for (int t = 0; t < NT; ++t) {
-        sweep_join(&th[t]);
-        if (jobs[t].errs && total_errs == 0) {
-            fprintf(stderr, "FAIL: first diff at u=0x%08x kernel=%d\n",
-                    jobs[t].first_u, jobs[t].first_k);
-        }
-        total_errs += jobs[t].errs;
-    }
-    double sweep_s = (double)(now_ns() - t0) / 1e9;
-    printf("besseli-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)total_errs, sweep_s, total_errs == 0 ? "PASS" : "FAIL");
-    if (total_errs != 0) return 1;
-
-    enum { N = 1048576, TRIALS = 15 };
-    float *buf = (float *)aligned_alloc(64, N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 1048576 };
+    _Alignas(64) static float buf[N];
     uint32_t rng = 0xbebe5511u;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
         buf[i] = -6.0f + (12.0f * (float)(rng >> 8) / 16777216.0f);
     }
-    double t0_as[TRIALS], t0_cr[TRIALS], te_as[TRIALS], te_cr[TRIALS];
-    int c1 = 0, c2 = 0, c3 = 0, c4 = 0;
-    for (int tr = 0; tr < TRIALS; ++tr) {
-        uint64_t a0 = now_ns(); c1 = k_bench_i0_asif(buf, N);  uint64_t a1 = now_ns();
-        c2 = bench_i0_cr(buf, N);                              uint64_t a2 = now_ns();
-        c3 = k_bench_i0e_asif(buf, N);                         uint64_t a3 = now_ns();
-        c4 = bench_i0e_cr(buf, N);                             uint64_t a4 = now_ns();
-        t0_as[tr] = (double)(a1 - a0) / (double)N;
-        t0_cr[tr] = (double)(a2 - a1) / (double)N;
-        te_as[tr] = (double)(a3 - a2) / (double)N;
-        te_cr[tr] = (double)(a4 - a3) / (double)N;
-    }
-    qsort(t0_as, TRIALS, sizeof(double), cmp_double);
-    qsort(t0_cr, TRIALS, sizeof(double), cmp_double);
-    qsort(te_as, TRIALS, sizeof(double), cmp_double);
-    qsort(te_cr, TRIALS, sizeof(double), cmp_double);
-    printf("  i0f(x)<2.0f : as-if=%.4f ns/el | cr=%.4f ns/el (%.2fx speedup, cnt=%d/%d)\n",
-           t0_as[TRIALS/2], t0_cr[TRIALS/2], t0_cr[TRIALS/2] / t0_as[TRIALS/2], c1, c2);
-    printf("  i0ef(x)<0.5f: as-if=%.4f ns/el | cr=%.4f ns/el (%.2fx speedup, cnt=%d/%d)\n",
-           te_as[TRIALS/2], te_cr[TRIALS/2], te_cr[TRIALS/2] / te_as[TRIALS/2], c3, c4);
-    free(buf);
-    return (c1 == c2 && c3 == c4) ? 0 : 1;
+
+    sweep_count("k_bench_i0_asif", "count_i0_cr",
+                k_bench_i0_asif(buf, N), count_i0_cr(buf, N), N);
+    sweep_count("k_bench_i0e_asif", "count_i0e_cr",
+                k_bench_i0e_asif(buf, N), count_i0e_cr(buf, N), N);
 }
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("besseli-native", jobs, inputs, 10);
+    return 0;
+}
+
 #endif

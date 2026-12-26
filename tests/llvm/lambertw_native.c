@@ -1,16 +1,16 @@
 /* Compare 12 predicates compiled with the pass `as-if-lambertw` (llvm/LambertW.h) on every
  * binary32 input with the scalar as_if_{lambert_w0,cloglog,invcloglog,softsign}f_cr. This
  * tests the pass, not the accuracy of the scalar reference. Includes ordered, unordered
- * and swapped predicates and thresholds at the edge of the range. Then time them.
+ * and swapped predicates and thresholds at the edge of the range.
+ * A fixed sample checks array counts against local scalar predicates.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -73,17 +73,11 @@ extern size_t bench_cl_lt_0(const float *in, size_t n);
 extern size_t bench_ic_gt_05(const float *in, size_t n);
 extern size_t bench_ss_lt_05(const float *in, size_t n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-typedef struct { uint64_t lo, hi, diffs; } Job;
-
 static void *worker(void *vp) {
-    Job *j = (Job *)vp;
+    SweepJob *j = vp;
+    uint64_t next = j->start;
     uint64_t d = 0;
-    for (uint64_t u = j->lo; u < j->hi; ++u) {
+    for (uint64_t u = j->start; u < j->end; ++u) {
         float x = asif_mc_u2f((uint32_t)u);
         float lw = as_if_lambert_w0f_cr(x);
         float cl = as_if_cloglogf_cr(x);
@@ -101,61 +95,57 @@ static void *worker(void *vp) {
         if (k_ss_lt_05(x)   != (ss < 0.5f))      ++d;
         if (k_ss_lt_m1(x)   != (ss < -1.0f))     ++d;
         if (k_ss_ge_swap(x) != (0.25f <= ss))    ++d;
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
-    j->diffs = d;
+    j->completed = next - j->start;
+    j->errs = d;
     return NULL;
 }
 
-int main(void) {
-    const int NT = 16;
-    SweepThread th[16];
-    Job jobs[16];
-    uint64_t t0 = now_ns();
-    for (int t = 0; t < NT; ++t) {
-        jobs[t].lo = (1ULL << 32) * t / NT;
-        jobs[t].hi = (1ULL << 32) * (t + 1) / NT;
-        jobs[t].diffs = 0;
-        sweep_start(&th[t], worker, &jobs[t]);
-    }
-    uint64_t diffs = 0;
-    for (int t = 0; t < NT; ++t) { sweep_join(&th[t]); diffs += jobs[t].diffs; }
-    double sec = (double)(now_ns() - t0) * 1e-9;
-    printf("lambertw-native: %llu / 51539607552 diffs (12 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)diffs, sec, diffs == 0 ? "PASS" : "FAIL");
-    if (diffs != 0) return 1;
-
-    enum { N = 65536, REPS = 200 };
-    float *buf = (float *)aligned_alloc(64, N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 65536 };
+    _Alignas(64) static float buf[N];
     uint32_t rng = 0x72727272u;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
         buf[i] = 0.05f + 0.90f * ((float)(rng >> 8) * (1.0f / 16777216.0f));
     }
-    size_t sink = 0;
-    uint64_t a0, a1, b0, b1;
 
-    a0 = now_ns(); for (int r = 0; r < REPS; ++r) sink += bench_lw_lt_1(buf, N); a1 = now_ns();
-    b0 = now_ns(); for (int r = 0; r < 4; ++r) for (int i = 0; i < N; ++i) sink += (as_if_lambert_w0f_cr(buf[i]) < 1.0f); b1 = now_ns();
-    double lw_opt = (double)(a1 - a0) / ((double)REPS * N), lw_cr = (double)(b1 - b0) / (4.0 * N);
+    size_t lw_lt_1 = 0, cl_lt_0 = 0, ic_gt_05 = 0, ss_lt_05 = 0;
+    for (size_t i = 0; i < N; ++i) {
+        lw_lt_1 += (size_t)(as_if_lambert_w0f_cr(buf[i]) < 1.0f);
+        cl_lt_0 += (size_t)(as_if_cloglogf_cr(buf[i]) < 0.0f);
+        ic_gt_05 += (size_t)(as_if_invcloglogf_cr(buf[i]) > 0.5f);
+        ss_lt_05 += (size_t)(as_if_softsignf_cr(buf[i]) < 0.5f);
+    }
+    sweep_count("bench_lw_lt_1", "as_if_lambert_w0f_cr",
+                bench_lw_lt_1(buf, N), lw_lt_1, N);
+    sweep_count("bench_cl_lt_0", "as_if_cloglogf_cr",
+                bench_cl_lt_0(buf, N), cl_lt_0, N);
+    sweep_count("bench_ic_gt_05", "as_if_invcloglogf_cr",
+                bench_ic_gt_05(buf, N), ic_gt_05, N);
+    sweep_count("bench_ss_lt_05", "as_if_softsignf_cr",
+                bench_ss_lt_05(buf, N), ss_lt_05, N);
 
-    a0 = now_ns(); for (int r = 0; r < REPS; ++r) sink += bench_cl_lt_0(buf, N); a1 = now_ns();
-    b0 = now_ns(); for (int r = 0; r < 4; ++r) for (int i = 0; i < N; ++i) sink += (as_if_cloglogf_cr(buf[i]) < 0.0f); b1 = now_ns();
-    double cl_opt = (double)(a1 - a0) / ((double)REPS * N), cl_cr = (double)(b1 - b0) / (4.0 * N);
+    // These three predicates hold on the whole sample inside (0, 1).
+    // Straddle the real cuts e, log(log(2)) and 1 well away from rounding ties.
+    sweep_count("as_if_lambert_w0f_cr", "sample W0 < 1", lw_lt_1, N, N);
+    sweep_count("as_if_invcloglogf_cr", "sample invcloglog > 0.5", ic_gt_05, N, N);
+    sweep_count("as_if_softsignf_cr", "sample softsign < 0.5", ss_lt_05, N, N);
+    static const float nonnegative[] = {0.0f, 0.5f, 2.0f, 4.0f, 8.0f};
+    static const float varied[] = {-2.0f, 0.0f, 2.0f, 4.0f, 8.0f};
+    sweep_count("bench_lw_lt_1", "x < e", bench_lw_lt_1(nonnegative, 5), 3, 5);
+    sweep_count("bench_ic_gt_05", "x > log(log(2))", bench_ic_gt_05(varied, 5), 4, 5);
+    sweep_count("bench_ss_lt_05", "x < 1", bench_ss_lt_05(nonnegative, 5), 2, 5);
+}
 
-    a0 = now_ns(); for (int r = 0; r < REPS; ++r) sink += bench_ic_gt_05(buf, N); a1 = now_ns();
-    b0 = now_ns(); for (int r = 0; r < 4; ++r) for (int i = 0; i < N; ++i) sink += (as_if_invcloglogf_cr(buf[i]) > 0.5f); b1 = now_ns();
-    double ic_opt = (double)(a1 - a0) / ((double)REPS * N), ic_cr = (double)(b1 - b0) / (4.0 * N);
-
-    a0 = now_ns(); for (int r = 0; r < REPS; ++r) sink += bench_ss_lt_05(buf, N); a1 = now_ns();
-    b0 = now_ns(); for (int r = 0; r < 4; ++r) for (int i = 0; i < N; ++i) sink += (as_if_softsignf_cr(buf[i]) < 0.5f); b1 = now_ns();
-    double ss_opt = (double)(a1 - a0) / ((double)REPS * N), ss_cr = (double)(b1 - b0) / (4.0 * N);
-
-    printf("lambertw-bench: lw<1 %.4f vs %.4f ns/el (%.2fx) | cloglog<0 %.4f vs %.4f ns/el (%.2fx) | invcloglog>0.5 %.4f vs %.4f ns/el (%.2fx) | softsign<0.5 %.4f vs %.4f ns/el (%.2fx) (sink=%zu)\n",
-           lw_opt, lw_cr, lw_cr / lw_opt,
-           cl_opt, cl_cr, cl_cr / cl_opt,
-           ic_opt, ic_cr, ic_cr / ic_opt,
-           ss_opt, ss_cr, ss_cr / ss_opt, sink);
-    free(buf);
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("lambertw-native", jobs, inputs, 12);
     return 0;
 }
+
 #endif

@@ -18,6 +18,13 @@ else:
 INVENTORY = Path(__file__).with_name("byte-bindings.txt")
 Binding = tuple[str, str, str, Path]
 
+# Only these recipes take a conditional or caller-supplied binary list.
+LINK_PARAMETERS = {
+    "AsIf.X86.BF16Scalar.bytes": "$(X86_CPU)",
+    "AsIf.X86.Dot.bytes": "$(1)",
+    "AsIf.X86.Dot.Narrow.bytes": "$(1)",
+}
+
 
 def collect(source: str) -> tuple[str, list[Binding]]:
     entries = []
@@ -33,6 +40,12 @@ def collect(source: str) -> tuple[str, list[Binding]]:
             or not match
             or not re.fullmatch(r"[a-zA-Z_]\w*", symbol)
             or not re.fullmatch(r"build/[a-z0-9_-]+\.o", path)
+            or len(linked) != len(set(linked))
+            or (
+                linked != [LINK_PARAMETERS[constant]]
+                if constant in LINK_PARAMETERS
+                else not all(re.fullmatch(r"build/[a-z0-9_-]+", p) for p in linked)
+            )
             or constant in constants
             or symbol in symbols
         ):

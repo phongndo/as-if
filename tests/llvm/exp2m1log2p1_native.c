@@ -1,7 +1,8 @@
 /* Compare 10 predicates compiled with the pass `as-if-exp2m1-log2p1` (llvm/Exp2m1Log2p1.h)
  * on every binary32 input with the scalar as_if_exp2m1f_cr and as_if_log2p1f_cr. This
  * tests the pass, not the accuracy of the scalar reference. Includes the threshold
- * 0x41f48013 next to the double-rounding input 0x4ebd09e3. Then time them.
+ * 0x41f48013 next to the double-rounding input 0x4ebd09e3.
+ * A fixed sample checks array counts against system libm expressions.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -39,11 +40,10 @@ __attribute__((noinline)) int k_bench_log2p1_asif(const float *a, int n) {
 
 #else
 
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../kernels/x86_64/math_core_cr.h"
 
@@ -60,25 +60,9 @@ extern int k_log2p1_not_le_1(float x);
 extern int k_bench_exp2m1_asif(const float *a, int n);
 extern int k_bench_log2p1_asif(const float *a, int n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
-}
-
-typedef struct {
-    uint64_t start, end, errs;
-    uint32_t first_u;
-    int first_k;
-} Job;
-
 static void *worker(void *arg) {
-    Job *j = (Job *)arg;
+    SweepJob *j = arg;
+    uint64_t next = j->start;
     uint64_t errs = 0;
     const float trap = asif_mc_u2f(0x41f48013u);
     for (uint64_t u = j->start; u < j->end; ++u) {
@@ -105,58 +89,30 @@ static void *worker(void *arg) {
             }
             ++errs;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
+    j->completed = next - j->start;
     j->errs = errs;
     return NULL;
 }
 
-__attribute__((noinline)) static int bench_exp2m1_base(const float *a, int n) {
+static int count_exp2m1_libm(const float *a, int n) {
     int c = 0;
     for (int i = 0; i < n; ++i) c += (exp2m1f(a[i]) < 2.0f);
     return c;
 }
 
-__attribute__((noinline)) static int bench_log2p1_base(const float *a, int n) {
+static int count_log2p1_libm(const float *a, int n) {
     int c = 0;
     for (int i = 0; i < n; ++i) c += (log2p1f(a[i]) < 2.0f);
     return c;
 }
 
-int main(void) {
-    enum { NT = 16 };
-    SweepThread th[NT];
-    Job jobs[NT];
-    uint64_t chunk = (1ULL << 32) / NT;
-    uint64_t t0 = now_ns();
-    for (int i = 0; i < NT; ++i) {
-        jobs[i].start = (uint64_t)i * chunk;
-        jobs[i].end   = (uint64_t)(i + 1) * chunk;
-        jobs[i].errs  = 0;
-        sweep_start(&th[i], worker, &jobs[i]);
-    }
-    uint64_t total_errs = 0;
-    uint32_t first_u = 0;
-    int first_k = -1;
-    for (int i = 0; i < NT; ++i) {
-        sweep_join(&th[i]);
-        if (jobs[i].errs && total_errs == 0) {
-            first_u = jobs[i].first_u;
-            first_k = jobs[i].first_k;
-        }
-        total_errs += jobs[i].errs;
-    }
-    double sec = (double)(now_ns() - t0) * 1e-9;
-    printf("exp2m1log2p1-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s)",
-           (unsigned long long)total_errs, sec);
-    if (total_errs) {
-        printf(" FIRST_BAD k=%d u=0x%08x FAIL\n", first_k, first_u);
-        return 1;
-    }
-    printf(" PASS\n");
-
-    enum { N = 1 << 20, REPS = 15 };
-    float *ae = (float *)malloc(N * sizeof(float));
-    float *al = (float *)malloc(N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 1 << 20 };
+    static float ae[N];
+    static float al[N];
     uint32_t rng = 0x2a7c135du;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
@@ -164,33 +120,19 @@ int main(void) {
         ae[i] = -30.0f + 40.0f * u;
         al[i] = -0.99f + 20.0f * u;
     }
-    int ce0 = k_bench_exp2m1_asif(ae, N), ce1 = bench_exp2m1_base(ae, N);
-    int cl0 = k_bench_log2p1_asif(al, N), cl1 = bench_log2p1_base(al, N);
-    if (ce0 != ce1 || cl0 != cl1) {
-        fprintf(stderr, "BENCH COUNT MISMATCH: exp2m1 %d vs %d | log2p1 %d vs %d\n", ce0, ce1, cl0, cl1);
-        return 1;
-    }
 
-    double te_a[REPS], te_b[REPS], tl_a[REPS], tl_b[REPS];
-    for (int r = 0; r < REPS; ++r) {
-        uint64_t s0 = now_ns(); (void)k_bench_exp2m1_asif(ae, N); uint64_t s1 = now_ns();
-        (void)bench_exp2m1_base(ae, N); uint64_t s2 = now_ns();
-        (void)k_bench_log2p1_asif(al, N); uint64_t s3 = now_ns();
-        (void)bench_log2p1_base(al, N); uint64_t s4 = now_ns();
-        te_a[r] = (double)(s1 - s0) / N;
-        te_b[r] = (double)(s2 - s1) / N;
-        tl_a[r] = (double)(s3 - s2) / N;
-        tl_b[r] = (double)(s4 - s3) / N;
-    }
-    qsort(te_a, REPS, sizeof(double), cmp_double);
-    qsort(te_b, REPS, sizeof(double), cmp_double);
-    qsort(tl_a, REPS, sizeof(double), cmp_double);
-    qsort(tl_b, REPS, sizeof(double), cmp_double);
-    printf("  bench exp2m1f(x)<2.0f: as-if=%.4f ns/el vs glibc=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           te_a[REPS / 2], te_b[REPS / 2], te_b[REPS / 2] / te_a[REPS / 2], ce0);
-    printf("  bench log2p1f(x)<2.0f: as-if=%.4f ns/el vs glibc=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           tl_a[REPS / 2], tl_b[REPS / 2], tl_b[REPS / 2] / tl_a[REPS / 2], cl0);
-    free(ae); free(al);
+    sweep_count("k_bench_exp2m1_asif", "count_exp2m1_libm",
+                k_bench_exp2m1_asif(ae, N), count_exp2m1_libm(ae, N), N);
+    sweep_count("k_bench_log2p1_asif", "count_log2p1_libm",
+                k_bench_log2p1_asif(al, N), count_log2p1_libm(al, N), N);
+}
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("exp2m1log2p1-native", jobs, inputs, 10);
     return 0;
 }
+
 #endif

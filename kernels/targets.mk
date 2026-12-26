@@ -67,6 +67,10 @@ PACKED_ASM := kernels/x86_64/row.S
 build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
+build/row-masked-x86_64.o: kernels/x86_64/row_masked.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+ROW_OBJECTS := build/row-x86_64.o build/row-masked-x86_64.o
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
@@ -636,18 +640,19 @@ fused-isa: proof build/fused-isa
 
 build/packed.o: experiments/bf16/packed.c experiments/bf16/packed.h kernels/targets.mk | build
 	clang $(FLAGS) $(PACKED_ISA) -c $< -o $@
-PACKED_DEPS := tests/kernels/packed.c build/packed.o build/row-x86_64.o tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk
+PACKED_DEPS := tests/kernels/packed.c build/packed.o $(ROW_OBJECTS) tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk
 build/test-packed: $(PACKED_DEPS)
-	clang $(FLAGS) $< build/packed.o build/row-x86_64.o -o $@
+	clang $(FLAGS) $< build/packed.o $(ROW_OBJECTS) -o $@
 
 packed: build/test-packed
 	./$<
 
-row-text: proof build/test-packed
-	python3 tools/check_text.py AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed
+row-text: proof build/test-packed build/packed-isa build/test-schedules
+	python3 tools/check_text.py AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed build/packed-isa build/test-schedules
+	python3 tools/check_text.py AsIf.X86.BF16Masked.bytes as_if_bf16_masked build/row-masked-x86_64.o build/test-packed build/packed-isa build/test-schedules
 
-build/packed-isa: tests/isa/packed.c tests/isa/packed.S build/row-x86_64.o tests/kernels/vectors.h kernels/targets.mk
-	clang $(FLAGS) $< tests/isa/packed.S build/row-x86_64.o -o $@
+build/packed-isa: tests/isa/packed.c tests/isa/packed.S $(ROW_OBJECTS) tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk
+	clang $(FLAGS) $< tests/isa/packed.S $(ROW_OBJECTS) -o $@
 
 packed-isa: proof build/packed-isa
 	./build/packed-isa | lake env lean --run tests/isa/Packed.lean
@@ -959,13 +964,17 @@ arm-micro: proof
 	python3 -B tests/isa/arm_micro.py plant tests/isa/apple-micro.vectors
 
 # A theorem about machine code has to fail with a wrong rule in the executor or a changed byte in the image.
-.PHONY: machine-defects machine-bytes machine-bytes-ci
-check: machine-defects machine-bytes
+.PHONY: machine-defects machine-bytes machine-bytes32 machine-bytes-ci portable-images
+check: machine-defects portable-images
+portable-images: machine-bytes machine-bytes32
 machine-defects: proof
 	python3 -B tests/machine/defects.py
 
 machine-bytes: proof
 	python3 -B tests/machine/bytes.py
+
+machine-bytes32: proof
+	python3 -B tests/machine/bytes32.py
 
 .PHONY: machine-order
 check: machine-order
@@ -989,7 +998,7 @@ check: quant-defects
 quant-defects: proof
 	python3 -B tests/machine/quant.py
 
-# The whole list is too long for the time limit of the job in CI.
+# Fast subset for portable-proof. The hosted machine job runs the full list.
 machine-bytes-ci: proof
 	python3 -B tests/machine/bytes.py asif_m64_normalize asif_m64_cbrt_search asif_m64_cbrt_guess
 
@@ -1542,7 +1551,7 @@ build/bench-bf16-alt.so: $(BF_DEPS) | build
 bench-bf16: build/bench-bf16.so build/bench-bf16-alt.so
 
 build/test-schedules: $(PACKED_DEPS) $(SCHEDULES)
-	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o build/row-x86_64.o $(SCHEDULES) -o $@
+	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o $(ROW_OBJECTS) $(SCHEDULES) -o $@
 
 .PHONY: schedules
 schedules: build/test-schedules

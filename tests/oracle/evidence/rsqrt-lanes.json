@@ -1,0 +1,210 @@
+{
+  "base": "ed95aca33700bd8be9365e1989496cd3090046f2",
+  "start": "2026-12-26T09:19:57.102152+00:00",
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "kernel": "6.18.67",
+  "machine": "x86_64",
+  "clang": "clang version 23.1.5",
+  "builds": {
+    "shift": {
+      "build": "env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -march=native tests/kernels/rsqrt_cr.c -lm -o shift",
+      "sources": {
+        "tests/kernels/rsqrt_cr.c": "21fbc7d8f03f1f464340e3cdad608199623047707d9b87fe5762d3a6ddda473c",
+        "kernels/x86_64/rsqrt_cr.h": "6868fbdff449531981e42f7f83cb98a4a99ac7133934a45af3d242c5c6e88279"
+      },
+      "sha256": "3bb7e4a3f8152783a02b3f6919b0ab37df7e60a08d4ad9d3beb22235363b39c4",
+      "vrsqrt14ps": 1
+    },
+    "lane": {
+      "build": "env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -march=native tests/kernels/rsqrt_cr.c -lm -o lane",
+      "sources": {
+        "tests/kernels/rsqrt_cr.c": "6cca7ef46155cc72dfb31777ccb3a31eb36f2879ae93195d6c4d0e21f98c9662",
+        "kernels/x86_64/rsqrt_cr.h": "dae9def53b0c29fb19cc39fc85ba208d9743cbfa4adf5618abde4e6b35fc3aa9"
+      },
+      "sha256": "76b6f8025fbdeaa919b04e1c320a257015746d77e421e46f5365369fd6ff92a9",
+      "vrsqrt14ps": 1
+    },
+    "scalar": {
+      "build": "clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -DRSQRT_TEST_SCALAR tests/kernels/rsqrt_cr.c -lm -o scalar",
+      "sources": {
+        "tests/kernels/rsqrt_cr.c": "21fbc7d8f03f1f464340e3cdad608199623047707d9b87fe5762d3a6ddda473c",
+        "kernels/x86_64/rsqrt_cr.h": "dae9def53b0c29fb19cc39fc85ba208d9743cbfa4adf5618abde4e6b35fc3aa9"
+      },
+      "sha256": "3c3ffcdd33b29aa3615baed765575cf3de30a9efb65d43055676a25bdf4bfe8e",
+      "vrsqrt14ps": 0
+    },
+    "vector": {
+      "build": "env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -march=native tests/kernels/rsqrt_cr.c -lm -o vector",
+      "sources": {
+        "tests/kernels/rsqrt_cr.c": "21fbc7d8f03f1f464340e3cdad608199623047707d9b87fe5762d3a6ddda473c",
+        "kernels/x86_64/rsqrt_cr.h": "dae9def53b0c29fb19cc39fc85ba208d9743cbfa4adf5618abde4e6b35fc3aa9"
+      },
+      "sha256": "7ccb4db39b18e698fa47daccb5da005f07854ff50103880d723f4dbfb1a5492b",
+      "vrsqrt14ps": 1
+    }
+  },
+  "runs": [
+    {
+      "command": "./shift",
+      "status": 1,
+      "output": [
+        "rsqrt avx512 x=00800000 got=4f400000"
+      ]
+    },
+    {
+      "command": "./lane --full-avx512 1",
+      "status": 1,
+      "output": [
+        "rsqrt layout 1 ordinal=0 lane=1 word=00000010"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 16",
+      "status": 2,
+      "output": []
+    },
+    {
+      "command": "./scalar --full-avx512",
+      "status": 2,
+      "output": [
+        "rsqrt full vector sweep requires the AVX-512 driver"
+      ]
+    },
+    {
+      "command": "./scalar --full",
+      "status": 0,
+      "output": [
+        "rsqrt scalar raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 0",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=0 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 1",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=1 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 2",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=2 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 3",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=3 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 4",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=4 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 5",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=5 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 6",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=6 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 7",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=7 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 8",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=8 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 9",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=9 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 10",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=10 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 11",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=11 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 12",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=12 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 13",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=13 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 14",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=14 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    },
+    {
+      "command": "./vector --full-avx512 15",
+      "status": 0,
+      "output": [
+        "rsqrt full phase=15 lanes=16",
+        "rsqrt avx512 raw words=4294967296 integer failures=0"
+      ]
+    }
+  ],
+  "end": "2026-12-26T09:21:08.024959+00:00"
+}

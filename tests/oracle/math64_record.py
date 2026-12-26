@@ -32,6 +32,12 @@ ROUNDS = {
     "modes": ["--modes", "--defects"],
 }
 DRIVER = ["python3", "-B", "tests/kernels/math64/run.py"]
+TARGETS = {
+    "oracle-math64": ("mpfr",),
+    "oracle-math64-defects": ("defect",),
+    "oracle-math64-sanitize": ("sanitized", "undefined"),
+    "oracle-math64-modes": ("environments", "modes"),
+}
 WARNING = "WARNING: AddressSanitizer failed to allocate 0x3fffffffffffff0 bytes"
 # From an independent run of the three CI shards. Some edited programs
 # stop random tests early or do extra work on a changed branch. Bind
@@ -165,7 +171,7 @@ def panel(kind, lines):
     return counts, details
 
 
-def check_edit(kind, item, line, outcomes):
+def check_edit(kind, item, line, outcomes, *, live=False):
     name, header, wanted, old, new = item
     source = (ROOT / run.KERNELS / header).read_text()
     require(source.count(old) == 1 and old != new, f"invalid edit in {header}")
@@ -193,15 +199,19 @@ def check_edit(kind, item, line, outcomes):
     require(line.startswith(prefix) and line.endswith(change), f"{name} diagnostic")
     where = line[len(prefix) : -len(change)]
     if wanted == "arrays of limbs are not free":
+        # The retained run identified the leak with both detectors. Another
+        # host can have a working allocation counter without LeakSanitizer.
+        allowed = ("LeakSanitizer", "counter only") if live else ("LeakSanitizer",)
         require(
             where
-            == (
+            in {
                 f"at exit ({name}: 0 of {previous()[name][0]} inputs differ / "
-                f"{name}: {UNFREED[name]} arrays of limbs are not free / LeakSanitizer)"
-            ),
+                f"{name}: {UNFREED[name]} arrays of limbs are not free / {detector})"
+                for detector in allowed
+            },
             "leak attribution",
         )
-        return "leak"
+        return "counter" if where.endswith("counter only)") else "leak"
     helper = wanted == run.WATCHDOG
     intro = "in helper " if helper else "with last input "
     require(where.startswith(intro), f"{name} context")
@@ -211,7 +221,7 @@ def check_edit(kind, item, line, outcomes):
     return "watchdog" if helper else "runtime"
 
 
-def controls(kind, lines):
+def controls(kind, lines, *, live=False):
     records = [
         (p.stem, *edit)
         for p in sorted(run.HERE.glob("*.c"), key=lambda p: p.stem)
@@ -221,7 +231,7 @@ def controls(kind, lines):
     require(n and n == len(set(records)) and len(lines) == n + 1, f"{kind} edit count")
     outcomes = []
     counts = Counter(
-        check_edit(kind, edit, line, outcomes)
+        check_edit(kind, edit, line, outcomes, live=live)
         for edit, line in zip(records, lines[:-1], strict=True)
     )
     if kind in OUTCOMES:
@@ -230,6 +240,33 @@ def controls(kind, lines):
         require(not outcomes, f"unexpected comparisons under {kind}")
     require(lines[-1] == line_for(kind, records, f"detected={n}"), f"{kind} inventory")
     return dict(sorted(counts.items()))
+
+
+def check_live(target, lines):
+    """Bind a Make trace to the actual ordered responses of the workers.
+
+    The driver's digest identifies its requested mutations. Recheck the
+    returned edits, their detector, and their numerical outcomes separately.
+    Keep indentation for coverage annotations and remove only ASan's PID.
+    """
+    reports = {}
+    remaining = iter(lines)
+    for kind in TARGETS[target]:
+        args = ROUNDS[kind]
+        require(next(remaining, None) == " ".join(DRIVER + args), f"{kind} command")
+        data = []
+        for line in remaining:
+            data.append(re.sub(r"^==\d+==(?=WARNING:)", "", line))
+            if line.startswith("math64 "):
+                break
+        else:
+            raise ValueError(f"incomplete {kind} transcript")
+        if "--defects" in args:
+            reports[kind] = controls(kind, data, live=True)
+        else:
+            reports[kind], _ = panel(kind, data)
+    require(next(remaining, None) is None, f"trailing output from {target}")
+    return reports
 
 
 def options():

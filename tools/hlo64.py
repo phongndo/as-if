@@ -214,30 +214,120 @@ def reports(folder=ROOT / "tests/oracle/evidence"):
     return runs
 
 
+def operation_counts(text):
+    """Recompute Text.size in tests/cross/tpu_hlo.py without importing JAX."""
+    bodies = {
+        m[1]: m[0]
+        for m in re.finditer(
+            r"^func\.func private @(\w+)\(.*?^\}\n", text, re.DOTALL | re.MULTILINE
+        )
+    }
+
+    @functools.cache
+    def size(name):
+        body = bodies[name]
+        calls = re.findall(r"func\.call @(\w+)\(", body)
+        return body.count("\n") - 3 + sum(size(f) for f in calls)
+
+    counts = {}
+    for name in bodies:
+        public = re.fullmatch(r"as_if_(\w+?)_cr(?:_(\d+))?", name)
+        if public:
+            key = public[1] + (f".{public[2]}" if public[2] else "")
+            counts[key] = size(name)
+        elif name.startswith("soft"):
+            counts[name] = size(name)
+    return counts
+
+
 @functools.cache
 def tracked():
-    """The hash and the public functions of each text."""
+    """Hashes and operation counts of the tracked texts, including the six slow paths."""
     texts = {name: (OUT / name).read_bytes() for name in TEXTS}
     return {name: hashlib.sha256(text).hexdigest() for name, text in texts.items()}, {
-        name: {
-            re.sub(r"_(\d+)$", r".\1", f.removesuffix("_cr").replace("_cr_", "_"))
-            for f in re.findall(
-                r"^func\.func private @as_if_(\w+)\(", text.decode(), re.MULTILINE
-            )
-        }
-        for name, text in texts.items()
+        name: operation_counts(text.decode()) for name, text in texts.items()
     }
+
+
+def part_errors(file, name, row, expected, lanes):
+    """A result can be wrong or undecided, never both."""
+    where = f"{file}: {name}"
+    parts = row.get("parts", {})
+    if set(parts) != expected:
+        yield f"{where}: expected parts {sorted(expected)}"
+    for part, result in parts.items():
+        rows, wrong, opened = (result.get(k) for k in ("rows", "wrong", "open"))
+        if (
+            any(type(n) is not int or n < 0 for n in (rows, wrong, opened))
+            or not rows
+            or wrong + opened > rows
+        ):
+            yield f"{where}: invalid counts for {part}"
+        elif opened and not (
+            name.endswith((".0", ".1"))
+            or name in {"soft32_to_i32", "soft_to_i64", "soft_to_i32"}
+        ):
+            yield f"{where}: unexpected open rows for {part}"
+        elif part == "random" and rows % lanes:
+            yield f"{where}: incomplete random batch"
+
+
+def row_errors(file, kind, name, row, math64, operations):
+    """Check function coverage and the control trial separately from the table totals."""
+    where = f"{file}: {name}"
+    if name not in operations or name.startswith(("soft32_", "soft_")) != (
+        kind == "parts"
+    ):
+        yield f"{where}: unknown function"
+        return
+    if "error" in row:
+        yield f"{where}: {row['error'][:80]}"
+        return
+    # The first CPU math32 report lacks the operation count field.
+    if ("operations" in row or kind != "math32") and row.get(
+        "operations"
+    ) != operations[name]:
+        yield f"{where}: wrong operation count"
+    if not re.fullmatch(r"[0-9a-f]{64}", row.get("results sha256", "")):
+        yield f"{where}: missing or invalid results digest"
+    lanes = row.get("lanes")
+    if type(lanes) is not int or lanes <= 0:
+        yield f"{where}: invalid lane count"
+        return
+    expected = {"edges", "random"}
+    if name in math64:
+        expected.add("hard")
+    if file == SWEEPS and name in SWEPT:
+        expected.add("all 2^32")
+    yield from part_errors(file, name, row, expected, lanes)
+
+    tried = kind in ("parts", "math64", "math32") or (
+        kind == "functions" and operations[name] <= 20000
+    )
+    changes = row.get(PLANTED, [])
+    if any(
+        type(w) is not int or type(o) is not int or min(w, o) < 0 or w + o > lanes
+        for _, _, w, o in changes
+    ):
+        yield f"{where}: invalid planted counts"
+    elif (tried or PLANTED in row) and not any(w for _, _, w, _ in changes):
+        yield f"{where}: no planted constant was seen"
 
 
 def evidence(runs, page, say=print):
     """The archived runs: each has to be there, to come from its device, to be about the tracked texts
     and to have no wrong row.
 
-    Of the runs `functions`, `math64` and `math32` each has to name the functions that it did not run.
+    The functions and CPU reports must cover every public function of their texts.
     The run `exhaustive` has to have a full sweep of each function in SWEPT and of no other one.
     A planted constant has to give a wrong row in every function that the page says it was tried on.
     The table of docs/hlo.md has to have the numbers of the reports."""
-    now, public = tracked()
+    now, sizes = tracked()
+    public = {
+        file: {n for n in names if not n.startswith(("soft32_", "soft_"))}
+        for file, names in sizes.items()
+    }
+    operations = sizes["math64.mlir"] | sizes["math32.mlir"]
     wrong = [f"{file}: missing" for file in REPORTS if file not in runs]
     for file, run in runs.items():
         if file not in REPORTS:
@@ -255,14 +345,12 @@ def evidence(runs, page, say=print):
         total = Counter()
         kind = file.split("-")[2]
         for name, row in run["modules"].items():
-            tried = kind in ("parts", "math64", "math32") or (
-                kind == "functions" and row["operations"] <= 20000
+            issues = list(
+                row_errors(file, kind, name, row, public["math64.mlir"], operations)
             )
-            seen = any(w for _, _, w, _ in row.get(PLANTED, []))
-            if (tried or PLANTED in row) and not seen:
-                wrong.append(f"{file}: {name}: no planted constant was seen")
-            if "error" in row:
-                wrong.append(f"{file}: {name}: {row['error'][:80]}")
+            if issues:
+                wrong += issues
+                continue
             for part, got in row.get("parts", {}).items():
                 total[part] += got["rows"]
                 total[f"{part}, left open"] += got["open"]
@@ -273,6 +361,11 @@ def evidence(runs, page, say=print):
                     if got["rows"] != 1 << 32 or got["open"]:
                         wrong.append(f"{file}: {name}: not all inputs")
         if file == SWEEPS:
+            # erff was estimated to exceed the time limit before the sweep.
+            if set(run["modules"]) != SWEPT | {"erff"} or run["not run"].get(
+                "on all inputs"
+            ) != ["erff"]:
+                wrong.append(f"{file}: incomplete preflight or unexpected function")
             full = {
                 n
                 for n, row in run["modules"].items()
@@ -294,11 +387,13 @@ def evidence(runs, page, say=print):
         need = public.get(f"{kind}.mlir") or (
             set().union(*public.values()) if kind == "functions" else set()
         )
-        left = need - set(run["modules"])
-        silent = left - {n for names in run["not run"].values() for n in names}
-        wrong += [f"{file}: {n}: no row, and no word about it" for n in sorted(silent)]
-        if left:
-            say(f"{file}: did not run {' '.join(sorted(left))}")
+        if need:
+            for n in sorted(need - run["modules"].keys()):
+                wrong.append(f"{file}: {n}: no row for a required function")
+            for n in sorted(run["modules"].keys() - need):
+                wrong.append(f"{file}: {n}: unexpected function")
+            if any(run["not run"].values()):
+                wrong.append(f"{file}: some required functions did not run")
         rows = ", ".join(f"{k}: {v:,}" for k, v in total.items() if v)
         say(
             f"{file}: {run['environment']['device']}, {len(run['modules'])} functions. {rows}"
@@ -324,6 +419,70 @@ def changed(runs):
 
     def first(run):
         return next(iter(run["modules"].values()))["parts"]["random"]
+
+    def skip(run):
+        rows = run["modules"]
+        rows["untracked"] = rows.pop("fmod")
+        run["not run"]["after the time limit"].append("fmod")
+
+    def hide_control(run):
+        row = run["modules"]["fmod"]
+        row["operations"] = 20001
+        del row[PLANTED]
+
+    def shift(run, count):
+        # Keep the totals that docs/hlo.md checks.
+        rows = run["modules"]
+        a = rows["fmod"]["parts"]["edges"]
+        b = rows["exp.0"]["parts"]["hard"]
+        a["open"] += count
+        b["open"] -= count
+
+    def empty_trial(run):
+        rows = run["modules"]
+        for part, value in rows["fmod"]["parts"].items():
+            rows["fmodf"]["parts"][part]["rows"] += value["rows"]
+            value["rows"] = 0
+
+    yield "substitute an omitted function", edit(SAMPLES, skip), "fmod: no row"
+    yield (
+        "hide a control by changing the size",
+        edit(SAMPLES, hide_control),
+        "no planted constant",
+    )
+    yield (
+        "a false flag on an unflagged result",
+        edit(SAMPLES, lambda r: shift(r, 1)),
+        "unexpected open rows",
+    )
+    yield (
+        "impossible open counts",
+        edit(SAMPLES, lambda r: shift(r, 1 << 32)),
+        "invalid counts",
+    )
+    yield "empty trials", edit(SAMPLES, empty_trial), "invalid counts"
+    yield (
+        "a missing digest",
+        edit(SAMPLES, lambda r: r["modules"]["fmod"].pop("results sha256")),
+        "invalid results digest",
+    )
+    yield (
+        "impossible planted counts",
+        edit(
+            SAMPLES, lambda r: r["modules"]["fmod"].update({PLANTED: [["0", 0, -1, 0]]})
+        ),
+        "invalid planted counts",
+    )
+    yield (
+        "missing estimate for erff",
+        edit(SWEEPS, lambda r: r["modules"].pop("erff")),
+        "incomplete preflight",
+    )
+    yield (
+        "unreported random sample",
+        edit(SAMPLES, lambda r: first(r).update(rows=1)),
+        "incomplete random batch",
+    )
 
     page = "docs/hlo.md: no row"
     yield (

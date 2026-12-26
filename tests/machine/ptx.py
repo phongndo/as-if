@@ -23,7 +23,7 @@ The kinds of a change in a statement are
     and param (another parameter).
 Declarations such as `.local` and `.reg` have no change. By default a function has one changed
 statement. The seed and the name of the function choose first the kind and then the place. If the
-result is unknown or refused, the next ones are tried, up to five. --sample takes more of them.
+result is LIMIT or refused, the next ones are tried, up to five. --sample takes more of them.
 
 Before any proof, Lean reads the text with each possible change. It must refuse the statement or
 give another function. If the parser reads a change as nothing, the case `read` is WRONG, unless the
@@ -49,8 +49,8 @@ has no steps left. The theorem fails here too, but only because the text is outs
 executor can do. A place where it stops without the change does not count. The reason is not
 printed, because the text that the executor has for it does not know a branch with a condition.
 
-A limit of time, depth or memory is LIMIT, and a missing file or another failure of the test is
-UNKNOWN. Both are unknown. None of the three words is a defect found. Each has its own line, and the
+A reported Lean limit is LIMIT. A wall timeout, missing file or other test failure ends the
+case as UNKNOWN. Both are unknown. None of the three words is a defect found. Each has its own line, and the
 last line counts them, also if another change took the place of this one. A failure shows that the
 proof needs the statement. It does not show that the changed text is wrong.
 
@@ -156,7 +156,7 @@ class Case(NamedTuple):
     subject: str = ""  # the function or the table that changes
     change: Change | None = None
     fails: bool = False  # whether the theorem must fail
-    more: tuple = ()  # the changes to try as long as the result is unknown or refused
+    more: tuple = ()  # alternatives after a Lean limit or an executor refusal
 
 
 class Library:
@@ -712,7 +712,7 @@ def attempt(library, found, case, timeout, defect=None):
             refused = "refused" if case.fails else "WRONG"
             word = {Limit: "LIMIT", Refused: refused}.get(type(e), "UNKNOWN")
         tries.append((word, said + seen))
-        if word not in ("LIMIT", "UNKNOWN", "refused"):
+        if word not in ("LIMIT", "refused"):
             break
     return tries
 
@@ -730,8 +730,7 @@ def summary(words):
         f"{count['found'] + count['passes']} cases end as they must: {count['found']} found, "
         f"{count['passes']} pass; {bad} do not; {unknown} are unknown, "
         f"{count['LIMIT']} of them at a limit; {count['refused']} are refused. Another change took the "
-        f"place of {count['LIMIT before']} more at a limit and {count['UNKNOWN before']} more after "
-        f"another failure of the test, which are unknown too, and of {count['refused before']} more "
+        f"place of {count['LIMIT before']} more at a limit and of {count['refused before']} more "
         "that are refused"
     )
     return line, 1 if bad else 2 if unknown or count["refused"] else 0
@@ -831,13 +830,12 @@ def itself(library, function, args):
         if holds != found.names:
             raise Unknown(f"the unchanged text: {seen}")
         first = next(c for c in changes(library, function) if c.kind == "constant")
-        try:
-            run(library, found, function, first, args.timeout, "stale")
-            seen = "a result for a text that Lean did not get"
-            ok = False
-        except Unknown as e:
-            seen = str(e)
-            ok &= "did not see" in seen
+        # A working fallback must never mask a stale first build.
+        twice = Case("change", function, first, True, (first,))
+        tries = attempt(library, found, twice, args.timeout, "stale")
+        seen = tries[0][1]
+        ok &= words_of(tries) == ["UNKNOWN"] and "did not see" in seen
+        ok &= summary(words_of(tries))[1] == 2
         print(f"  a change that does not come to Lean: {seen}", flush=True)
         with_dead = Library(modules)
         dead_case = Case("dead", function, changed, True)
@@ -846,7 +844,6 @@ def itself(library, function, args):
         print(
             f"  a change of a statement that does nothing: {word}: {seen}", flush=True
         )
-        twice = Case("limit", function, first, True, (first,))
         tries = attempt(library, found, twice, args.timeout, "limit")
         for word, seen in tries:
             print(

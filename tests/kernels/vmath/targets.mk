@@ -20,8 +20,11 @@ build/vmath/check-%: $(VMATH)/check.c $(VMATH)/kernels.h $(VMATH)/functions.h $(
 
 ifeq ($(ARCH),x86_64)
 VMATH_ISAS := avx2 $(shell grep -qw avx512dq /proc/cpuinfo && echo avx512)
-.PHONY: vmath vmath-all vmath-record vmath-generate
-check: vmath
+.PHONY: vmath vmath-all vmath-record vmath-generate vmath-lane-controls
+check: vmath vmath-lane-controls
+
+vmath-lane-controls:
+	python3 -BO $(VMATH)/lane_controls.py
 
 # The hard words, special words and regressions, then every 1021st word. Then
 # planted defects, each of which the list must catch.
@@ -31,9 +34,8 @@ vmath: build/vmath/lists build/vmath/check-avx2 build/vmath/check-avx512
 	$(if $(filter avx512,$(VMATH_ISAS)),,@echo "AVX-512 kernels built but NOT RUN: this CPU has none")
 	python3 -B $(VMATH)/defects.py $(VMATH_ISAS)
 
-# All 2^32 words of every kernel, about a minute on 32 threads. To archive it:
-#   make -s vmath-all > build/vmath.log
-#   python3 -B tests/kernels/vmath/record.py --write build/vmath.log
+# All 2^32 words of every kernel. To rebuild in isolation and record a new run:
+#   python3 -BO tests/kernels/vmath/record.py --sweep "$(nproc)"
 vmath-all: build/vmath/check-avx2 build/vmath/check-avx512
 	./build/vmath/check-avx2 all $$(nproc)
 	./build/vmath/check-avx512 all $$(nproc)

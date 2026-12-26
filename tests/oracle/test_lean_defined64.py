@@ -100,8 +100,9 @@ CASES = [
     ("size_limbs", FOUR + "asif_m64_div_size(r, (asif_m64_size)x, 3); uint64_t v = r[0];" + DONE,
      [(4,)], [(5,)]),
     # Sizes
-    ("negative", "asif_m64_size n = (asif_m64_size)x; asif_m64_size m = n - 2;"
-     " return m == 0 ? 1 : 2;", [(2,)], [(1,)]),
+    ("negative",
+     ("asif_m64_size n = (asif_m64_size)x; asif_m64_size m = n - 2;"
+      " return m == 0 ? 1 : 2;"), [(2,)], [(1,)]),
     ("twice", "asif_m64_size n = 2 * (asif_m64_size)x; return n == 0 ? 1 : 2;",
      [(SIZE // 2 - 1,)], [(SIZE // 2,)]),
     ("plus", "return (asif_m64_size)x + 3 < (asif_m64_size)y ? 1 : 2;", [(SIZE - 4,)], [(SIZE - 3,)]),
@@ -147,8 +148,9 @@ CASES = [
     ("rest", "return x % y;", [(1, 1)], [(1, 0)]),
     # The outer cast changes the literal.
     ("divide_cast", "return x / (uint64_t)(uint32_t)(uint64_t)0x100000000;", [], [()]),
-    ("size_by_cast", "asif_m64_size n = (asif_m64_size)x / (uint32_t)(uint64_t)0x100000000;"
-     " return n == 0 ? 1 : 2;", [], [()]),
+    ("size_by_cast",
+     ("asif_m64_size n = (asif_m64_size)x / (uint32_t)(uint64_t)0x100000000;"
+      " return n == 0 ? 1 : 2;"), [], [()]),
     ("divide_other_cast", "return x / (uint64_t)(uint32_t)(uint64_t)0x100000001;", [()], []),
     ("shift_signed_cast", "return (uint64_t)((int64_t)(int)0x80000000 << 1);", [], [()]),
     # From binary64 to integers: the integer part must fit.
@@ -175,8 +177,9 @@ CASES = [
      [(0, 0, 4), (0, 9, 0), (0, 9, -5)], [(0, 0, 5), (0, 4, 1)]),
     ("after_steps", "for (int k = 0; k < 3; k++) y = y + 1; return ASIF_M64_T[y];", [(0, 0)],
      [(0, 1)]),
-    ("nested", "for (int k = 0; k < i; k++) { for (int l = 0; l < j; l++) y = y + 1;"
-     " x = ASIF_M64_T[y]; } return x;", [(0, 0, 3, 1)], [(0, 0, 4, 1), (0, 0, 2, 2)]),
+    ("nested",
+     ("for (int k = 0; k < i; k++) { for (int l = 0; l < j; l++) y = y + 1;"
+      " x = ASIF_M64_T[y]; } return x;"), [(0, 0, 3, 1)], [(0, 0, 4, 1), (0, 0, 2, 2)]),
     # Loops without bound: the first number is how many steps run.
     ("while_body", "while (x != y) { i = (int)ASIF_M64_T[x]; x = x + 1; } return x;",
      [(9, 0, 4), (5, 0, 9 - 5), (4, 0, 9)], [(5, 0, 9), (90, 0, 9)]),
@@ -184,16 +187,19 @@ CASES = [
      [(9, 0, 4), (4, 0, 9)], [(5, 0, 9), (90, 0, 9)]),
     ("after_while", "while (x != 2) x = x + 1; return ASIF_M64_T[x + y];",
      [(9, 0, 1), (2, 0, 2)], [(3, 0, 2), (9, 0, 2)]),
-    ("forever", "for (asif_m64_size n = 1;; n = asif_m64_more(n)) {"
-     " if (ASIF_M64_T[n] == y) return 1; }", [(9, 0, 3), (2, 0, 9)], [(3, 0, 9), (90, 0, 9)]),
+    ("forever",
+     ("for (asif_m64_size n = 1;; n = asif_m64_more(n)) {"
+      " if (ASIF_M64_T[n] == y) return 1; }"), [(9, 0, 3), (2, 0, 9)], [(3, 0, 9), (90, 0, 9)]),
     ("forever_step", "for (uint64_t n = 0;; n = n + ASIF_M64_T[n]) { if (n == y) return 1; }",
      [(9, 0, 3), (4, 0, 7), (9, 0, 7)], [(5, 0, 9), (90, 0, 9)]),
     # asif_m64_more stops the program for 2^54 and more.
-    ("stop", "for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
-     " asif_m64_size m = 512 * n; if (m == (asif_m64_size)y) return 1; }",
+    ("stop",
+     ("for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
+      " asif_m64_size m = 512 * n; if (m == (asif_m64_size)y) return 1; }"),
      [(9, 2**54), (9, 2**54 - 1), (9, 2**53)], [(9, 2**55)]),
-    ("stop_later", "for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
-     " asif_m64_size m = 1024 * n; if (m == (asif_m64_size)y) return 1; }",
+    ("stop_later",
+     ("for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
+      " asif_m64_size m = 1024 * n; if (m == (asif_m64_size)y) return 1; }"),
      [(1, 2**54 - 1), (54, 1)], [(2, 2**54 - 1), (55, 1)]),
     ("unbounded_call", "uint64_t v = asif_m64_first(y); return ASIF_M64_T[v];",
      [(9, 0, 1), (9, 0, 2), (2, 0, 3)], [(3, 0, 3), (9, 0, 3), (9, 0, 9)]),
@@ -209,16 +215,19 @@ WRONG = [
     ("index", "if n is None else n})", "if n is None else n + 1})"),
     ("length", "{self.term(table)}.length", "({self.term(table)}.length + 1)"),
     ("no index", 'return [*inside(), *self.index(*kids(node))]', "return inside()"),
-    ("target of a write", 'return [n for c in kids(node) for n in self.needs(c)]\n'
-     '        if kind == "CompoundAssign', 'return self.needs(kids(node)[1])\n'
-     '        if kind == "CompoundAssign'),
+    ("target of a write",
+     ('return [n for c in kids(node) for n in self.needs(c)]\n'
+      '        if kind == "CompoundAssign'),
+     ('return self.needs(kids(node)[1])\n'
+      '        if kind == "CompoundAssign')),
     ("size", 'return [f"(inSize ({x} {op} {y}))"]', "return []"),
     ("negative size", 'return [f"(Nat.ble {y} {x})"]', "return []"),
     ("size as divisor", 'else [f"({y} != 0)"]', "else []"),
     ("next size", 'f"(inSize ({v} + 1))"', 'f"(inSize {v})"'),
     ("last size", 'f"(Nat.ble 1 {v})"', 'f"(Nat.ble 0 {v})"'),
-    ("limbs over a size", 'return [*needs, f"(asif_m64_div_limb_defined {r} {n} '
-     '(BitVec.ofNat 64 {d}))"]', "return needs"),
+    ("limbs over a size",
+     ('return [*needs, f"(asif_m64_div_limb_defined {r} {n} '
+      '(BitVec.ofNat 64 {d}))"]'), "return needs"),
     ("count of zeros", 'return [*needs, f"({self.term(a)} != 0#{core64.WIDTH[ctype(a)]})"]',
      "return needs"),
     ("shift", 'f"(Nat.blt {n} {width})"', 'f"(Nat.ble {n} {width})"'),
@@ -228,10 +237,10 @@ WRONG = [
     ("negation", 'return [*inside(), f"(!(BitVec.negOverflow {self.term(a)}))"]', "pass"),
     ("counter", 'return [*self.needs(a), f"(!(BitVec.{fn} {self.term(a)} {one}))"]', "pass"),
     ("cast of a literal", "from tests.oracle.lean_core import constant as value\n",
-     "def value(node):\n    node = strip(node)\n"
-     '    if node["kind"] in ("ImplicitCastExpr", "CStyleCastExpr"):\n'
-     "        return value(kids(node)[0])\n"
-     '    return int(node["value"]) if node["kind"] == "IntegerLiteral" else None\n'),
+     ("def value(node):\n    node = strip(node)\n"
+      '    if node["kind"] in ("ImplicitCastExpr", "CStyleCastExpr"):\n'
+      "        return value(kids(node)[0])\n"
+      '    return int(node["value"]) if node["kind"] == "IntegerLiteral" else None\n')),
     ("divisor", 'return needs if literal else [*needs, f"({self.term(b)} != 0#{width})"]',
      "return needs"),
     ("conversion", 'return [*inside(), f"({FITS[fn]} {x})"]', "return inside()"),
@@ -317,9 +326,14 @@ def evaluated(cores, generator=defined, change=("", "")):
         for args, expected in [(x, "true") for x in good] + [(x, "false") for x in bad]:
             fuel, args = ([str(args[0])], args[1:]) if f.partial else ([], args)
             args = [*args, *[0] * (4 - len(args))]
-            words = [f"0x{x % 2**w:x}#{w}" for x, w in zip(args, (64, 64, 32, 32), strict=True)]
+            words = [
+                f"0x{x % 2**w:x}#{w}"
+                for x, w in zip(args, (64, 64, 32, 32), strict=True)
+            ]
             # A function without any condition has no definition.
-            term = " ".join([f"{f.name}_defined", *fuel, *words]) if a.lines(f) else "true"
+            term = (
+                " ".join([f"{f.name}_defined", *fuel, *words]) if a.lines(f) else "true"
+            )
             lines.append(f"example : {term} = {expected} := by decide +kernel")
     body = re.sub(r"^import .*\n", "", "\n".join([*parts, *lines]), flags=re.MULTILINE)
     return f"import AsIf.Math64.C\n{vocabulary(*change)}\n{body}\n"
@@ -329,7 +343,10 @@ def vocabulary(old="", new=""):
     """The definitions of `DefinedC.lean`, without its theorems."""
     text = (ROOT / "AsIf/Math64/DefinedC.lean").read_text()
     text = text[: text.index("/-! ## What the definitions say")]
-    return text.replace(old, new).replace("import AsIf.Math64.C\n", "") + "\nend AsIf.Math64\n"
+    return (
+        text.replace(old, new).replace("import AsIf.Math64.C\n", "")
+        + "\nend AsIf.Math64\n"
+    )
 
 
 # `asif_m64_d2u` and `asif_m64_f2u` give `other`, if it is not 0, in place of the bits of a NaN. Its
@@ -396,10 +413,14 @@ def nans(change=None):
         texts[stem] = texts[stem].replace(old, new)
     code, tests = "", ""
     signature = r"^static inline (\w+) (as_if_\w+_cr)\(([^)]*)\) \{"
-    for result, name, given in re.findall(signature, "\n".join(texts.values()), re.MULTILINE):
+    for result, name, given in re.findall(
+        signature, "\n".join(texts.values()), re.MULTILINE
+    ):
         kinds = [p.split()[0] for p in given.split(",")]
-        draw = {"double": "double a{0} = asif_m64_u2d(given[{0}] = number(11, 52));",
-                "float": "float a{0} = asif_m64_u2f((uint32_t)(given[{0}] = number(8, 23)));"}
+        draw = {
+            "double": "double a{0} = asif_m64_u2d(given[{0}] = number(11, 52));",
+            "float": "float a{0} = asif_m64_u2f((uint32_t)(given[{0}] = number(8, 23)));",
+        }
         code += NANS_OF.format(
             name=name, type=result, args=", ".join(f"a{i}" for i in range(len(kinds))),
             draw=" ".join(draw[t].format(i) for i, t in enumerate(kinds)),
@@ -416,8 +437,12 @@ def nans(change=None):
             ["clang", "-std=c11", "-O1", "-ffp-contract=off", "-w", "nans.c", "-lm", "-o", "nans"],
             cwd=tmp, check=True,
         )  # fmt: skip
-        run = subprocess.run([f"{tmp}/nans"], capture_output=True, text=True, check=True)
-    return {f: [int(n) for n in ns] for f, *ns in map(str.split, run.stdout.splitlines())}
+        run = subprocess.run(
+            [f"{tmp}/nans"], capture_output=True, text=True, check=True
+        )
+    return {
+        f: [int(n) for n in ns] for f, *ns in map(str.split, run.stdout.splitlines())
+    }
 
 
 def lean(text):
@@ -534,7 +559,9 @@ class Conditions(unittest.TestCase):
             "let n : Nat := x.toNat", "(inSize (2 * n)) &&", "(Nat.ble 1 (2 * n))",
         )  # fmt: skip
         with self.assertRaisesRegex(base.Unsupported, "size|call of asif_m64_more"):
-            conditions("asif_m64_size n = asif_m64_more((asif_m64_size)x) + 1; return n == 0 ? 1 : 0;")
+            conditions(
+                "asif_m64_size n = asif_m64_more((asif_m64_size)x) + 1; return n == 0 ? 1 : 0;"
+            )
 
     def test_conversion(self):
         self.check("return (uint64_t)(int64_t)asif_m64_u2d(x);", "(fitsI64 x)")
@@ -596,8 +623,10 @@ class Conditions(unittest.TestCase):
         helper = "static inline uint64_t asif_m64_g(%s) { %s }\n"
         bits = helper % ("double b", "return asif_m64_d2u(b) >> 63;")
         pair = helper % ("asif_m64_dd s", "return asif_m64_d2u(s.lo) >> 63;")
-        moved = helper % ("double b", "if (b < 1.0) { b = b - b; return asif_m64_d2u(b); }"
-                          " return 0;")  # fmt: skip
+        moved = helper % (
+            "double b",
+            "if (b < 1.0) { b = b - b; return asif_m64_d2u(b); } return 0;",
+        )
         for good, body, before in [
             (False, a + "return asif_m64_d2u(a) >> 63;", ""),
             (False, "return asif_m64_f2u((float)asif_m64_u2d(x));", ""),
@@ -623,7 +652,9 @@ class Conditions(unittest.TestCase):
                 if good:
                     conditions(body, before)
                 else:
-                    with self.assertRaisesRegex(base.Unsupported, "bits of a computed number"):
+                    with self.assertRaisesRegex(
+                        base.Unsupported, "bits of a computed number"
+                    ):
                         conditions(body, before)
 
     def test_reviewed(self):
@@ -642,7 +673,11 @@ class Conditions(unittest.TestCase):
         defined.All(c).lines(f)
 
     def test_callers(self):
-        calls = {"h": ["g", "g", "as_if_b_cr"], "g": ["as_if_a_cr", "i"], "i": ["as_if_a_cr"]}
+        calls = {
+            "h": ["g", "g", "as_if_b_cr"],
+            "g": ["as_if_a_cr", "i"],
+            "i": ["as_if_a_cr"],
+        }
         self.assertEqual(defined.callers(calls, "h"), "6: a b")
         # Another call from a known function, and one from a new function
         for f, g in (("g", "as_if_a_cr"), ("i", "as_if_c_cr")):
@@ -683,8 +718,8 @@ class Conditions(unittest.TestCase):
             ("cast", "return (uint64_t)asif_m64_u2d(x);"),
             ("loop with an inclusive end", "for (int s = 0; s <= i; s++) x = x + 1; return x;"),
             ("asif_m64_more inside of a loop",
-             "asif_m64_size n = 1; for (int s = 0; s < i; s++) n = asif_m64_more(n);"
-             " return n == 1 ? 1 : 0;"),
+             ("asif_m64_size n = 1; for (int s = 0; s < i; s++) n = asif_m64_more(n);"
+              " return n == 1 ? 1 : 0;")),
             ("operator", "return (uint64_t)(i / j);"),
         ]:  # fmt: skip
             with self.subTest(reason), self.assertRaisesRegex(base.Unsupported, reason):
@@ -708,14 +743,19 @@ class Evaluated(unittest.TestCase):
             wrong = types.ModuleType("wrong")
             wrong.__file__ = defined.__file__
             text = source.replace(old, new) if in_program else source
-            exec(compile(text, defined.__file__, "exec"), wrong.__dict__)
+            # Run only in-tree mutations in memory, retaining the generator's source path.
+            exec(compile(text, defined.__file__, "exec"), wrong.__dict__)  # noqa: S102
             with self.subTest(name):
-                file = evaluated(self.cores, wrong, ("", "") if in_program else (old, new))
+                file = evaluated(
+                    self.cores, wrong, ("", "") if in_program else (old, new)
+                )
                 run = lean(file)
                 errors = [line for line in run.stdout.split("\n") if " error: " in line]
                 self.assertTrue(errors, "no result is wrong")
                 # Each message is about a result, and none about the syntax or a type.
-                result = re.compile(r"`decide` proved|\(kernel\) application type mismatch")
+                result = re.compile(
+                    r"`decide` proved|\(kernel\) application type mismatch"
+                )
                 self.assertFalse([e for e in errors if not result.search(e)][:5])
 
 
@@ -727,9 +767,12 @@ class Nans(unittest.TestCase):
         self.assertEqual({*found}, named)
         self.assertEqual({f for f, (_, _, changed) in found.items() if changed}, set())
         # The reasons in `REVIEWED` say why these may see one.
-        self.assertEqual({f for f, (_, own, _) in found.items() if own}, {"as_if_fmaf_cr"})
         self.assertEqual(
-            {f for f, (every, _, _) in found.items() if every}, {"as_if_fmaf_cr", "as_if_hypotf_cr"}
+            {f for f, (_, own, _) in found.items() if own}, {"as_if_fmaf_cr"}
+        )
+        self.assertEqual(
+            {f for f, (every, _, _) in found.items() if every},
+            {"as_if_fmaf_cr", "as_if_hypotf_cr"},
         )
 
     def test_planted(self):

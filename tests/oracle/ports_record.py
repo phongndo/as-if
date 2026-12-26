@@ -1,16 +1,17 @@
 """Tie the exhaustive runs on other processors to the ledger-checked scalar core.
 
 Every driver runs all 100 functions on all 2^32 inputs and prints a digest of
-the result words, described in neon_sweep.c. The interval ledgers cover the
-x86-64 scalar core, so another processor that gives the same digests returned
-the same words, with quiet NaNs counted as one. The NEON driver also compares
-each lane with the Arm scalar core directly. This reader needs no device. It
-fails when a swept source changes:
+the result words, described in neon_sweep.c. We compare the 64-bit digests
+with the x86-64 scalar core, counting quiet NaNs as one. Multiple errors can
+cancel. The NEON driver hashes the Arm scalar results and separately compares
+every vector lane with them. This reader needs no device.
 
     python3 -B tests/oracle/ports_record.py --write PORT LOG CONTROLS COMPILER DEVICE
 
-PORT is x86-64, neon, metal or cuda. CONTROLS is a log of runs with a planted
-error. Each must report a wrong lane or print another digest.
+Start with x86-64, then add neon, metal and cuda in any order. Each port
+needs a planted error that changes a digest. For NEON also plant a vector
+error that leaves the scalar digest intact. Run without --write to verify
+the complete record.
 """
 
 import argparse
@@ -46,30 +47,48 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def digests(rows):
-    found = [m for row in rows if (m := ROW.fullmatch(row))]
-    if len(found) != len(rows) or [m[1] for m in found] != FUNCTIONS:
+def parse_row(port, row):
+    match = ROW.fullmatch(row)
+    # Only neon_sweep.c (including its x86-64 build) reports a lane counter.
+    cpu = port in {"neon", "x86-64"}
+    if not match or (match[2] is not None) != cpu or match[1] not in FUNCTIONS:
+        raise ValueError(f"{port}: invalid sweep row: {row}")
+    return match[1], int(match[2] or 0), match[3]
+
+
+def digests(port, rows):
+    found = [parse_row(port, row) for row in rows]
+    if [name for name, _, _ in found] != FUNCTIONS:
         raise ValueError("not one complete row for each function")
-    if any(int(m[2] or 0) for m in found):
+    if any(wrong for _, wrong, _ in found):
         raise ValueError("a run reports wrong results")
-    if len({m[3] for m in found}) != len(found):
+    if len({digest for _, _, digest in found}) != len(found):
         raise ValueError("two functions share a digest")
-    return {m[1]: m[3] for m in found}
+    return {name: digest for name, _, digest in found}
 
 
-def verify(record):
-    reference = digests(record["x86-64"]["results"])
+def verify(record, *, complete=True):
+    if "x86-64" not in record or record.keys() - SOURCES.keys():
+        raise ValueError("need the x86-64 reference and only known ports")
+    if complete and (missing := SOURCES.keys() - record.keys()):
+        raise ValueError(f"missing sweeps: {sorted(missing)}")
+    reference = digests("x86-64", record["x86-64"]["results"])
     for port, run in record.items():
-        if digests(run["results"]) != reference:
+        if digests(port, run["results"]) != reference:
             raise ValueError(f"{port} differs from the x86-64 scalar core")
-        caught = [m for row in run["controls"] if (m := ROW.fullmatch(row))]
-        read = caught and len(caught) == len(run["controls"])
-        if not read or not all(
-            int(m[2] or 0) or m[3] != reference[m[1]] for m in caught
-        ):
-            raise ValueError(f"{port}: a planted error went unnoticed")
-        if all(m[3] == reference[m[1]] for m in caught):
+        changed = direct = False
+        for row in run["controls"]:
+            name, wrong, digest = parse_row(port, row)
+            if digest != reference[name]:
+                changed = True
+            elif wrong:
+                direct = True
+            else:
+                raise ValueError(f"{port}: a planted error went unnoticed")
+        if not changed:
             raise ValueError(f"{port}: no planted error changed a digest")
+        if port == "neon" and not direct:
+            raise ValueError("neon: no vector error caught with a clean scalar digest")
         stale = [p for p in SOURCES[port] if run["sources"].get(p) != sha(p)]
         if stale:
             raise ValueError(f"rerun the {port} sweep for {stale}")
@@ -85,9 +104,17 @@ def rejects(record):
 
 def corrupted(record):
     for port, run in record.items():
+        yield {name: item for name, item in record.items() if name != port}
         rows = run["results"]
+        if " wrong=" in rows[0]:
+            wrong_shape = rows[0].replace(" wrong=0", "")
+            failed = rows[0].replace(" wrong=0", " wrong=1")
+            yield record | {port: run | {"results": [failed, *rows[1:]]}}
+        else:
+            wrong_shape = rows[0].replace(" scalar=", " wrong=0 scalar=")
         last = "0" if rows[0][-1] != "0" else "1"
         for change in (
+            {"results": [wrong_shape, *rows[1:]]},
             {"results": rows[1:]},
             {"results": [rows[0][:-1] + last, *rows[1:]]},
             {"results": [rows[0].replace("=4294967296", "=4294967295"), *rows[1:]]},
@@ -96,6 +123,16 @@ def corrupted(record):
             *({"sources": run["sources"] | {p: "0" * 64}} for p in SOURCES[port]),
         ):
             yield record | {port: run | change}
+    # A scalar fault can trip both comparisons. Keep only these faults to
+    # show that they cannot stand in for an independent vector control.
+    neon = record["neon"]
+    reference = digests("x86-64", record["x86-64"]["results"])
+    scalar = []
+    for row in neon["controls"]:
+        name, _, digest = parse_row("neon", row)
+        if digest != reference[name]:
+            scalar.append(row)
+    yield record | {"neon": neon | {"controls": scalar}}
 
 
 def main():
@@ -111,6 +148,8 @@ def main():
     record = json.loads(RECORD.read_text()) if RECORD.exists() else {}
     if write:
         port, log, controls, compiler, device = write
+        if port not in SOURCES:
+            parser.error(f"unknown port: {port}")
         record[port] = {
             "date": datetime.now(UTC).date().isoformat(),
             "compiler": compiler,
@@ -119,12 +158,9 @@ def main():
             "controls": Path(controls).read_text().splitlines(),
             "results": Path(log).read_text().splitlines(),
         }
-        verify(record)
+        verify(record, complete=False)
         RECORD.write_text(json.dumps(record, indent=1) + "\n")
         return
-    # Alone, a changed x86-64 digest would have nothing to disagree with.
-    if len(record) < 2:
-        raise SystemExit("no second port to compare")
     verify(record)
     if not all(map(rejects, corrupted(record))):
         raise SystemExit("the reader accepted a corrupt record")

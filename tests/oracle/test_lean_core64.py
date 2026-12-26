@@ -17,9 +17,9 @@ if str(ROOT) not in sys.path:
 from tests.oracle import lean_core as base
 from tests.oracle import lean_core64 as core64
 
-
 GUARD = "#ifndef ASIF_MATH64_{0}_H\n#define ASIF_MATH64_{0}_H\n{1}\n#endif\n"
 LIMBS = '#include "limbs.h"\n'
+CASTS = tuple(base.SAME.values())
 
 
 def core(text, others=(), changed=None):
@@ -52,12 +52,13 @@ def translate(body, before="", **options):
     )), **options)  # fmt: skip
 
 
-def binary32(body, before="", casts=tuple(base.SAME.values())):
+def binary32(body, before="", casts=CASTS):
     """The Lean text of `lean_core.py` for a function of `float x` and `uint32_t u`."""
     code = (
         "#ifndef AS_IF_MATH_CORE_CR_H\n#define AS_IF_MATH_CORE_CR_H\n#include <math.h>\n"
         "#include <stdint.h>\n#include <string.h>\n#pragma STDC FP_CONTRACT OFF\n"
-        + "\n".join(casts) + "\n"
+        + "\n".join(casts)
+        + "\n"
         "typedef struct { float hi, lo; } AsIfDF;\n"
         "static inline float asif_mc_g(float x, float *y) { *y = x; return x + 1.0f; }\n"
         f"{before}\nstatic inline float asif_mc_f(float x, uint32_t u) {{\n{body}\n}}\n#endif\n"
@@ -144,8 +145,8 @@ PATTERNS = [
     ("index before its array", "index before its array",
      ("", "return 0[r];"), ("", "return r[0];")),
     ("pointer as a result", "pointer as a result",
-     ("static inline const uint64_t *asif_m64_g(uint64_t x)"
-      " { uint64_t v[2] = {x, x}; return v; }\n", "return asif_m64_g(x)[0];"),
+     (("static inline const uint64_t *asif_m64_g(uint64_t x)"
+       " { uint64_t v[2] = {x, x}; return v; }\n"), "return asif_m64_g(x)[0];"),
      (HELPER % ("uint64_t x", "uint64_t v[2] = {x, x}; return v[0];"), "return asif_m64_g(x);")),
     # Structures
     ("pointer in a structure", "field of a structure",
@@ -169,10 +170,10 @@ PATTERNS = [
      ("", "int a = 0; for (int i = a; i < 4; i++) { a = a + 1; x = x + (uint64_t)i; } return x;"),
      ("", "int a = 0; for (int i = 0; i < 4; i++) { a = a + 1; x = x + (uint64_t)i; } return x;")),
     ("start of a size that moves", "loop with a moving start",
-     ("", "asif_m64_size a = 0;"
-      " for (asif_m64_size i = a; i < 4; i++) { a = a + 1; x = x + r[i]; } return x;"),
-     ("", "asif_m64_size a = 0;"
-      " for (asif_m64_size i = 0; i < 4; i++) { a = a + 1; x = x + r[i]; } return x;")),
+     ("", ("asif_m64_size a = 0;"
+           " for (asif_m64_size i = a; i < 4; i++) { a = a + 1; x = x + r[i]; } return x;")),
+     ("", ("asif_m64_size a = 0;"
+           " for (asif_m64_size i = 0; i < 4; i++) { a = a + 1; x = x + r[i]; } return x;"))),
     ("two variables", "loop with several variables",
      ("", "for (int i = 0, e = 5; i < 5; i++) x = x + (uint64_t)e; return x;"),
      ("", "int e = 5; for (int i = 0; i < 5; i++) x = x + (uint64_t)e; return x;")),
@@ -191,31 +192,31 @@ PATTERNS = [
      ("", "for (int i = 0; i < 4; i++) { r[i] = x; x++; } return x;")),
     # The number of steps stands before the counter, where `i` is that of the closed block.
     ("end that reads its counter", "name of another variable",
-     ("", "{ int i = 10; x = x + (uint64_t)i; }"
-      " for (int i = 0; i < 10 - i; i++) x = x + 1; return x;"),
-     ("", "{ int i = 10; x = x + (uint64_t)i; }"
-      " for (int j = 0; j < 10; j++) x = x + 1; return x;")),
+     ("", ("{ int i = 10; x = x + (uint64_t)i; }"
+           " for (int i = 0; i < 10 - i; i++) x = x + 1; return x;")),
+     ("", ("{ int i = 10; x = x + (uint64_t)i; }"
+           " for (int j = 0; j < 10; j++) x = x + 1; return x;"))),
     ("end of a size that reads its counter", "name of another variable",
-     ("", "{ asif_m64_size i = 128; x = x + r[i]; }"
-      " for (asif_m64_size i = 0; i < 128 - i; i++) x = x + 1; return x;"),
-     ("", "{ asif_m64_size i = 128; x = x + r[i]; }"
-      " for (asif_m64_size j = 0; j < 128; j++) x = x + 1; return x;")),
+     ("", ("{ asif_m64_size i = 128; x = x + r[i]; }"
+           " for (asif_m64_size i = 0; i < 128 - i; i++) x = x + 1; return x;")),
+     ("", ("{ asif_m64_size i = 128; x = x + r[i]; }"
+           " for (asif_m64_size j = 0; j < 128; j++) x = x + 1; return x;"))),
     ("end that reads the counter before", "name of another variable",
-     ("", "for (int i = 0; i < 4; i++) x = x + 1;"
-      " for (int i = 0; i < 4 - i; i++) x = x + 1; return x;"),
-     ("", "for (int i = 0; i < 4; i++) x = x + 1;"
-      " for (int i = 0; i < 4; i++) x = x + 1; return x;")),
+     ("", ("for (int i = 0; i < 4; i++) x = x + 1;"
+           " for (int i = 0; i < 4 - i; i++) x = x + 1; return x;")),
+     ("", ("for (int i = 0; i < 4; i++) x = x + 1;"
+           " for (int i = 0; i < 4; i++) x = x + 1; return x;"))),
     # C leaves open whether the call or the index of the target comes first.
     ("index beside a call that writes", "a call that writes beside the place of its result",
-     ("", "uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6};"
-      " w[(1ull << v[0]) & 1] = asif_m64_mul_limb(v, 2, x); return w[0] + 10 * w[1];"),
-     ("", "uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6}; uint64_t c = asif_m64_mul_limb(v, 2, x);"
-      " w[(1ull << v[0]) & 1] = c; return w[0] + 10 * w[1];")),
+     ("", ("uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6};"
+           " w[(1ull << v[0]) & 1] = asif_m64_mul_limb(v, 2, x); return w[0] + 10 * w[1];")),
+     ("", ("uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6}; uint64_t c = asif_m64_mul_limb(v, 2, x);"
+           " w[(1ull << v[0]) & 1] = c; return w[0] + 10 * w[1];"))),
     ("field beside a call that writes", "a call that writes beside the place of its result",
-     (STRUCT % "uint64_t a;", "uint64_t v[1] = {x}; asif_m64_s s = {x};"
-      " s.a = asif_m64_mul_limb(v, 1, 3); return s.a;"),
-     (STRUCT % "uint64_t a;", "uint64_t v[1] = {x}; asif_m64_s s = {x};"
-      " uint64_t c = asif_m64_mul_limb(v, 1, 3); s.a = c; return s.a;")),
+     (STRUCT % "uint64_t a;", ("uint64_t v[1] = {x}; asif_m64_s s = {x};"
+           " s.a = asif_m64_mul_limb(v, 1, 3); return s.a;")),
+     (STRUCT % "uint64_t a;", ("uint64_t v[1] = {x}; asif_m64_s s = {x};"
+           " uint64_t c = asif_m64_mul_limb(v, 1, 3); s.a = c; return s.a;"))),
     ("sum with a call that writes", "a call that writes inside an expression",
      ("", "uint64_t v[1] = {x}; x += asif_m64_mul_limb(v, 1, 3); return x;"),
      ("", "uint64_t v[1] = {x}; uint64_t c = asif_m64_mul_limb(v, 1, 3); x += c; return x;")),
@@ -379,10 +380,10 @@ PATTERNS32 = [
      ("", "int a = 4; for (int i = 0; i < a; i++) { a = a - 1; x = x + (float)i; } return x;"),
      ("", "int a = 4; for (int i = 0; i < 4; i++) { a = a - 1; x = x + (float)i; } return x;")),
     ("end that reads its counter", "name of another variable",
-     ("", "{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9 - i; i++) x = x + 1.0f;"
-      " return x;"),
-     ("", "{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9; i++) x = x + 1.0f;"
-      " return x;")),
+     ("", ("{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9 - i; i++) x = x + 1.0f;"
+           " return x;")),
+     ("", ("{ int i = 9; x = x + (float)i; } for (int i = 0; i < 9; i++) x = x + 1.0f;"
+           " return x;"))),
     ("two variables", "loop with several variables",
      ("", "for (int i = 0, e = 5; i < 5; i++) x = x + (float)e; return x;"),
      ("", "int e = 5; for (int i = 0; i < 5; i++) x = x + (float)e; return x;")),
@@ -390,10 +391,10 @@ PATTERNS32 = [
      ("", "int k = 7; for (int i = 0; i < 4; i++) x = x + (float)k; return x;"),
      ("", "int j = 7; for (int k = 0; k < 4; k++) x = x + (float)(j + k); return x;")),
     ("index beside a call that writes", "a call that writes beside the place of its result",
-     ("", "uint32_t v[2] = {1, 0}; float y = 0.0f;"
-      " v[asif_mc_f2u(y) & 1] = asif_mc_f2u(asif_mc_g(x, &y)); return x + (float)v[0];"),
-     ("", "uint32_t v[2] = {1, 0}; float y = 0.0f; uint32_t c = asif_mc_f2u(asif_mc_g(x, &y));"
-      " v[asif_mc_f2u(y) & 1] = c; return x + (float)v[0];")),
+     ("", ("uint32_t v[2] = {1, 0}; float y = 0.0f;"
+           " v[asif_mc_f2u(y) & 1] = asif_mc_f2u(asif_mc_g(x, &y)); return x + (float)v[0];")),
+     ("", ("uint32_t v[2] = {1, 0}; float y = 0.0f; uint32_t c = asif_mc_f2u(asif_mc_g(x, &y));"
+           " v[asif_mc_f2u(y) & 1] = c; return x + (float)v[0];"))),
     ("sum with a call that writes", "a call that writes inside an expression",
      ("", "float y = 0.0f; x += asif_mc_g(x, &y); return x + y;"),
      ("", "float y = 0.0f; float c = asif_mc_g(x, &y); x += c; return x + y;")),
@@ -462,9 +463,16 @@ class Refusals(unittest.TestCase):
 
     def test_other_pointer(self):
         # The model would start with a default value, which *v need not be.
-        translate("return x;", "static inline double asif_m64_g(double v) { return v + 1.0; }")
-        with self.assertRaisesRegex(base.Unsupported, "pointer to something else than limbs"):
-            translate("return x;", "static inline void asif_m64_g(double *v) { *v = *v + 1.0; }")
+        translate(
+            "return x;", "static inline double asif_m64_g(double v) { return v + 1.0; }"
+        )
+        with self.assertRaisesRegex(
+            base.Unsupported, "pointer to something else than limbs"
+        ):
+            translate(
+                "return x;",
+                "static inline void asif_m64_g(double *v) { *v = *v + 1.0; }",
+            )
 
     def test_write_in_a_sum(self):
         # C may read r[0] before the call or after it.
@@ -566,7 +574,10 @@ class Refusals(unittest.TestCase):
 
     def test_pinned(self):
         for stem, old, new in PINNED:
-            with self.subTest(new), self.assertRaisesRegex(base.Unsupported, "does not have once"):
+            with (
+                self.subTest(new),
+                self.assertRaisesRegex(base.Unsupported, "does not have once"),
+            ):
                 translate("return x;", changed=(stem, old, new))
 
     def test_pinned_in_the_math_core(self):
@@ -604,7 +615,9 @@ class Refusals(unittest.TestCase):
 
     def test_write_of_a_primitive(self):
         """The division by a size writes its limbs, also as the only statement of a loop."""
-        text = translate("for (int i = 0; i < 4; i++) asif_m64_div_size(r, n, 3); return r[0];")
+        text = translate(
+            "for (int i = 0; i < 4; i++) asif_m64_div_size(r, n, 3); return r[0];"
+        )
         self.assertIn("let r := loop (fun k r =>", text)
 
     def test_fresh_name(self):

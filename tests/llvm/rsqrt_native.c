@@ -14,7 +14,7 @@ int opt_rsqrt_f64_lt(double x) { return (1.0  / sqrt(x))  <  0.1;  }
 #else
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -31,18 +31,13 @@ extern int opt_rsqrt_f64_lt(double x);
 
 static inline float u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 
-typedef struct {
-    uint32_t start, count;
-    uint64_t diffs;
-    uint32_t first_bad;
-} Arg;
-
 static void *sweep(void *p) {
-    Arg *A = (Arg *)p;
+    SweepJob *j = p;
+    uint64_t next = j->start;
     uint64_t d = 0;
     uint32_t bad = 0;
-    for (uint64_t k = 0; k < A->count; k++) {
-        uint32_t u = (uint32_t)(A->start + k);
+    for (uint64_t i = j->start; i < j->end; ++i) {
+        uint32_t u = (uint32_t)i;
         volatile float vx = u2f(u);
         float x = vx;
         float r = 1.0f / sqrtf(x);
@@ -55,52 +50,40 @@ static void *sweep(void *p) {
             if (d == 0) bad = u;
             d++;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
-    A->diffs = d;
-    A->first_bad = bad;
+    j->completed = next - j->start;
+    j->errs = d;
+    j->first_u = bad;
     return NULL;
 }
 
 int main(void) {
     /* Exhaustive all 2^32 binary32 sweep across 6 predicates (25.77B checks) */
-    enum { NT = 16 };
-    SweepThread th[NT];
-    Arg args[NT];
-    uint32_t chunk = (uint32_t)(1u << 28);
-    for (int t = 0; t < NT; t++) {
-        args[t].start = (uint32_t)t * chunk;
-        args[t].count = chunk;
-        args[t].diffs = 0;
-        args[t].first_bad = 0;
-        sweep_start(&th[t], sweep, &args[t]);
-    }
-    uint64_t diffs = 0;
-    uint32_t bad = 0;
-    for (int t = 0; t < NT; t++) {
-        sweep_join(&th[t]);
-        if (args[t].diffs && diffs == 0) bad = args[t].first_bad;
-        diffs += args[t].diffs;
-    }
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, sweep);
     /* Binary64 edge cases including -0.0, +0.0, 99.99999999999999, 100.0, 100.00000000000001, NaN, ±Inf */
     const double dtests[] = {
         -INFINITY, -100.0, -1e-300, -0.0, 0.0, 1e-320, 99.99999999999997,
         99.99999999999999, 100.0, 100.00000000000001, 100.00000000000003,
         1e300, INFINITY, NAN
     };
-    uint64_t d64_diffs = 0;
+    size_t checked = 0;
     for (size_t i = 0; i < sizeof(dtests) / sizeof(dtests[0]); i++) {
         volatile double vx = dtests[i];
         double x = vx;
         double r = 1.0 / sqrt(x);
-        if (opt_rsqrt_f64_lt(x) != (r < 0.1)) d64_diffs++;
+        if (opt_rsqrt_f64_lt(x) != (r < 0.1)) {
+            fprintf(stderr, "rsqrt-native binary64 mismatch at %a\n", x);
+            return 1;
+        }
+        ++checked;
     }
-    printf("as-if-rsqrt LLVM 23 native check: f32 all-2^32 x 6 preds = %llu/25769803776 diffs "
-           "| f64 edges = %llu/14 diffs\n",
-           (unsigned long long)diffs, (unsigned long long)d64_diffs);
-    if (diffs || d64_diffs) {
-        fprintf(stderr, "FATAL: mismatch at f32=0x%08x!\n", bad);
+    if (checked != 14)
         return 1;
-    }
+    sweep_report("rsqrt-native", jobs, inputs, 6);
+    printf("LLVM sweep rsqrt-native binary64 edges=%zu\n", checked);
     return 0;
 }
 #endif

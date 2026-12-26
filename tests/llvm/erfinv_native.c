@@ -1,7 +1,8 @@
 /* Compare 10 predicates compiled with the pass `as-if-erfinv` (llvm/ErfInv.h) on every
  * binary32 input with the scalar as_if_erfinvf_cr and as_if_normcdfinvf_cr. This tests the
  * pass, not the accuracy of the scalar reference. Covers erfinvf on [-1, 1] and
- * normcdfinvf / ndtrif on [0, 1] with their poles. Then time them.
+ * normcdfinvf / ndtrif on [0, 1] with their poles.
+ * A fixed sample checks array counts against local scalar predicates.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -34,11 +35,10 @@ __attribute__((noinline)) int k_bench_ni_asif(const float *a, int n) {
 
 #else
 
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../kernels/x86_64/math_core_cr.h"
 
@@ -55,21 +55,9 @@ extern int k_ni_not_ge_1(float p);
 extern int k_bench_ei_asif(const float *a, int n);
 extern int k_bench_ni_asif(const float *a, int n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
-}
-
-typedef struct { uint64_t start, end, errs; uint32_t first_u; int first_k; } Job;
-
 static void *worker(void *arg) {
-    Job *j = (Job *)arg;
+    SweepJob *j = arg;
+    uint64_t next = j->start;
     uint64_t errs = 0;
     const float pinf = __builtin_inff();
     for (uint64_t u = j->start; u < j->end; ++u) {
@@ -95,46 +83,25 @@ static void *worker(void *arg) {
             }
             ++errs;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
+    j->completed = next - j->start;
     j->errs = errs;
     return NULL;
 }
 
-__attribute__((noinline)) static int bench_ei_cr(const float *a, int n) {
+static int count_ei_cr(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (as_if_erfinvf_cr(a[i]) > 1.0f); return c;
 }
-__attribute__((noinline)) static int bench_ni_cr(const float *a, int n) {
+static int count_ni_cr(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (as_if_normcdfinvf_cr(a[i]) > 1.96f); return c;
 }
 
-int main(void) {
-    enum { NT = 16 };
-    SweepThread th[NT]; Job jobs[NT];
-    uint64_t chunk = (1ULL << 32) / NT;
-    uint64_t t0 = now_ns();
-    for (int t = 0; t < NT; ++t) {
-        jobs[t].start = (uint64_t)t * chunk;
-        jobs[t].end   = (uint64_t)(t + 1) * chunk;
-        jobs[t].errs  = 0;
-        sweep_start(&th[t], worker, &jobs[t]);
-    }
-    uint64_t total_errs = 0;
-    for (int t = 0; t < NT; ++t) {
-        sweep_join(&th[t]);
-        if (jobs[t].errs && total_errs == 0) {
-            fprintf(stderr, "FAIL: first diff at u=0x%08x kernel=%d\n",
-                    jobs[t].first_u, jobs[t].first_k);
-        }
-        total_errs += jobs[t].errs;
-    }
-    double sweep_s = (double)(now_ns() - t0) / 1e9;
-    printf("erfinv-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)total_errs, sweep_s, total_errs == 0 ? "PASS" : "FAIL");
-    if (total_errs != 0) return 1;
-
-    enum { N = 1048576, TRIALS = 15 };
-    float *buf_e = (float *)aligned_alloc(64, N * sizeof(float));
-    float *buf_n = (float *)aligned_alloc(64, N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 1048576 };
+    _Alignas(64) static float buf_e[N];
+    _Alignas(64) static float buf_n[N];
     uint32_t rng = 0xe4f10001u;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
@@ -142,23 +109,19 @@ int main(void) {
         rng = rng * 1664525u + 1013904223u;
         buf_n[i] = 0.0001f + (0.9998f * (float)(rng >> 8) / 16777216.0f);
     }
-    double te_as[TRIALS], te_cr[TRIALS], tn_as[TRIALS], tn_cr[TRIALS];
-    volatile int ce = 0, cn = 0;
-    for (int tr = 0; tr < TRIALS; ++tr) {
-        uint64_t a0 = now_ns(); ce = k_bench_ei_asif(buf_e, N); te_as[tr] = (double)(now_ns() - a0) / (double)N;
-        uint64_t b0 = now_ns(); ce = bench_ei_cr(buf_e, N);     te_cr[tr] = (double)(now_ns() - b0) / (double)N;
-        uint64_t c0 = now_ns(); cn = k_bench_ni_asif(buf_n, N); tn_as[tr] = (double)(now_ns() - c0) / (double)N;
-        uint64_t d0 = now_ns(); cn = bench_ni_cr(buf_n, N);     tn_cr[tr] = (double)(now_ns() - d0) / (double)N;
-    }
-    qsort(te_as, TRIALS, sizeof(double), cmp_double);
-    qsort(te_cr, TRIALS, sizeof(double), cmp_double);
-    qsort(tn_as, TRIALS, sizeof(double), cmp_double);
-    qsort(tn_cr, TRIALS, sizeof(double), cmp_double);
-    printf("  bench erfinvf(x)>1.0f     : as-if=%.4f ns/el vs cr_scalar=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           te_as[TRIALS / 2], te_cr[TRIALS / 2], te_cr[TRIALS / 2] / te_as[TRIALS / 2], (int)ce);
-    printf("  bench normcdfinvf(p)>1.96f: as-if=%.4f ns/el vs cr_scalar=%.4f ns/el (%.2fx speedup, count=%d)\n",
-           tn_as[TRIALS / 2], tn_cr[TRIALS / 2], tn_cr[TRIALS / 2] / tn_as[TRIALS / 2], (int)cn);
-    free(buf_e); free(buf_n);
+
+    sweep_count("k_bench_ei_asif", "count_ei_cr",
+                k_bench_ei_asif(buf_e, N), count_ei_cr(buf_e, N), N);
+    sweep_count("k_bench_ni_asif", "count_ni_cr",
+                k_bench_ni_asif(buf_n, N), count_ni_cr(buf_n, N), N);
+}
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("erfinv-native", jobs, inputs, 10);
     return 0;
 }
+
 #endif

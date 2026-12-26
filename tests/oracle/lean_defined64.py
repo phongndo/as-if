@@ -127,10 +127,14 @@ REVIEWED = {
     "asif_m64_rsqrt_guess": (["(dfma (dmul 0x3fe0000000000000#64 y) e y)"], GUESS),
     "asif_m64_hypot_guess": (["(dadd r 0x4330000000000000#64)", "r"], GUESS),
     # These two do see a NaN. The tests in tests/kernels/math64 have some of both signs.
-    "as_if_hypotf_cr": (["r"], "a NaN of either sign has a code above that of the infinity, and"
-                        " what follows this test does not read r"),
-    "as_if_fmaf_cr": (["s.hi"], "s.lo is a NaN with s.hi, so the test for it fails whatever the"
-                      " code is, and the result is a NaN"),
+    "as_if_hypotf_cr": (
+        ["r"],
+        ("a NaN of either sign has a code above that of the infinity, and"
+         " what follows this test does not read r")),
+    "as_if_fmaf_cr": (
+        ["s.hi"],
+        ("s.lo is a NaN with s.hi, so the test for it fails whatever the"
+         " code is, and the result is a NaN")),
     "as_if_fmodf_cr": (["(d2f r)"], "a product of an integer below 2^24 and a power of two"),
     "as_if_atan2f_cr": (
         ["(d2f (dmul d 0x3feffffffffffff0#64))", "(d2f (dmul d 0x3ff0000000000008#64))",
@@ -149,8 +153,9 @@ REVIEWED = {
     "as_if_log_cr": (["y.hi", "y.lo"], SLOW),
     "as_if_log2_cr": (["z.hi", "lo"], SLOW),
     "as_if_log10_cr": (["z.hi", "lo"], SLOW),
-    "asif_m64_log1p_dd": (["(asif_m64_two_sum 0x3ff0000000000000#64 x)"], "x is above -1 and below"
-                          " 2^800"),
+    "asif_m64_log1p_dd": (
+        ["(asif_m64_two_sum 0x3ff0000000000000#64 x)"],
+        "x is above -1 and below 2^800"),
     "asif_m64_acosh_core": (
         ["(asif_m64_dd_add (Sdd.mk x 0x0000000000000000#64) (asif_m64_dd_sqrt p))"],
         "x is above 1 and small enough for its square"),
@@ -185,13 +190,17 @@ def both(needs, tail):
     """The conditions, and then the lines of `tail`. No lines stand for `true`."""
     needs = list(dict.fromkeys(needs))
     if not tail:
-        return [f"{n}{' &&' if i + 1 < len(needs) else ''}" for i, n in enumerate(needs)]
+        return [
+            f"{n}{' &&' if i + 1 < len(needs) else ''}" for i, n in enumerate(needs)
+        ]
     return [*(f"{n} &&" for n in needs), *tail]
 
 
 def followed(lines, tail):
     """The same for conditions that are more than one line."""
-    return [*lines[:-1], f"{lines[-1]} &&", *tail] if lines and tail else [*lines, *tail]
+    return (
+        [*lines[:-1], f"{lines[-1]} &&", *tail] if lines and tail else [*lines, *tail]
+    )
 
 
 def length(node):
@@ -254,14 +263,22 @@ class Defined:
                 # The term is `(d2i32 x)` or `(d2i64 x)`.
                 fn, x = self.term(node)[1:-1].split(" ", 1)
                 return [*inside(), f"({FITS[fn]} {x})"]
-            if node["castKind"] not in ("IntegralCast", "IntegralToFloating", "FloatingCast"):
+            if node["castKind"] not in (
+                "IntegralCast",
+                "IntegralToFloating",
+                "FloatingCast",
+            ):
                 self.refuse(node, f"cast {node['castKind']}")
             if node["castKind"] == "FloatingCast" and ctype(node) == "float":
                 self.all.annex = True
             return inside()
         if kind == "UnaryOperator" and node["opcode"] in ("-", "~", "!"):
             a = kids(node)[0]
-            if node["opcode"] == "-" and ctype(node) in core64.SIGNED and value(a) is None:
+            if (
+                node["opcode"] == "-"
+                and ctype(node) in core64.SIGNED
+                and value(a) is None
+            ):
                 return [*inside(), f"(!(BitVec.negOverflow {self.term(a)}))"]
             return inside()
         if kind == "BinaryOperator":
@@ -294,8 +311,12 @@ class Defined:
         if fn in (core64.MEMORY, core64.FREE):
             return needs
         if fn == core64.BY_SIZE:
-            r, n, d = self.term(args[0]), *(self.text_of(self.f.size, a) for a in args[1:])
-            return [*needs, f"(asif_m64_div_limb_defined {r} {n} (BitVec.ofNat 64 {d}))"]
+            r, n, d = (
+                self.term(args[0]),
+                *(self.text_of(self.f.size, a) for a in args[1:]),
+            )
+            # The "limbs over a size" mutation in test_lean_defined64.py matches this line.
+            return [*needs, f"(asif_m64_div_limb_defined {r} {n} (BitVec.ofNat 64 {d}))"]  # fmt: skip
         if fn not in self.f.core.functions:
             self.refuse(node, f"call of {fn}")
             return needs
@@ -340,7 +361,9 @@ class Defined:
             return needs if literal else [*needs, f"({self.term(b)} != 0#{width})"]
         if op in OVERFLOW:
             if signed:
-                needs.append(f"(!(BitVec.{OVERFLOW[op]} {self.term(a)} {self.term(b)}))")
+                needs.append(
+                    f"(!(BitVec.{OVERFLOW[op]} {self.term(a)} {self.term(b)}))"
+                )
             return needs
         if op not in ("&", "|", "^"):
             self.refuse(node, f"operator {op}")
@@ -366,7 +389,11 @@ class Defined:
             found = strip(kids(kids(node)[0])[0])
         if kind == "BinaryOperator" and node["opcode"] == "=":
             found = strip(kids(node)[1])
-        if found and found["kind"] == "CallExpr" and self.f.callee(found) == core64.MORE:
+        if (
+            found
+            and found["kind"] == "CallExpr"
+            and self.f.callee(found) == core64.MORE
+        ):
             return kids(found)[1]
         return None
 
@@ -387,7 +414,11 @@ class Defined:
             a = kids(node)[0]
             if self.f.sized(a):
                 v = self.text_of(self.f.size, a)
-                return [f"(inSize ({v} + 1))" if node["opcode"] == "++" else f"(Nat.ble 1 {v})"]
+                return [
+                    f"(inSize ({v} + 1))"
+                    if node["opcode"] == "++"
+                    else f"(Nat.ble 1 {v})"
+                ]
             if ctype(a) in core64.SIGNED:
                 fn = OVERFLOW[node["opcode"][0]]
                 one = f"1#{core64.WIDTH[ctype(a)]}"
@@ -411,7 +442,7 @@ class Defined:
         simple = self.simple(node)
         if simple is not None:
             after = self.block(tail, rest)
-            lines = [*self.f.block([node], lambda: []), *after] if after else []
+            lines = [*self.f.block([node], list), *after] if after else []
             if lines and (n := self.doubled(node)) is not None:
                 stop = f"cond (stops {self.text_of(self.f.size, n)})"
                 lines = [stop, *base.paren(["true"]), *base.paren(lines)]
@@ -448,7 +479,7 @@ class Defined:
         yes, no = self.f.body(parts[1]), self.f.body(parts[2]) if len(parts) > 2 else []
         after = lambda: self.block(tail, rest)
         leaves = self.f.returns(node)[0]
-        inner = after if leaves else lambda: []
+        inner = after if leaves else list
         a, b = self.block(yes, inner), self.block(no, inner)
         lines = [f"cond {c}", *base.paren(a or ["true"]), *base.paren(b or ["true"])]
         if not a and not b:
@@ -456,7 +487,7 @@ class Defined:
         if not leaves:
             follow = after()
             if follow:
-                follow = [*self.f.block([node], lambda: []), *follow]
+                follow = [*self.f.block([node], list), *follow]
             if lines and follow:
                 lines = ["(" + lines[0], *lines[1:-1], lines[-1] + ") &&"]
             lines += follow
@@ -478,14 +509,16 @@ class Defined:
         # The counter stays between its bounds, so moving it does not overflow.
         if test["opcode"] not in ("<", ">"):
             self.refuse(node, "loop with an inclusive end")
-        written = self.f.block([node], lambda: [])
+        written = self.f.block([node], list)
         state = base.pack(self.f.writes(body, [kids(init)[0]["name"]]))
         if written[0] != f"let {state} := loop (fun k {state} =>" or not (
             written[-1].startswith("  ) ") and written[-1].endswith(f" {state}")
         ):
             fail(node, "loop")
-        lines = both([*self.needs(kids(kids(init)[0])[0]), *self.needs(kids(test)[1])], [])
-        each = self.block(self.f.body(body), lambda: [])
+        lines = both(
+            [*self.needs(kids(kids(init)[0])[0]), *self.needs(kids(test)[1])], []
+        )
+        each = self.block(self.f.body(body), list)
         after = self.block(tail, rest)
         if each:
             lines = both(lines, [
@@ -501,19 +534,22 @@ class Defined:
         """The conditions of the test and of the body, for the steps that run within `fuel`."""
         test, body = kids(node)
         self.steady(node)
-        written = self.f.while_loop(node, [], lambda: [])
+        written = self.f.while_loop(node, [], list)
         end = written.index("| none => none")
         state = base.pack(self.f.writes(body))
         given = f"(fun {state} =>"
         head = f"match whileM {given} "
-        if not written[0].startswith(head) or written[end - 1] != f"  ) fuel {state} with":
+        if (
+            not written[0].startswith(head)
+            or written[end - 1] != f"  ) fuel {state} with"
+        ):
             fail(node, "loop")
-        test_d, each = both(self.needs(test), []), self.block(self.f.body(body), lambda: [])
+        test_d, each = both(self.needs(test), []), self.block(self.f.body(body), list)
         after = self.block(tail, rest)
         lines = []
         if test_d or each:
             lines = [
-                f"whileD {given} {written[0][len(head):].removesuffix(f' {given}')} {given}",
+                f"whileD {given} {written[0][len(head) :].removesuffix(f' {given}')} {given}",
                 *base.indent(test_d or ["true"], 2),
                 f"  ) {given}",
                 *written[1 : end - 1],
@@ -521,7 +557,12 @@ class Defined:
                 *base.indent(each or ["true"], 2),
                 f"  ) fuel {state}",
             ]
-        go = [*written[:end], "| none => true", f"| some {state} =>", *base.indent(after)]
+        go = [
+            *written[:end],
+            "| none => true",
+            f"| some {state} =>",
+            *base.indent(after),
+        ]
         return followed(lines, go if after else [])
 
     def forever(self, node):
@@ -532,7 +573,7 @@ class Defined:
         end = next(i for i, line in enumerate(written) if line.startswith("  ) "))
         given = written[0].removeprefix("searchM ")
         v = base.name(kids(init)[0]["name"])
-        each = self.block(self.f.body(body), lambda: [])
+        each = self.block(self.f.body(body), list)
         # `go` stands for the steps after this one.
         move = self.block([step], lambda: [f"go {v}"])
         lines = [
@@ -544,7 +585,10 @@ class Defined:
             *base.indent(move, 2),
             written[-1],
         ]
-        return both(self.needs(kids(kids(init)[0])[0]), lines if each or self.simple(step) else [])
+        return both(
+            self.needs(kids(kids(init)[0])[0]),
+            lines if each or self.simple(step) else [],
+        )
 
 
 class Bits:
@@ -557,7 +601,9 @@ class Bits:
         """The parameters whose bits a function takes, and the computed numbers."""
         if f.name not in self.known:
             code = next(c for c in kids(f.node) if c["kind"] == "CompoundStmt")
-            moved = {v for n in base.walk(code) if n["kind"] in WRITES for v in f.writes(n)}
+            moved = {
+                v for n in base.walk(code) if n["kind"] in WRITES for v in f.writes(n)
+            }
             self.known[f.name] = found = (set(), [])
             self.visit(f, code, moved, frozenset(), found)
         return self.known[f.name]
@@ -567,7 +613,9 @@ class Bits:
         kind, parts = node["kind"], kids(node)
         if kind in ("IfStmt", "ConditionalOperator"):
             self.visit(f, parts[0], moved, numbers, found)
-            self.visit(f, parts[1], moved, numbers | (self.compared(parts[0]) - moved), found)
+            self.visit(
+                f, parts[1], moved, numbers | (self.compared(parts[0]) - moved), found
+            )
             parts = parts[2:]
         if kind == "CallExpr":
             fn, args = f.callee(node), parts[1:]
@@ -596,7 +644,9 @@ class Bits:
         # A comparison with a NaN is true only for `!=`.
         if test["opcode"] not in COMPARE or test["opcode"] == "!=":
             return set()
-        return {base.variable(c) for c in kids(test) if ctype(c) in ("float", "double")} - {None}
+        return {
+            base.variable(c) for c in kids(test) if ctype(c) in ("float", "double")
+        } - {None}
 
     def take(self, f, node, moved, numbers, found):
         node = of = strip(node)
@@ -605,7 +655,10 @@ class Bits:
         v = base.variable(of)
         if v in {p["name"] for p in f.params} - moved and v not in numbers:
             found[0].add(v)
-        elif node["kind"] == "CallExpr" and f.callee(node) in ("asif_m64_u2d", "asif_m64_u2f"):
+        elif node["kind"] == "CallExpr" and f.callee(node) in (
+            "asif_m64_u2d",
+            "asif_m64_u2f",
+        ):
             pass  # Only copies the bits of an integer.
         elif node["kind"] == "FloatingLiteral" or self.entry(node):
             pass
@@ -626,10 +679,12 @@ class All:
             f.text()
             computed = self.bits.read(f)[1]
             if sorted(computed) != sorted(REVIEWED.get(f.name, ([],))[0]):
-                fail(f.node, f"bits of a computed number that could be a NaN: {computed}")
+                fail(
+                    f.node, f"bits of a computed number that could be a NaN: {computed}"
+                )
             f.fresh = 0
             code = next(c for c in kids(f.node) if c["kind"] == "CompoundStmt")
-            self.known[f.name] = f.words(self.kind(f, self).block(kids(code), lambda: []))
+            self.known[f.name] = f.words(self.kind(f, self).block(kids(code), list))
         return self.known[f.name]
 
     def text(self):
@@ -650,14 +705,16 @@ class All:
                 given = ["(fuel : Nat)", *given]
             functions += [f"def {f.name}_defined {' '.join(given)} : Bool :=",
                           *base.indent(lines), ""]  # fmt: skip
-        note = base.wrap(f"No operation of these functions needs a condition: {', '.join(plain)}.")
+        note = base.wrap(
+            f"No operation of these functions needs a condition: {', '.join(plain)}."
+        )
         return "\n".join([
             "import AsIf.Math64.DefinedC",
             f"import AsIf.Math64.Source.{header.module}",
             *(f"import AsIf.Math64.Defined.{core64.module(u)}" for u in header.uses if u in STEMS),
             "",
-            "/-! Written by `tests/oracle/lean_defined64.py` from "
-            f"`kernels/math64/{header.stem}.h`. Do not edit.",
+            ("/-! Written by `tests/oracle/lean_defined64.py` from "
+             f"`kernels/math64/{header.stem}.h`. Do not edit."),
             *([""] + [line.strip() for line in note] if plain else []),
             *(["", "A `double` outside the range of `float` rounds as in Annex F of C11."]
               if self.annex else []),
@@ -702,7 +759,11 @@ def main():
             core = core64.Core(header, tree)
             texts[OUTPUT / f"{header.module}.lean"] = All(core).text()
             seen |= {*core.functions}
-            for f in (core.functions[n["name"]] for n in core.order if n["kind"] == "FunctionDecl"):
+            for f in (
+                core.functions[n["name"]]
+                for n in core.order
+                if n["kind"] == "FunctionDecl"
+            ):
                 for n in base.walk(f.node):
                     if n["kind"] == "CallExpr":
                         calls.setdefault(f.callee(n), []).append(f.name)
@@ -717,9 +778,13 @@ def main():
         if not path.is_file() or path.read_text() != text:
             sys.exit(f"{path.name}: the conditions are not those of the C source.")
     if tracked - set(texts):
-        sys.exit(f"modules without a header: {sorted(p.name for p in tracked - set(texts))}")
+        sys.exit(
+            f"modules without a header: {sorted(p.name for p in tracked - set(texts))}"
+        )
     if stale := {*REVIEWED} - seen:
-        sys.exit(f"REVIEWED has functions that do not exist: {', '.join(sorted(stale))}")
+        sys.exit(
+            f"REVIEWED has functions that do not exist: {', '.join(sorted(stale))}"
+        )
     now = {f: callers(calls, f) for f in REVIEWED if not f.startswith("as_if_")}
     if new := {*now.items()} ^ {*CALLERS.items()}:
         sys.exit(f"CALLERS is not what the headers have: {sorted(new)}")

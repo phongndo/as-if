@@ -2,7 +2,8 @@
 
 Run from the repository root in the cross shell (nix develop .#cross).
 Each leaf is then rebuilt with one arithmetic instruction changed. The
-driver must blame that leaf and no other.
+driver must blame that leaf and no other. Use --test to check the result
+reader and both mutation plans without a cross compiler or QEMU.
 """
 
 import os
@@ -13,7 +14,24 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 OUT = Path("build/cross/leaves")
-LEAVES = 41
+# The C driver's LEAVES(X) table, then its three specialized probes.
+LEAVES = set(
+    re.findall(r"\bX\((\w+), \d+, [01]\)", Path("tests/cross/leaves.c").read_text())
+)
+LEAVES.update({"quantdot", "packed_gemm", "hypot_lt"})
+if len(LEAVES) != 41:
+    raise ValueError("unexpected leaf inventory in tests/cross/leaves.c")
+
+# The remaining ELF symbols are as_if_NAME_neon_loop or as_if_NAME_rvv_step.
+ALIASES = {
+    "rvv_dot2_step": "dot2",
+    "arm64_sdot_block32": "quantdot",
+    "rvv_quantdot_block32": "quantdot",
+    "arm64_sdot_gemm_2x2_block32": "packed_gemm",
+    "rvv_gemm_2x2_block32": "packed_gemm",
+    "hypotf_lt_block4": "hypot_lt",
+    "hypotf_lt_rvv": "hypot_lt",
+}
 COMMON = [
     "-O2",
     "-Wall",
@@ -72,7 +90,6 @@ TARGETS = {
         },
     },
 }
-CC = subprocess.check_output(["clang", "-print-prog-name=clang"], text=True).strip()
 
 
 def run(*args):
@@ -87,36 +104,95 @@ def link(arch, name, objects):
     return exe
 
 
-def execute(arch, cpu, exe):
+def report(where, output, status, expected=None):
+    """Require every driver label exactly once, and only the expected failure."""
+    seen, bad = set(), set()
+    for line in output.splitlines():
+        match = re.fullmatch(r"(\w+) ([0-9a-f]{8})", line)
+        if not match or match[1] in seen or match[1] not in LEAVES:
+            raise ValueError(f"{where}: invalid or repeated row: {line!r}")
+        seen.add(match[1])
+        if int(match[2], 16):
+            bad.add(match[1])
+    if seen != LEAVES:
+        raise ValueError(f"{where}: missing rows: {sorted(LEAVES - seen)}")
+    if status != int(bool(bad)):
+        raise ValueError(f"{where}: exit status {status} disagrees with {sorted(bad)}")
+    wanted = {expected} if expected else set()
+    if bad != wanted:
+        raise ValueError(f"{where}: blamed {sorted(bad)}, expected {sorted(wanted)}")
+
+
+def check_reports():
+    """Negative controls need no cross compiler or emulator."""
+    clean = "".join(f"{name} 00000000\n" for name in sorted(LEAVES))
+    changed = clean.replace("rmsnorm_sq 00000000", "rmsnorm_sq 00000001")
+    expected = "rmsnorm_sq"
+    report("clean", clean, 0)
+    report("mutant", changed, 1, expected)
+    for what, rows, status in (
+        ("unknown label", changed.replace("dot2 ", "other "), 1),
+        ("duplicate", changed.replace("dot2 ", "quantdot "), 1),
+        ("missing", changed.replace("dot2 00000000\n", ""), 1),
+        ("wrong status", changed, 0),
+        ("no mismatch", clean, 0),
+        (
+            "other leaf in the same file",
+            clean.replace("rmsnorm_scale 00000000", "rmsnorm_scale 00000001"),
+            1,
+        ),
+        ("two mismatches", changed.replace("dot2 00000000", "dot2 00000001"), 1),
+    ):
+        try:
+            report(what, rows, status, expected)
+        except ValueError:
+            continue
+        raise ValueError(f"accepted a bad report: {what}")
+
+
+def execute(arch, cpu, exe, expected=None):
     done = subprocess.run(
         [f"qemu-{arch}", "-cpu", cpu, exe], capture_output=True, text=True, check=False
     )
-    rows = [line.split() for line in done.stdout.splitlines()]
-    result = {name: int(count, 16) for name, count in rows}
-    if (
-        len(rows) != LEAVES
-        or len(result) != LEAVES
-        or done.returncode != any(result.values())
-    ):
-        raise ValueError(
-            f"incomplete {arch} run: {done.returncode} {done.stdout} {done.stderr}"
-        )
-    return {name for name, count in result.items() if count}
+    try:
+        report(f"{exe} ({cpu})", done.stdout, done.returncode, expected)
+    except ValueError as error:
+        if done.stderr:
+            error.add_note(done.stderr)
+        raise
 
 
 def mutants(source, swap):
+    # One file may hold two leaves. Follow the ELF labels of the Linux
+    # build, ignoring local branches and the alternate Darwin spellings.
     lines = source.read_text().splitlines(keepends=True)
+    label = None
     for i, line in enumerate(lines):
+        if entry := re.match(r"^as_if_(\w+):", line):
+            name = entry[1]
+            label = ALIASES.get(name, re.sub(r"_(neon_loop|rvv_step)$", "", name))
         match = re.match(r"\s*([\w.]+)\s", line)
         if match and match[1] in swap:
+            if label not in LEAVES:
+                raise ValueError(f"{source}:{i + 1}: no driver for {label}")
             changed = line.replace(match[1], swap[match[1]], 1)
-            yield i + 1, match[1], "".join([*lines[:i], changed, *lines[i + 1 :]])
+            yield i + 1, label, "".join([*lines[:i], changed, *lines[i + 1 :]])
+
+
+def mutations(plan):
+    jobs = [(s, m) for s in plan["sources"] for m in mutants(s, plan["swap"])]
+    covered = {name for _, (_, name, _) in jobs}
+    if covered != LEAVES:
+        raise ValueError(f"leaves with no mutant: {sorted(LEAVES - covered)}")
+    return jobs
 
 
 def check(arch, plan):
+    jobs = mutations(plan)
+    cc = subprocess.check_output(["clang", "-print-prog-name=clang"], text=True).strip()
     flags = plan["flags"].split()
     run(
-        CC,
+        cc,
         *flags,
         *COMMON,
         "-c",
@@ -127,37 +203,36 @@ def check(arch, plan):
     objects = {}
     for source in plan["sources"]:
         objects[source] = OUT / f"{arch}-{source.stem}.o"
-        run(CC, *flags, "-c", source, "-o", objects[source])
+        run(cc, *flags, "-c", source, "-o", objects[source])
     exe = link(arch, "leaves", objects.values())
     for cpu in plan["cpus"]:
-        if bad := execute(arch, cpu, exe):
-            raise ValueError(f"{arch} {cpu} differs from scalar C: {sorted(bad)}")
+        execute(arch, cpu, exe)
 
     def mutate(job):
-        source, (line, op, text) = job
+        source, (line, label, text) = job
         name = f"{source.stem}-{line}"
         path = OUT / f"{arch}-{name}.S"
         path.write_text(text)
-        run(CC, *flags, "-c", path, "-o", path.with_suffix(".o"))
+        run(cc, *flags, "-c", path, "-o", path.with_suffix(".o"))
         others = [o for s, o in objects.items() if s != source]
-        found = execute(
-            arch, plan["cpus"][0], link(arch, name, [*others, path.with_suffix(".o")])
-        )
-        return f"{source}:{line} {op}", found
+        changed = link(arch, name, [*others, path.with_suffix(".o")])
+        execute(arch, plan["cpus"][0], changed, label)
 
-    jobs = [(s, m) for s in plan["sources"] for m in mutants(s, plan["swap"])]
-    if {s for s, _ in jobs} != set(plan["sources"]):
-        raise ValueError("a leaf has no mutant")
     with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
-        for where, found in pool.map(mutate, jobs):
-            if len(found) != 1:
-                raise ValueError(f"mutation at {where} blamed {sorted(found)}")
+        list(pool.map(mutate, jobs))
     print(
-        f"{arch}: {LEAVES} leaves match scalar C on {len(plan['cpus'])} CPU models, {len(jobs)} mutants rejected"
+        f"{arch}: {len(LEAVES)} leaves match scalar C on {len(plan['cpus'])} CPU models, {len(jobs)} mutants rejected"
     )
 
 
 def main():
+    check_reports()
+    if sys.argv[1:] == ["--test"]:
+        for arch, plan in TARGETS.items():
+            print(
+                f"{arch}: {len(LEAVES)} leaves, {len(mutations(plan))} mutations planned"
+            )
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     for arch in sys.argv[1:] or TARGETS:
         check(arch, TARGETS[arch])

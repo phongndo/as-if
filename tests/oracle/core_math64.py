@@ -21,8 +21,31 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 UNARY64 = [
-    *["cbrt", "rsqrt", "exp2", "exp", "exp10", "expm1", "log2", "log", "log10", "log1p"],
-    *["sinpi", "cospi", "tanpi", "sin", "cos", "tan", "asinpi", "acospi", "atanpi", "asin", "acos"],
+    *[
+        "cbrt",
+        "rsqrt",
+        "exp2",
+        "exp",
+        "exp10",
+        "expm1",
+        "log2",
+        "log",
+        "log10",
+        "log1p",
+    ],
+    *[
+        "sinpi",
+        "cospi",
+        "tanpi",
+        "sin",
+        "cos",
+        "tan",
+        "asinpi",
+        "acospi",
+        "atanpi",
+        "asin",
+        "acos",
+    ],
     *["atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh"],
 ]
 BINARY64 = ["hypot", "atan2", "pow"]
@@ -37,13 +60,28 @@ def source(name, checkout):
 
 
 def build(name, checkout, work):
-    kind = "BINARY32" if name in BINARY32 else "BINARY64" if name in BINARY64 else "UNARY64"
+    kind = (
+        "BINARY32"
+        if name in BINARY32
+        else "BINARY64"
+        if name in BINARY64
+        else "UNARY64"
+    )
     macros = [f"-DNAME={name}", f"-D{kind}", f'-DHEADER="kernels/math64/{name}.h"']
     ours, theirs = str(work / f"{name}-0.o"), str(work / f"{name}-1.o")
     # Nix's compiler wrapper drops -march=native without this.
     env = {k: v for k, v in os.environ.items() if k != "NIX_ENFORCE_NO_NATIVE"}
     for command in (
-        ["-std=c11", "-Wall", *macros, f"-I{ROOT}", "-c", HERE / "core_math64.c", "-o", ours],
+        [
+            "-std=c11",
+            "-Wall",
+            *macros,
+            f"-I{ROOT}",
+            "-c",
+            HERE / "core_math64.c",
+            "-o",
+            ours,
+        ],
         ["-w", "-c", source(name, checkout), "-o", theirs],
         [ours, theirs, "-lm", "-lpthread", "-o", work / name],
     ):
@@ -61,12 +99,18 @@ def main():
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("-j", type=int, default=os.cpu_count(), help="threads")
     args = parser.parse_args()
-    known = [n for n in UNARY64 + BINARY64 + BINARY32 if (ROOT / f"kernels/math64/{n}.h").exists()]
+    known = [
+        n
+        for n in UNARY64 + BINARY64 + BINARY32
+        if (ROOT / f"kernels/math64/{n}.h").exists()
+    ]
     names = args.names or known
     if set(names) - set(known):
         raise SystemExit(f"unknown: {' '.join(sorted(set(names) - set(known)))}")
     git = ["git", "-C", str(args.checkout), "rev-parse", "HEAD"]
-    head = subprocess.run(git, check=True, capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(
+        git, check=True, capture_output=True, text=True
+    ).stdout.strip()
     print("CORE-MATH", head, flush=True)
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -74,17 +118,31 @@ def main():
             exe = build(name, args.checkout.resolve(), Path(tmp))
 
             def run(inputs, planted, hard, exe=exe):
-                command = [exe, str(args.j), str(inputs), str(args.seed), str(planted), hard]
-                return subprocess.run(command, capture_output=True, text=True, check=False)
+                command = [
+                    exe,
+                    str(args.j),
+                    str(inputs),
+                    str(args.seed),
+                    str(planted),
+                    hard,
+                ]
+                return subprocess.run(
+                    command, capture_output=True, text=True, check=False
+                )
 
             # One wrong bit must be caught before the real run counts.
             control = run(1000, 500, "")
             if control.returncode != 1 or "mismatches=1\n" not in control.stdout:
-                raise SystemExit(f"{name}: the comparison missed a planted error\n{control.stdout}")
-            done = run(args.inputs, args.inputs, source(name, args.checkout).with_suffix(".wc"))
+                raise SystemExit(
+                    f"{name}: the comparison missed a planted error\n{control.stdout}"
+                )
+            done = run(
+                args.inputs, args.inputs, source(name, args.checkout).with_suffix(".wc")
+            )
             print(f"{name} {done.stdout.strip()}", flush=True)
             if done.returncode or not re.search(
-                rf"inputs={args.inputs} listed=[1-9]\d* mismatches=0$", done.stdout.strip()
+                rf"inputs={args.inputs} listed=[1-9]\d* mismatches=0$",
+                done.stdout.strip(),
             ):
                 failed.append(name)
     if failed:

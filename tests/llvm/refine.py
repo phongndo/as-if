@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from refinement_record import check_time, read_rows
 from roots import PLUGIN
 from roots import PREDS as ALL
 
@@ -366,14 +367,15 @@ def settle(name, before, after, seconds, folder, solver, options=()):
 
 
 def verdict(text):
-    counts = {
-        k: int(n)
-        for n, k in re.findall(
-            r"^\s+(\d+) (correct|incorrect|failed-to-prove|Alive2 errors)",
-            text,
-            re.MULTILINE,
-        )
-    }
+    counts = {}
+    for n, key in re.findall(
+        r"^\s+(\d+) (correct|incorrect|failed-to-prove|Alive2 errors)",
+        text,
+        re.MULTILINE,
+    ):
+        if key in counts:
+            raise ValueError(f"duplicate Alive2 summary: {key}")
+        counts[key] = int(n)
     # Alive2 replaces what it does not model, such as an x86 intrinsic, by an unknown call.
     gaps = re.findall(r"^ - (.*)|^WARNING: (.*)", text, re.MULTILINE)
     if gaps:
@@ -447,6 +449,49 @@ SETTLED = ("correct", "incorrect", "declined")
 RETIRED = re.compile(r"(root|divide) (half|float) \w+ [12] loop")
 
 
+def check_record(rows):
+    """Check every solver's report, including rows another solver supersedes."""
+    if not rows:
+        raise ValueError("empty refinement record")
+    bitwuzla = any("obligations" in row for row in rows)
+    for row in rows:
+        check_time(row)
+        name = row.get("query")
+        answer = row.get("verdict")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("missing refinement query")
+        if not isinstance(answer, str) or not (
+            answer in (*SETTLED, "timeout", "memory")
+            or re.fullmatch(r"unknown: \S.*", answer)
+        ):
+            raise ValueError(f"unknown verdict for {name}: {answer!r}")
+        fields = {"query", "verdict", "seconds"}
+        if bitwuzla and answer != "declined":
+            fields.add("obligations")
+        if row.keys() != fields or (answer == "declined" and row["seconds"] != 0):
+            raise ValueError(f"inconsistent refinement record for {name}")
+        if "obligations" not in row:
+            continue
+        found = row["obligations"]
+        # Alive2 can simplify away a violation or stop before writing files.
+        # These records have no normal SMT responses to combine.
+        if found == {"unwritten": "sat"}:
+            expected = "incorrect"
+        elif found == {"unwritten": "timeout"}:
+            expected = "timeout"
+        elif found == {} and answer.startswith("unknown: "):
+            continue
+        else:
+            if not isinstance(found, dict) or found.keys() - (POSSIBLE | REFINES):
+                raise ValueError(f"invalid obligation name for {name}")
+            allowed = ("sat", "unsat", "timeout", "memory", "unknown", "unread")
+            if any(value not in allowed for value in found.values()):
+                raise ValueError(f"invalid solver response for {name}")
+            expected = decide(found)
+        if expected != answer:
+            raise ValueError(f"obligations give {expected}, not {answer} for {name}")
+
+
 def merge(asked, records):
     """One line per query from the records of several solvers.
 
@@ -454,7 +499,10 @@ def merge(asked, records):
     no other. Two verdicts that contradict each other are an error.
     """
     lines = {q.name: [] for q in asked}
+    if not lines or len(lines) != len(asked):
+        raise ValueError("empty or duplicate query plan")
     for rows in records:
+        check_record(rows)
         if len({r["query"] for r in rows}) != len(rows):
             raise ValueError("a record holds one query twice")
         for row in rows:
@@ -477,7 +525,7 @@ def merge(asked, records):
 
 def report(asked, rows):
     """Print what is not proved and a tally. Fail on an unexpected verdict."""
-    if [q.name for q in asked] != [r["query"] for r in rows]:
+    if not asked or [q.name for q in asked] != [r["query"] for r in rows]:
         raise ValueError("the record does not hold the planned queries")
     bad, tally = [], {}
     # A defect that no solver finds must at least be refuted at one fixed input.
@@ -524,12 +572,12 @@ def main(planned, ask, doc):
     )
     args = parser.parse_args()
     asked = [q for q in planned if re.search(args.only, q.name)]
+    if not asked:
+        parser.error("no queries matched")
     if len({q.name for q in asked}) != len(asked):
         raise ValueError("two queries share a name")
     if args.read:
-        records = [
-            [json.loads(r) for r in path.read_text().splitlines()] for path in args.read
-        ]
+        records = [read_rows(path) for path in args.read]
         report(asked, merge(asked, records))
         return
     folder = Path(tempfile.mkdtemp(prefix="refine-", dir="build"))
@@ -538,6 +586,7 @@ def main(planned, ask, doc):
             pool.map(lambda q: ask(q, args.seconds, folder, args.solver), asked)
         )
     print(f"logs in {folder}")
+    check_record(rows)
     if args.write:
         args.write.write_text("".join(json.dumps(r) + "\n" for r in rows))
     report(asked, rows)

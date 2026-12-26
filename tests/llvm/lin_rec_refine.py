@@ -12,16 +12,14 @@ do not end. Start values are always defined.
 Run inside `nix develop .#alive` after `make build/LinRec.so`.
 """
 
-import argparse
-import json
 import re
 import subprocess
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from exact_refine import FLATTEN, classify, limit, opt
+from refinement_record import run_loops
 
 PLUGIN = Path("build/LinRec.so").resolve()
 PASSES = "as-if-lin-rec-small"
@@ -121,7 +119,10 @@ def edit(name, ir):
         new = line
         if name == "weight" and "mul <4 x i8>" in line and "<i8" in line:
             # The weights of 31^3, 31^2, 31 and 1. The first becomes one more.
-            head, first = re.match(r"(.*<i8 )(-?\d+)", line).groups()
+            weight = re.match(r"(.*<i8 )(-?\d+)", line)
+            if not weight:
+                raise ValueError(f"expected a constant vector weight: {line}")
+            head, first = weight.groups()
             new = f"{head}{int(first) + 1}{line[len(head) + len(first) :]}"
         elif name == "start" and re.search(r"mul i8 %linrec\.s\S*, 4$", line):
             new = line[:-1] + "3"
@@ -137,12 +138,15 @@ def edit(name, ir):
             new = re.sub(r"icmp uge i64 .*", "icmp uge i64 4, 1", line)
         elif name == "order" and "icmp ule i64" in line:
             # Forget that the store comes first.
-            end = re.search(r"icmp ule i64 (\S+), ", line)[1]
-            to = next(
-                re.search(r"add i64 (\S+), 1", x)[1]
+            cmp = re.search(r"icmp ule i64 (\S+), ", line)
+            if not cmp:
+                raise ValueError(f"expected an upper bound: {line}")
+            end = cmp[1]
+            [to] = [
+                add[1]
                 for x in lines
-                if f"{end} = add" in x
-            )
+                if f"{end} = add" in x and (add := re.search(r"add i64 (\S+), 1", x))
+            ]
             new = line.replace(f"{end},", f"{to},")
         elif name == "wrap" and (both := re.search(r"and i1 (%\S+), (%\S+)$", line)):
             # Forget that the difference of the addresses wraps.
@@ -287,47 +291,5 @@ def ask(q, seconds):
     return {**q, "answer": answer, "why": why, "seconds": spent}
 
 
-def verdict(rows):
-    want = list(queries())
-    if [{k: r[k] for k in q} for r, q in zip(rows, want)] != want or len(rows) != len(
-        want
-    ):
-        raise SystemExit("record does not match the query list")
-    for r in rows:
-        if r["answer"] != "refuted" if r["defect"] else r["answer"] == "refuted":
-            raise SystemExit(f"failed: {r}")
-    count = {
-        a: sum(r["answer"] == a for r in rows) for a in ("proved", "refuted", "unknown")
-    }
-    print(", ".join(f"{v} {k}" for k, v in count.items()))
-
-
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--seconds", type=int, default=600)
-    p.add_argument("--jobs", type=int, default=6)
-    p.add_argument("--write", type=Path)
-    p.add_argument("--read", type=Path)
-    p.add_argument("--list", action="store_true")
-    a = p.parse_args()
-    if a.list:
-        for q in queries():
-            pair(q)
-            print(json.dumps(q))
-        return
-    if a.read:
-        rows = [json.loads(line) for line in a.read.read_text().splitlines()]
-    else:
-        rows = []
-        out = a.write.open("w") if a.write else None
-        with ThreadPoolExecutor(a.jobs) as pool:
-            for r in pool.map(lambda q: ask(q, a.seconds), queries()):
-                print(json.dumps(r), flush=True)
-                rows.append(r)
-                if out:
-                    print(json.dumps(r), file=out, flush=True)
-    verdict(rows)
-
-
 if __name__ == "__main__":
-    main()
+    run_loops(queries, pair, ask)

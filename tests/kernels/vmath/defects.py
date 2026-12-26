@@ -33,7 +33,8 @@ def bump(table, row, change):
 
 
 def double(x):
-    return (float.fromhex(x) * (1 + 2.0**-40)).hex()
+    changed = float.fromhex(x) * (1 + 2.0**-40)
+    return float(changed).hex()
 
 
 def low_word(x):  # the low half of a double, by 2^12 units in the last place
@@ -49,6 +50,8 @@ def replace(old, new):
     return edit
 
 
+GELU_TIE = "#define VM_GELU_TIE 0x1.0000000000000p-172"
+
 # Instruction set, function, file, description, edit.
 DEFECTS = (
     # The first two are defects that this code once had.
@@ -60,9 +63,9 @@ DEFECTS = (
     ("avx512", "cbrtf", "h", "4/9 for 5/9",
      replace("0x1.1c71c71c71c72p-1", "0x1.c71c71c71c71cp-2")),
     ("avx512", "geluf", "inc", "no tie constant",
-     replace(f"#define VM_GELU_TIE {(2.0**-172).hex()}", "#define VM_GELU_TIE 0.0")),
+     replace(GELU_TIE, "#define VM_GELU_TIE 0.0")),
     ("avx2", "geluf", "inc", "no tie constant",
-     replace(f"#define VM_GELU_TIE {(2.0**-172).hex()}", "#define VM_GELU_TIE 0.0")),
+     replace(GELU_TIE, "#define VM_GELU_TIE 0.0")),
     ("avx2", "softplusf", "h", "NaN bits lost",
      replace("_mm256_max_ps(_mm256_setzero_ps(), x)", "_mm256_max_ps(x, _mm256_setzero_ps())")),
     # A lane that takes the table entry of another one.

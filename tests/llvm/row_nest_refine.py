@@ -15,17 +15,15 @@ be undef, and store them in local arrays first.
 Run inside `nix develop .#alive` after `make build/RowNest.so`.
 """
 
-import argparse
-import json
 import re
 import subprocess
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from exact_refine import classify, limit, opt
 from expand_loops import expand
+from refinement_record import run_loops
 
 PLUGIN = Path("build/RowNest.so").resolve()
 PASSES = "function(as-if-row-nest-small)"
@@ -251,6 +249,8 @@ def nest(q):
     m, n = q["rows"], q["cols"]
     head, term, more, fields = TERMS[q["term"]]
     kind = fields.get("type", "i8")
+    if not isinstance(kind, str):
+        raise TypeError(f"invalid element type: {kind!r}")
     sizes = {"a": m * n}
     if fields.get("twice"):
         term = "  %jj = shl i64 %j, 1\n" + term
@@ -339,46 +339,5 @@ def ask(q, seconds):
     return {**q, "answer": answer, "why": why, "seconds": spent}
 
 
-def verdict(rows):
-    want = list(queries())
-    got = [{k: r[k] for k in q} for r, q in zip(rows, want)]
-    if got != want or len(rows) != len(want):
-        raise SystemExit("record does not match the query list")
-    for r in rows:
-        if r["answer"] != "refuted" if r["defect"] else r["answer"] == "refuted":
-            raise SystemExit(f"failed: {r}")
-    count = {
-        a: sum(r["answer"] == a for r in rows) for a in ("proved", "refuted", "unknown")
-    }
-    print(", ".join(f"{v} {k}" for k, v in count.items()))
-
-
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--seconds", type=int, default=600)
-    p.add_argument("--jobs", type=int, default=6)
-    p.add_argument("--write", type=Path)
-    p.add_argument("--read", type=Path)
-    p.add_argument("--list", action="store_true")
-    a = p.parse_args()
-    if a.list:
-        for q in queries():
-            pair(q)
-            print(json.dumps(q))
-        return
-    if a.read:
-        rows = [json.loads(line) for line in a.read.read_text().splitlines()]
-    else:
-        rows = []
-        out = a.write.open("w") if a.write else None
-        with ThreadPoolExecutor(a.jobs) as pool:
-            for r in pool.map(lambda q: ask(q, a.seconds), queries()):
-                print(json.dumps(r), flush=True)
-                rows.append(r)
-                if out:
-                    print(json.dumps(r), file=out, flush=True)
-    verdict(rows)
-
-
 if __name__ == "__main__":
-    main()
+    run_loops(queries, pair, ask)

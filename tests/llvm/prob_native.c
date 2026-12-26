@@ -1,10 +1,13 @@
+/* Check selected predicates on a 4096-point grid, then compare every
+ * scalar predicate with the local reference on all binary32 encodings.
+ */
+
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -53,13 +56,11 @@ extern int opt_lor_lt_2(float);
 extern int opt_lor_ugt_2(float);
 extern int opt_lor_lt_1(float);
 
-typedef struct { int tid, nt; uint64_t diffs; } Job;
 static void *worker(void *vp) {
-    Job *j = (Job *)vp;
-    uint64_t lo = (1ULL << 32) * (uint64_t)j->tid / (uint64_t)j->nt;
-    uint64_t hi = (1ULL << 32) * (uint64_t)(j->tid + 1) / (uint64_t)j->nt;
+    SweepJob *j = vp;
+    uint64_t next = j->start;
     uint64_t d = 0;
-    for (uint64_t u = lo; u < hi; ++u) {
+    for (uint64_t u = j->start; u < j->end; ++u) {
         float x = asif_mc_u2f((uint32_t)u);
         float y0 = as_if_sigmoid_derivf_cr(x);
         float y1 = as_if_tanh_derivf_cr(x);
@@ -81,56 +82,44 @@ static void *worker(void *vp) {
         if (opt_lor_lt_2(x)    != (y3 < 2.0f))   d++;
         if (opt_lor_ugt_2(x)   != !(y3 <= 2.0f)) d++;
         if (opt_lor_lt_1(x)    != (y3 < 1.0f))   d++;
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
-    j->diffs = d;
+    j->completed = next - j->start;
+    j->errs = d;
     return NULL;
 }
 
-static double now_s(void) {
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+static void check_samples(void) {
+    enum { N = 4096 };
+    for (int i = 0; i < N; ++i) {
+        const float x0 = -4.0f + 8.0f * ((float)i / (float)(N - 1));
+        const float x1 = -0.95f + 1.9f * ((float)i / (float)(N - 1));
+        if (opt_sigd_gt_01(x0) != (as_if_sigmoid_derivf_cr(x0) > 0.1f)) {
+            fprintf(stderr, "opt_sigd_gt_01 vs as_if_sigmoid_derivf_cr at sample %d x=%a\n", i, x0);
+            exit(EXIT_FAILURE);
+        }
+        if (opt_tanhd_gt_05(x0) != (as_if_tanh_derivf_cr(x0) > 0.5f)) {
+            fprintf(stderr, "opt_tanhd_gt_05 vs as_if_tanh_derivf_cr at sample %d x=%a\n", i, x0);
+            exit(EXIT_FAILURE);
+        }
+        if (opt_cm1_lt_1(x0) != (as_if_coshm1f_cr(x0) < 1.0f)) {
+            fprintf(stderr, "opt_cm1_lt_1 vs as_if_coshm1f_cr at sample %d x=%a\n", i, x0);
+            exit(EXIT_FAILURE);
+        }
+        if (opt_lor_gt_2(x1) != (as_if_lorentz_gammaf_cr(x1) > 2.0f)) {
+            fprintf(stderr, "opt_lor_gt_2 vs as_if_lorentz_gammaf_cr at sample %d x=%a\n", i, x1);
+            exit(EXIT_FAILURE);
+        }
+    }
 }
 
 int main(void) {
-    double t0 = now_s();
-    Job js[16]; SweepThread th[16];
-    for (int t = 0; t < 16; ++t) { js[t] = (Job){ t, 16, 0 }; sweep_start(&th[t], worker, &js[t]); }
-    uint64_t tot = 0;
-    for (int t = 0; t < 16; ++t) { sweep_join(&th[t]); tot += js[t].diffs; }
-    double dt = now_s() - t0;
-    printf("prob-native: %llu / 68719476736 diffs (16 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)tot, dt, tot ? "FAIL" : "PASS");
-    if (tot) return 1;
-
-    const int N = 4096, REPS = 2000;
-    float xs0[4096], xs1[4096];
-    for (int i = 0; i < N; ++i) {
-        xs0[i] = -4.0f + 8.0f * ((float)i / (float)(N - 1));
-        xs1[i] = -0.95f + 1.9f * ((float)i / (float)(N - 1));
-    }
-    volatile uint64_t sink = 0;
-    double a0 = now_s(); uint64_t c0 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c0 += (uint64_t)opt_sigd_gt_01(xs0[i]);
-    double a1 = now_s(); uint64_t c1 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c1 += (uint64_t)(as_if_sigmoid_derivf_cr(xs0[i]) > 0.1f);
-    double a2 = now_s(); uint64_t c2 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c2 += (uint64_t)opt_tanhd_gt_05(xs0[i]);
-    double a3 = now_s(); uint64_t c3 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c3 += (uint64_t)(as_if_tanh_derivf_cr(xs0[i]) > 0.5f);
-    double a4 = now_s(); uint64_t c4 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c4 += (uint64_t)opt_cm1_lt_1(xs0[i]);
-    double a5 = now_s(); uint64_t c5 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c5 += (uint64_t)(as_if_coshm1f_cr(xs0[i]) < 1.0f);
-    double a6 = now_s(); uint64_t c6 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c6 += (uint64_t)opt_lor_gt_2(xs1[i]);
-    double a7 = now_s(); uint64_t c7 = 0;
-    for (int r = 0; r < REPS; ++r) for (int i = 0; i < N; ++i) c7 += (uint64_t)(as_if_lorentz_gammaf_cr(xs1[i]) > 2.0f);
-    double a8 = now_s();
-    sink = c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7;
-    printf("prob-bench: sigd>0.1 %.2fx | tanhd>0.5 %.2fx | cm1<1 %.2fx | lor>2 %.2fx (sink=%llu)\n",
-           (a2 - a1) / (a1 - a0), (a4 - a3) / (a3 - a2),
-           (a6 - a5) / (a5 - a4), (a8 - a7) / (a7 - a6),
-           (unsigned long long)sink);
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("prob-native", jobs, inputs, 16);
     return 0;
 }
+
 #endif

@@ -1,7 +1,8 @@
 /* Compare 10 predicates compiled with the pass `as-if-lgamma` (llvm/Lgamma.h) on every
  * binary32 input with the scalar as_if_lgammaf_cr. This tests the pass, not the accuracy
  * of the scalar reference. Covers lgammaf(fabsf(x)) and lgammaf(x*x), a threshold below
- * the minimum, the pole, negative zero and unordered predicates. Then time them.
+ * the minimum, the pole, negative zero and unordered predicates.
+ * A fixed sample checks array counts against local scalar predicates.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -30,11 +31,10 @@ __attribute__((noinline)) int k_bench_lg_asif(const float *a, int n) {
 
 #else
 
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../kernels/x86_64/math_core_cr.h"
 
@@ -50,21 +50,9 @@ extern int k_lg_not_ge_half(float x);
 extern int k_lg_sq_lt_1(float x);
 extern int k_bench_lg_asif(const float *a, int n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static int cmp_double(const void *a, const void *b) {
-    double da = *(const double *)a, db = *(const double *)b;
-    return (da > db) - (da < db);
-}
-
-typedef struct { uint64_t start, end, errs; uint32_t first_u; int first_k; } Job;
-
 static void *worker(void *arg) {
-    Job *j = (Job *)arg;
+    SweepJob *j = arg;
+    uint64_t next = j->start;
     uint64_t errs = 0;
     const float pinf = __builtin_inff();
     for (uint64_t u = j->start; u < j->end; ++u) {
@@ -90,60 +78,37 @@ static void *worker(void *arg) {
             }
             ++errs;
         }
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
+    j->completed = next - j->start;
     j->errs = errs;
     return NULL;
 }
 
-__attribute__((noinline)) static int bench_lg_cr(const float *a, int n) {
+static int count_lg_cr(const float *a, int n) {
     int c = 0; for (int i = 0; i < n; ++i) c += (as_if_lgammaf_cr(fabsf(a[i])) < 2.0f); return c;
 }
 
-int main(void) {
-    enum { NT = 16 };
-    SweepThread th[NT]; Job jobs[NT];
-    uint64_t chunk = (1ULL << 32) / NT;
-    uint64_t t0 = now_ns();
-    for (int t = 0; t < NT; ++t) {
-        jobs[t].start = (uint64_t)t * chunk;
-        jobs[t].end   = (uint64_t)(t + 1) * chunk;
-        jobs[t].errs  = 0;
-        sweep_start(&th[t], worker, &jobs[t]);
-    }
-    uint64_t total_errs = 0;
-    for (int t = 0; t < NT; ++t) {
-        sweep_join(&th[t]);
-        if (jobs[t].errs && total_errs == 0) {
-            fprintf(stderr, "FAIL: first diff at u=0x%08x kernel=%d\n",
-                    jobs[t].first_u, jobs[t].first_k);
-        }
-        total_errs += jobs[t].errs;
-    }
-    double sweep_s = (double)(now_ns() - t0) / 1e9;
-    printf("lgamma-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)total_errs, sweep_s, total_errs == 0 ? "PASS" : "FAIL");
-    if (total_errs != 0) return 1;
-
-    enum { N = 1048576, TRIALS = 15 };
-    float *buf = (float *)aligned_alloc(64, N * sizeof(float));
+static void check_samples(void) {
+    enum { N = 1048576 };
+    _Alignas(64) static float buf[N];
     uint32_t rng = 0x16a44a01u;
     for (int i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
         buf[i] = -8.0f + (16.0f * (float)(rng >> 8) / 16777216.0f);
     }
-    double tl_as[TRIALS], tl_cr[TRIALS];
-    int c1 = 0, c2 = 0;
-    for (int tr = 0; tr < TRIALS; ++tr) {
-        uint64_t a0 = now_ns(); c1 = k_bench_lg_asif(buf, N); uint64_t a1 = now_ns();
-        c2 = bench_lg_cr(buf, N);                             uint64_t a2 = now_ns();
-        tl_as[tr] = (double)(a1 - a0) / (double)N;
-        tl_cr[tr] = (double)(a2 - a1) / (double)N;
-    }
-    qsort(tl_as, TRIALS, sizeof(double), cmp_double);
-    qsort(tl_cr, TRIALS, sizeof(double), cmp_double);
-    printf("  lgamma(|x|)<2: as-if=%.4f ns/el | cr=%.4f ns/el (%.2fx speedup, cnt=%d/%d)\n",
-           tl_as[TRIALS/2], tl_cr[TRIALS/2], tl_cr[TRIALS/2] / tl_as[TRIALS/2], c1, c2);
-    free(buf);
-    return (c1 == c2) ? 0 : 1;
+
+    sweep_count("k_bench_lg_asif", "count_lg_cr",
+                k_bench_lg_asif(buf, N), count_lg_cr(buf, N), N);
 }
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("lgamma-native", jobs, inputs, 10);
+    return 0;
+}
+
 #endif

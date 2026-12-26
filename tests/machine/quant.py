@@ -38,6 +38,7 @@ import re
 import sys
 import tempfile
 from collections import Counter
+from contextlib import ExitStack
 
 import bytes as machine
 
@@ -194,7 +195,7 @@ def main():
     parser.add_argument(
         "--timeout", type=float, default=600, help="seconds for one module"
     )
-    parser.add_argument("--log", type=argparse.FileType("w"), help="for the messages")
+    parser.add_argument("--log", help="file for the messages, or - for stdout")
     parser.add_argument("--list", action="store_true", help="only print the changes")
     args = parser.parse_args()
     if unknown := set(args.functions) - set(THEOREMS):
@@ -213,12 +214,25 @@ def main():
                 images[isa].patched(*change[:3])
                 print(f"{isa} {function} {change[0]:#x}: {change[3]}")
         return 0
+    with ExitStack() as stack:
+        log = None
+        if args.log == "-":
+            log = sys.stdout
+        elif args.log is not None:
+            try:
+                log = stack.enter_context(open(args.log, "w", encoding="utf-8"))
+            except OSError as exc:
+                parser.error(str(exc))
+        return check_cases(todo, images, args.timeout, log)
+
+
+def check_cases(todo, images, timeout, log):
     machine.build(list(dict.fromkeys(f"AsIf.{isa}.Quant.{f}" for isa, f, _ in todo)))
     count, known = Counter(), 0
     for isa, function, change in todo:
         record = []
         try:
-            failed, seen = run(isa, images[isa], function, change, args.timeout, record)
+            failed, seen = run(isa, images[isa], function, change, timeout, record)
             word = "found" if failed else "passes"
             if failed != bool(change):
                 word = "WRONG"
@@ -233,9 +247,9 @@ def main():
             word = "WRONG"
         what = f"{change[0]:#x}, {change[3]}" if change else "no change"
         print(f"{isa} {function}: {word}: {what}: {seen}", flush=True)
-        if args.log:
-            args.log.write("\n".join([f"== {isa} {function}: {word}: {what}", *record]))
-            args.log.write("\n")
+        if log is not None:
+            log.write("\n".join([f"== {isa} {function}: {word}: {what}", *record]))
+            log.write("\n")
         count[word] += 1
     unknown = count["UNKNOWN"] + count["LIMIT"]
     print(

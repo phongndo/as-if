@@ -82,7 +82,8 @@ class Module:
     def __init__(self, path):
         text = path.read_text()
         self.path, self.width = path, int(path.stem[-2:])
-        self.comment = re.match(r"(//.*\n)*", text)[0]
+        comment = re.match(r"(?://.*\n)+", text)
+        self.comment = comment[0] if comment else ""
         self.body = text[len(self.comment) :]
         self.head, *functions = self.body.split("\nfunc.func ")
         self.functions = {}
@@ -200,7 +201,7 @@ def groups32(module):
         min(bins, key=lambda b: sum(size[n] for n in b)).extend(part)
     order = {n: i for i, n in enumerate(module.functions)}
     for i, part in enumerate(
-        sorted(filter(None, bins), key=lambda b: min(map(order.get, b))), 1
+        sorted(filter(None, bins), key=lambda b: min(order[n] for n in b)), 1
     ):
         group |= {name: f"Parts{i:02}" for name in part}  # fmt: skip
     return group, {g: ["AsIf.MathCore.Source"] for g in group.values()}
@@ -433,8 +434,7 @@ def built(width):
 
 def compare(texts, path):
     """The bytes that Lean has are those of the text without its lines of comment."""
-    text = path.read_bytes()
-    text = text[len(re.match(rb"(//.*\n)*", text)[0]) :]
+    text = re.sub(rb"\A(?://.*\n)+", b"", path.read_bytes())
     ours = join_bytes(texts)
     if ours != text:
         at = next(

@@ -3,7 +3,7 @@
     make vmath-generate          # compare with the tracked tables
     make vmath-generate WRITE=1  # replace them
 
-Needs numpy and mpmath, which only this program uses. targets.mk takes both from
+Needs Python 3.13 or later, numpy and mpmath. targets.mk takes the packages from
 the pinned nixpkgs. The tables do not depend on trust in this program: `make vmath`
 and `make vmath-all` check the kernels without it.
 
@@ -16,11 +16,12 @@ that rounding inside the polynomial still decides wrongly are repaired by tune.c
 """
 
 import argparse
+import math
 import struct
 import subprocess
 import sys
 from functools import partial
-from math import floor, fma, ldexp
+from math import floor, ldexp
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,9 @@ from mpmath import (
     tanh,
 )
 
+if not hasattr(math, "fma"):
+    raise SystemExit("fitting these tables requires math.fma (Python 3.13 or later)")
+fma = math.fma
 mp.prec = 160
 HERE = Path("tests/kernels/vmath")
 KERNELS = Path("kernels/x86_64")

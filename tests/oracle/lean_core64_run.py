@@ -64,7 +64,10 @@ def triples(sample):
     floats = [w | s for w in small for s in (0, 1 << 31)]
     out += [(a, b, rng.choice(floats)) for a in floats for b in floats]
     for _ in range(sample):
-        a, b = rng.getrandbits(64), bits(rng.uniform(-1, 1) * 2.0 ** rng.randrange(-40, 40))
+        a, b = (
+            rng.getrandbits(64),
+            bits(rng.uniform(-1, 1) * 2.0 ** rng.randrange(-40, 40)),
+        )
         near = b + rng.randrange(-3, 4) & M64
         # The value of a float in the double, and the midpoints between floats.
         w = rng.randrange(0x7F800000)
@@ -93,11 +96,15 @@ def compiled(rows, data, folder):
         if name in OPERATIONS:
             calls += f"    RUN({OPERATIONS[name]})\n"
         else:
-            args = ", ".join(f"{'F' if t == 'f' else 'D'}(t[3*k+{i}])" for i, t in enumerate(shape[:-1]))
+            args = ", ".join(
+                f"{'F' if t == 'f' else 'D'}(t[3*k+{i}])"
+                for i, t in enumerate(shape[:-1])
+            )
             out = "asif_m64_f2u" if shape[-1] == "f" else "U"
             calls += f"    RUN({out}({name}({args})))\n"
     include = "".join(
-        f'#include "{p.relative_to(ROOT)}"\n' for p in sorted((ROOT / "kernels/math64").glob("*.h"))
+        f'#include "{p.relative_to(ROOT)}"\n'
+        for p in sorted((ROOT / "kernels/math64").glob("*.h"))
     )
     source = folder / "core.c"
     source.write_text(f"""#include <stdio.h>
@@ -145,14 +152,26 @@ def main():
         tmp = Path(tmp)
         (tmp / "words").write_bytes(data)
         lean = subprocess.run(
-            [EXE, tmp / "words", tmp / "out", *args.names], capture_output=True, text=True, check=False
+            [EXE, tmp / "words", tmp / "out", *args.names],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if lean.returncode:
             sys.exit(lean.stderr)
         rows = []
         for line in lean.stdout.splitlines():
             if line.startswith("= "):
-                rows.append((line[2:], "d" if line[2:] in FLOATS else "f" if line[2:] == "d2f" else "i"))
+                rows.append(
+                    (
+                        line[2:],
+                        "d"
+                        if line[2:] in FLOATS
+                        else "f"
+                        if line[2:] == "d2f"
+                        else "i",
+                    )
+                )
             else:
                 rows.append(tuple(line.split()))
         want = [n for n in known if not args.names or n in args.names]
@@ -164,7 +183,10 @@ def main():
         sys.exit("incomplete run")
     bad = 0
     for k, (name, shape) in enumerate(rows):
-        a, b = (struct.unpack(f"<{len(words)}Q", d[k * size : (k + 1) * size]) for d in (got, ref))
+        a, b = (
+            struct.unpack(f"<{len(words)}Q", d[k * size : (k + 1) * size])
+            for d in (got, ref)
+        )
         kind = shape[-1]
         wrong = [
             (t, p, q) for t, p, q in zip(words, a, b, strict=True)
@@ -172,11 +194,15 @@ def main():
         ]  # fmt: skip
         if wrong:
             t, p, q = wrong[0]
-            print(f"{name}: {len(wrong)} differ, at {' '.join(f'{w:016x}' for w in t)} Lean={p:x} C={q:x}")
+            print(
+                f"{name}: {len(wrong)} differ, at {' '.join(f'{w:016x}' for w in t)} Lean={p:x} C={q:x}"
+            )
             bad += len(wrong)
     if bad:
         sys.exit(f"{bad} results differ")
-    print(f"{len(OPERATIONS)} operations and {len(want)} functions agree on {len(words)} triples")
+    print(
+        f"{len(OPERATIONS)} operations and {len(want)} functions agree on {len(words)} triples"
+    )
 
 
 if __name__ == "__main__":

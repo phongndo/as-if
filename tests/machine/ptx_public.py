@@ -100,6 +100,13 @@ def swap(text, old, new):
     return text.replace(old, new)
 
 
+def open_list(text):
+    matches = list(OPEN.finditer(text))
+    if len(matches) != 1:
+        sys.exit(f"{PUBLIC}: expected one ptx_open list, found {len(matches)}")
+    return matches[0]
+
+
 def planted(text, listed):
     """Copies with one error: its name, the copy, and what Lean has to say."""
     # two functions that need neither `System` nor `Places`
@@ -109,7 +116,7 @@ def planted(text, listed):
     def names(xs):
         return f"ptx_open [{', '.join(xs)}]"
 
-    old = OPEN.search(text)[0]
+    old = open_list(text)[0]
     without = swap(text, line, "")
     yield (
         "a theorem is missing",
@@ -211,8 +218,10 @@ def main():
     if built.returncode:
         sys.exit("Public.lean does not build")
     text = read(PUBLIC)
+    if text is None:
+        sys.exit(f"missing {PUBLIC}")
     proofs = [m[0] for m in THEOREM.findall(text)]
-    listed = re.findall(r"\w+", OPEN.search(text)[1])
+    listed = re.findall(r"\w+", open_list(text)[1])
     count = 1
     with tempfile.TemporaryDirectory() as folder:
         if output := lean(text, folder):

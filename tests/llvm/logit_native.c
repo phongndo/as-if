@@ -1,16 +1,16 @@
 /* Compare 10 predicates compiled with the pass `as-if-logit` (llvm/Logit.h) on every
  * binary32 input with the scalar as_if_logitf_cr and as_if_log1mexpf_cr. This tests the
  * pass, not the accuracy of the scalar reference. Includes ordered, unordered and swapped
- * predicates and the domain edges. Then time them.
+ * predicates and the domain edges.
+ * A fixed sample checks array counts against local scalar predicates.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include "../sweep_threads.h"
+#include "sweep_domain.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -55,17 +55,11 @@ extern int k_l1m_ugt_m1(float x);
 extern size_t bench_logit_lt_0(const float *in, size_t n);
 extern size_t bench_l1m_lt_m1(const float *in, size_t n);
 
-static uint64_t now_ns(void) {
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-typedef struct { uint64_t lo, hi, diffs; } Job;
-
 static void *worker(void *vp) {
-    Job *j = (Job *)vp;
+    SweepJob *j = vp;
+    uint64_t next = j->start;
     uint64_t d = 0;
-    for (uint64_t u = j->lo; u < j->hi; ++u) {
+    for (uint64_t u = j->start; u < j->end; ++u) {
         float x = asif_mc_u2f((uint32_t)u);
         float lg = as_if_logitf_cr(x);
         float lm = as_if_log1mexpf_cr(x);
@@ -79,32 +73,18 @@ static void *worker(void *vp) {
         if (k_l1m_gt_0(x)      != (lm > 0.0f))      ++d;
         if (k_l1m_le_m5(x)     != (lm <= -5.0f))    ++d;
         if (k_l1m_ugt_m1(x)    != !(lm <= -1.0f))   ++d;
+        if (!sweep_visit(&next, x))
+            return NULL;
     }
-    j->diffs = d;
+    j->completed = next - j->start;
+    j->errs = d;
     return NULL;
 }
 
-int main(void) {
-    const int NT = 16;
-    SweepThread th[16];
-    Job jobs[16];
-    uint64_t t0 = now_ns();
-    for (int t = 0; t < NT; ++t) {
-        jobs[t].lo = (1ULL << 32) * t / NT;
-        jobs[t].hi = (1ULL << 32) * (t + 1) / NT;
-        jobs[t].diffs = 0;
-        sweep_start(&th[t], worker, &jobs[t]);
-    }
-    uint64_t diffs = 0;
-    for (int t = 0; t < NT; ++t) { sweep_join(&th[t]); diffs += jobs[t].diffs; }
-    double sec = (double)(now_ns() - t0) * 1e-9;
-    printf("logit-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s) %s\n",
-           (unsigned long long)diffs, sec, diffs ? "FAIL" : "PASS");
-    if (diffs) return 1;
-
+static void check_samples(void) {
     enum { N = 1 << 20 };
-    float *in1 = (float *)malloc(N * sizeof(float));
-    float *in2 = (float *)malloc(N * sizeof(float));
+    static float in1[N];
+    static float in2[N];
     uint32_t rng = 0x64646464u;
     for (size_t i = 0; i < N; ++i) {
         rng = rng * 1664525u + 1013904223u;
@@ -112,19 +92,24 @@ int main(void) {
         in1[i] = 0.01f + 0.98f * u;
         in2[i] = 0.05f + 5.0f * u;
     }
-    uint64_t a0 = now_ns(); size_t c1_a = bench_logit_lt_0(in1, N); uint64_t a1 = now_ns();
-    size_t c1_r = 0;
-    uint64_t r0 = now_ns(); for (size_t i = 0; i < N; ++i) c1_r += (size_t)(as_if_logitf_cr(in1[i]) < 0.0f); uint64_t r1 = now_ns();
-    double ta1 = (double)(a1 - a0) / (double)N, tr1 = (double)(r1 - r0) / (double)N;
 
-    uint64_t b0 = now_ns(); size_t c2_a = bench_l1m_lt_m1(in2, N); uint64_t b1 = now_ns();
-    size_t c2_r = 0;
-    uint64_t s0 = now_ns(); for (size_t i = 0; i < N; ++i) c2_r += (size_t)(as_if_log1mexpf_cr(in2[i]) < -1.0f); uint64_t s1 = now_ns();
-    double ta2 = (double)(b1 - b0) / (double)N, tr2 = (double)(s1 - s0) / (double)N;
-
-    printf("  logitf(x)<0.0f    : as-if=%.4f ns/el | cr=%.4f ns/el (%.2fx speedup, cnt=%zu/%zu)\n", ta1, tr1, tr1 / ta1, c1_a, c1_r);
-    printf("  log1mexpf(x)<-1.0f: as-if=%.4f ns/el | cr=%.4f ns/el (%.2fx speedup, cnt=%zu/%zu)\n", ta2, tr2, tr2 / ta2, c2_a, c2_r);
-    free(in1); free(in2);
-    return (c1_a != c1_r || c2_a != c2_r) ? 1 : 0;
+    size_t logit_lt_0 = 0, l1m_lt_m1 = 0;
+    for (size_t i = 0; i < N; ++i) {
+        logit_lt_0 += (size_t)(as_if_logitf_cr(in1[i]) < 0.0f);
+        l1m_lt_m1 += (size_t)(as_if_log1mexpf_cr(in2[i]) < -1.0f);
+    }
+    sweep_count("bench_logit_lt_0", "as_if_logitf_cr",
+                bench_logit_lt_0(in1, N), logit_lt_0, N);
+    sweep_count("bench_l1m_lt_m1", "as_if_log1mexpf_cr",
+                bench_l1m_lt_m1(in2, N), l1m_lt_m1, N);
 }
+
+int main(void) {
+    check_samples();
+    SweepJob jobs[SWEEP_WORKERS];
+    uint64_t inputs = sweep_all(jobs, worker);
+    sweep_report("logit-native", jobs, inputs, 10);
+    return 0;
+}
+
 #endif

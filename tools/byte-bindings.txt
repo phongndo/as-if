@@ -85,7 +85,8 @@ AsIf.X86.AbsTwoSum.bytes as_if_eft_twosum_abs16_avx512 build/eft_twosum_abs-x86_
 AsIf.X86.AdamWMoments.bytesAdamW16 as_if_adamw_moments16_avx512 build/adamw_moments-x86_64.o build/test-adamw-moments-x86
 AsIf.X86.AdamWWeightUpdate.bytesAdamWUpdate16 as_if_adamw_weight_update16_avx512 build/adamw_weight_update-x86_64.o build/test-adamw-weight-update-x86
 AsIf.X86.AttnScoreShift.bytesAttnScore16 as_if_attn_score_shift16_avx512 build/attn_score_shift-x86_64.o build/test-attn-score-shift-x86
-AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed
+AsIf.X86.BF16Masked.bytes as_if_bf16_masked build/row-masked-x86_64.o build/test-packed build/packed-isa build/test-schedules
+AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed build/packed-isa build/test-schedules
 AsIf.X86.BF16Scalar.bytes as_if_bf16 build/bf16-x86_64.o $(X86_CPU)
 AsIf.X86.CFGLerp.bytesCFGLerp16 as_if_cfg_lerp16_avx512 build/cfg_lerp-x86_64.o build/test-cfg-lerp-x86
 AsIf.X86.CMulConj.bytesCMulConj16 as_if_cmul_conj16_avx512 build/cmul_conj-x86_64.o build/test-cmul-conj-x86

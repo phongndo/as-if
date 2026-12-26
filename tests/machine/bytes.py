@@ -26,8 +26,9 @@ byte, but the first one changes nothing. The new byte has the lowest bit inverte
 the middle one. `slot` takes the first change of one byte after which the instruction only loads
 from another slot, so that the code calls for example free and not calloc. With any other address
 the executor would stop. If no byte can do this for a slot, the output says `not tried`, and its
-last line counts it. `table` and `constant` take the first byte. As long as the result is unknown or
-refused, up to seven other bytes are tried, and the last line of the output has their number. A
+last line counts it. `table` and `constant` take the first byte. After a reported Lean limit or
+an executor refusal, up to seven alternatives are tried. The summary counts these separately.
+A timeout, missing file or other test failure ends the case as UNKNOWN. A
 function without a slot, a table or a constant does not have that case, and the output says so.
 
 With --every the cases in the middle are all bytes of the function and all bytes of the constants
@@ -231,15 +232,15 @@ class Case(NamedTuple):
     fails: bool = False  # whether the theorem must fail
     note: str = ""
     mask: int = 1  # the bits to invert
-    more: tuple = ()  # the cases to try as long as the result is unknown
+    more: tuple = ()  # alternatives after a Lean limit or an executor refusal
     rule: bool = True  # whether the decoder knows the changed instruction
 
 
 class Image:
     """The Lean file of an image."""
 
-    def __init__(self, arch):
-        self.module = f"AsIf.{ISA[arch][0]}.Image64"
+    def __init__(self, arch, bits=64):
+        self.module = f"AsIf.{ISA[arch][0]}.Image{bits}"
         self.source = read(self.module)
         self.offset, self.size, self.functions, self.tables = {}, {}, {}, {}
         self.slots = {}  # the names at the addresses that the loader fills in
@@ -1099,7 +1100,7 @@ def test(arch, function, args):
                 failed, seen = run(arch, image, module, name, c, args.timeout, record)
                 word, seen = judge(arch, image, function, c, failed, seen)
             except Unknown as e:
-                failed, seen = None, f"{c.chunk} {c.offset:#x} ^{c.mask:02x}: {e}"
+                seen = f"{c.chunk} {c.offset:#x} ^{c.mask:02x}: {e}"
                 kinds = {Limit: "LIMIT", Refused: "refused" if c.rule else "no rule"}
                 word = kinds.get(type(e), "UNKNOWN")
             head = (
@@ -1108,7 +1109,9 @@ def test(arch, function, args):
             args.log.write("\n".join([f"{head}: {word}: {seen}", *record]) + "\n")
             args.log.flush()
             tries.append((c, word, seen))
-            if failed is not None:
+            # Another byte can exercise an unsupported code path. It cannot
+            # establish that a timed-out or incomplete test ran correctly.
+            if word not in ("LIMIT", "refused"):
                 break
         return tries
 
@@ -1123,7 +1126,7 @@ def test(arch, function, args):
             for case, word, seen in tries:
                 shown = "refused" if word == "no rule" else word
                 print(f"  {case.name}: {shown}: {seen}", flush=True)
-            words += ["again"] * (len(tries) - 1) + [word]
+            words += [f"{w} before" for _, w, _ in tries[:-1]] + [word]
     return words
 
 
@@ -1228,8 +1231,13 @@ def main():
     for arch in [args.arch] if args.arch else ISA:
         for function in args.functions or FIRST[arch]:
             words += test(arch, function, args)
+    return summary(words)
+
+
+def summary(words):
     count = Counter(words)
-    again = count.pop("again", 0)
+    limits = count.pop("LIMIT before", 0)
+    refusals = count.pop("refused before", 0)
     bad, unknown = count["WRONG"], count["UNKNOWN"] + count["LIMIT"]
     refused = count["refused"]
     skipped = count.pop("not tried", 0)
@@ -1238,8 +1246,8 @@ def main():
         f"{good} cases end as they must: {count['found']} found, {count['equal']} equal, "
         f"{count['passes']} pass, {count['no rule']} without a rule for the instruction; "
         f"{bad} do not; {refused} are refused; {unknown} are unknown, {count['LIMIT']} of them at "
-        f"a limit. For {again} more changes the result was unknown or refused, and another byte "
-        f"took their place. Not tried: {skipped} slots"
+        f"a limit. Replacements after a limit: {limits}, after refusal: {refusals}. "
+        f"Not tried: {skipped} slots"
     )
     return 1 if bad else 2 if unknown or refused else 0
 

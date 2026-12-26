@@ -16,6 +16,7 @@ def check(argv, status, output, *, join=False):
         or any(transcript.count(line) != 1 for line in output)
         or "ALL-2^32 " in transcript
         or "f32 all-2^32" in transcript
+        or "LLVM sweep " in transcript
     ):
         raise ValueError(f"unexpected worker result for {argv} (join={join}): {result}")
 
@@ -48,6 +49,15 @@ def main():
         [missing, "fault injection starts=16 joins=1 executed=0"],
     )
     print("LLVM reciprocal root driver rejected simulated success with zero workers")
+    domain = "build/sweep-domain-control"
+    check([domain, "silent"], 1, ["worker 1 did not report differences"])
+    check(
+        [domain, "mismatch"], 1, ["worker 15 differences=1 input=0x0000003f kernel=5"]
+    )
+    print("LLVM sweep controls rejected a missing report and a last-worker mismatch")
+    check([domain, "count"], 1, ["candidate vs reference actual=17 expected=16 n=64"])
+    check([domain, "range"], 1, ["candidate vs reference actual=65 expected=65 n=64"])
+    print("LLVM sweep controls rejected different and out-of-range array counts")
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ import re
 import struct
 import subprocess
 import sys
+from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
 
@@ -67,8 +68,31 @@ LIBRARY = {"fmaf", "rintf", "floorf", "fabsf", "sqrtf"}
 KEYWORDS = {"at", "by", "end", "from", "fun", "have", "in", "open", "show", "then"}
 KEYWORDS |= {"where", "with", "local", "mut", "do"}
 # Other words of the Lean text. A variable of that name would change their meaning.
-WRITTEN = {"let", "match", "cond", "some", "none", "default", "BitVec", "List", "W", "W64", "DF"}
-WRITTEN |= {"loop", "search", "whileLoop", "steps", "stepsTo", "at1", "at2", "at64", "put", "bit"}
+WRITTEN = {
+    "let",
+    "match",
+    "cond",
+    "some",
+    "none",
+    "default",
+    "BitVec",
+    "List",
+    "W",
+    "W64",
+    "DF",
+}
+WRITTEN |= {
+    "loop",
+    "search",
+    "whileLoop",
+    "steps",
+    "stepsTo",
+    "at1",
+    "at2",
+    "at64",
+    "put",
+    "bit",
+}
 WRITTEN |= {"clz", "clzll", "fadd", "fsub", "fmul", "fdiv", "fneg", "flt", "fle", "feq"}
 WRITTEN |= {"ofInt", "ofUInt", "toInt"}
 
@@ -151,7 +175,9 @@ def walk(node):
 
 def read(node):
     """The names that an expression or a statement mentions."""
-    return {n["referencedDecl"]["name"] for n in walk(node) if n["kind"] == "DeclRefExpr"}
+    return {
+        n["referencedDecl"]["name"] for n in walk(node) if n["kind"] == "DeclRefExpr"
+    }
 
 
 def variable(node):
@@ -182,10 +208,11 @@ def uncommented(text):
     return re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.DOTALL)
 
 
-def without(text, pins, name):
+def without(text: str, pins: Iterable[str], name: str) -> str:
     """The text without each of these pieces, which it must have once, with any spaces."""
     for pin in pins:
-        text, n = re.subn(r"\s+".join(map(re.escape, pin.split())), " ", text)
+        pattern = r"\s+".join(re.escape(word) for word in pin.split())
+        text, n = re.subn(pattern, " ", text)
         if n != 1:
             raise Unsupported(f"{name} does not have once: {pin}")
     return text
@@ -219,7 +246,18 @@ def directives(text, guard, allowed):
 
 def spelled(code, nodes, defined):
     """Refuse a word that is not in the syntax tree, as that of a macro or of the compiler."""
-    seen = {*defined, "static", "inline", "const", "return", "if", "else", "for", "while", "do"}
+    seen = {
+        *defined,
+        "static",
+        "inline",
+        "const",
+        "return",
+        "if",
+        "else",
+        "for",
+        "while",
+        "do",
+    }
     seen |= {"typedef", "struct", "enum"}
     for n in (n for node in nodes for n in walk(node)):
         for where in (n, n.get("referencedDecl", {})):
@@ -227,7 +265,9 @@ def spelled(code, nodes, defined):
             seen |= {*re.findall(r"\w+", where.get("type", {}).get("qualType", ""))}
     # A number of C goes on over letters, points and the sign of its exponent.
     for word in re.findall(r"\.?\d(?:[eEpP][+-]|[\w.])*|[A-Za-z_]\w*", code):
-        if word == "long" or re.fullmatch(r"(?:0[xX][\da-fA-F]+|\d+)[uU]?[lL][uU]?", word):
+        if word == "long" or re.fullmatch(
+            r"(?:0[xX][\da-fA-F]+|\d+)[uU]?[lL][uU]?", word
+        ):
             raise Unsupported(f"a long, which has 32 bits on some systems: {word}")
         if not re.match(r"[.\d]", word) and word not in seen:
             raise Unsupported(f"word that is not in the syntax tree: {word}")
@@ -312,8 +352,14 @@ class Function:
         """The rest of a right side must not say whether it comes before a call that writes."""
         inside = [*walk(self.whole)] if self.whole else []
         calls = [n for n in inside if n["kind"] == "CallExpr" and self.written(n)]
-        named = [name(n["referencedDecl"]["name"]) for n in inside if n["kind"] == "DeclRefExpr"]
-        if [id(n) for n in calls] != [id(node)] or any(named.count(v) != 1 for v in outs):
+        named = [
+            name(n["referencedDecl"]["name"])
+            for n in inside
+            if n["kind"] == "DeclRefExpr"
+        ]
+        if [id(n) for n in calls] != [id(node)] or any(
+            named.count(v) != 1 for v in outs
+        ):
             fail(node, "a call that writes inside an expression")
 
     # Types
@@ -515,7 +561,9 @@ class Function:
             )
             if op == "<<":
                 return f"({x} <<< {n})"
-            return f"({field(x, 'sshiftRight')} {n})" if t in SIGNED else f"({x} >>> {n})"
+            return (
+                f"({field(x, 'sshiftRight')} {n})" if t in SIGNED else f"({x} >>> {n})"
+            )
         y = self.expr(b, pre)
         if t in FLOAT:
             fn = {"+": "fadd", "-": "fsub", "*": "fmul", "/": "fdiv"}.get(op)
@@ -661,7 +709,11 @@ class Function:
         target = self.core.functions.get(self.callee(node))
         if not target:
             return []
-        return [a for p, a in zip(target.params, kids(node)[1:], strict=True) if target.is_out(p)]
+        return [
+            a
+            for p, a in zip(target.params, kids(node)[1:], strict=True)
+            if target.is_out(p)
+        ]
 
     def ends(self, code):
         """Whether each path of the function that ends has a result."""
@@ -852,7 +904,9 @@ class Function:
     def check(self, code):
         """Refuse C whose meaning the terms would not have, wherever it is in the function."""
         for v in self.variables():
-            if v["name"] in WRITTEN | LIBRARY or v["name"].startswith(("asif_", "as_if_", "ASIF_")):
+            if v["name"] in WRITTEN | LIBRARY or v["name"].startswith(
+                ("asif_", "as_if_", "ASIF_")
+            ):
                 fail(v, "variable with a name of the Lean text")
         known = {v["id"] for v in [*self.variables(), *self.core.tables]}
         called = {id(strip(kids(n)[0])) for n in walk(code) if n["kind"] == "CallExpr"}
@@ -864,12 +918,18 @@ class Function:
                 self.known(n, known, called)
             if kind in ("ImplicitCastExpr", "CStyleCastExpr") and points(n):
                 self.pointer(n)
-            if kind in ("BinaryOperator", "CompoundAssignOperator") and n["opcode"] != "=":
-                if any(points(c) for c in kids(n)):
-                    fail(n, "operator on pointers")
+            if (
+                kind in ("BinaryOperator", "CompoundAssignOperator")
+                and n["opcode"] != "="
+                and any(points(c) for c in kids(n))
+            ):
+                fail(n, "operator on pointers")
             if kind == "ArraySubscriptExpr" and not points(kids(n)[0]):
                 fail(n, "index before its array")
-        outside = [*(p for p in kids(self.node) if p["kind"] == "ParmVarDecl"), *self.core.tables]
+        outside = [
+            *(p for p in kids(self.node) if p["kind"] == "ParmVarDecl"),
+            *self.core.tables,
+        ]
         self.scopes(code, {v["name"]: v["id"] for v in outside})
 
     def scopes(self, node, last):
@@ -881,7 +941,10 @@ class Function:
             for c in kids(node["inner"][2])[1:]:
                 self.scopes(c, last)
         of = node.get("referencedDecl", {})
-        if of.get("kind") in ("VarDecl", "ParmVarDecl") and last.get(of["name"]) != of["id"]:
+        if (
+            of.get("kind") in ("VarDecl", "ParmVarDecl")
+            and last.get(of["name"]) != of["id"]
+        ):
             fail(node, "name of another variable in the Lean text")
         for c in kids(node):
             self.scopes(c, last)
@@ -916,7 +979,9 @@ class Function:
         mine = {name(v["name"]) for v in self.variables()}
         text = re.sub(r"\bwith \w+ :=", "with", "\n".join(lines))
         text = re.findall(r"\d\w*|\.\w+|«\w+»|[^\W\d]\w*", text)
-        for w in {w for w in text if not re.match(r"[\d.]|_$", w)} - mine - self.core.names():
+        for w in (
+            {w for w in text if not re.match(r"[\d.]|_$", w)} - mine - self.core.names()
+        ):
             # `k` and `r` have a place of their own: `fun k => ...` and `some r => r`.
             fresh = re.fullmatch(r"(r|next|found)\d+", w)
             if w not in KEYWORDS | WRITTEN | LIBRARY | {"k", "r"} and not fresh:
@@ -977,7 +1042,10 @@ def b_last(lines):
 def constant_data(node, types, names):
     """Refuse a variable outside of the functions that is not a new table of numbers."""
     t = node["type"]["qualType"]
-    if not re.fullmatch(rf"const ({types})(\[\d+\])*", t) or node.get("storageClass") != "static":
+    if (
+        not re.fullmatch(rf"const ({types})(\[\d+\])*", t)
+        or node.get("storageClass") != "static"
+    ):
         fail(node, "table that can change")
     if not node["name"].startswith("ASIF_") or node["name"] in names:
         fail(node, "name of a table")
@@ -1025,15 +1093,24 @@ class Core:
                 self.order.append(node)
             elif kind == "FunctionDecl":
                 body = any(c["kind"] == "CompoundStmt" for c in kids(node))
-                if not body or not text.startswith(("as_if_", "asif_")) or text in self.names():
+                if (
+                    not body
+                    or not text.startswith(("as_if_", "asif_"))
+                    or text in self.names()
+                ):
                     fail(node, "function")
                 if text in SAME:
                     continue
                 self.functions[text] = Function(node, self)
                 self.order.append(node)
             elif kind == "RecordDecl":
-                fields = [(f["kind"], f["name"], f["type"]["qualType"]) for f in kids(node)]
-                if fields != [("FieldDecl", "hi", "float"), ("FieldDecl", "lo", "float")]:
+                fields = [
+                    (f["kind"], f["name"], f["type"]["qualType"]) for f in kids(node)
+                ]
+                if fields != [
+                    ("FieldDecl", "hi", "float"),
+                    ("FieldDecl", "lo", "float"),
+                ]:
                     fail(node, "structure")
             elif kind != "TypedefDecl" or text != "AsIfDF":
                 fail(node, "declaration")

@@ -1,31 +1,30 @@
-"""Plant known defects and require the named check to fail.
+"""Plant single-site defects and require the intended failure in each check.
 
-Run from the repository root in the pinned shell after the listed targets
-pass on the unmodified tree. Each defect gets a private copy of the tracked
-files plus build products. The original checkout is never edited. Before
-planting anything, every distinct target must succeed in such a copy. A defect
-that the C compiler rejects never reached the check, so it does not count.
+Run in the pinned shell from the repository root. The clean control and each
+mutant use the same tracked files in fresh private copies. Native builds start
+empty. Proof targets can reuse a private copy of the Lake build cache.
 
-python3 -B tests/mutations.py [--list] [NAME ...]
+python3 -BO tests/mutations.py --list
+python3 -BO tests/mutations.py --self-test
+python3 -BO tests/mutations.py [--logs DIR] [NAME ...]
 """
 
 import argparse
+import gzip
+import json
+import os
 import re
-import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-# A static assertion is a check. Any other complaint of the compiler is not. Lean reports
-# a false statement in the same format, and that is a check too, but bad syntax is not.
-REJECTED = re.compile(
-    r"^(?!\S+\.lean:)\S+:\d+:\d+: (?:fatal )?error: (?!static assertion)"
-    r"|^(?:error: )?\S+\.lean:\d+:\d+: (?:error(?:\([^)]*\))?: )?"
-    r"(?:unexpected|expected|[Uu]nknown|[Ii]nvalid)",
-    re.MULTILINE,
-)
+if TYPE_CHECKING or __package__:
+    from tests import mutation_diagnostics as diagnostics
+else:
+    import mutation_diagnostics as diagnostics
 
 
 class Defect(NamedTuple):
@@ -53,12 +52,288 @@ DEFECTS = [
     Defect(
         "row-nan", "row-text", "kernels/x86_64/row.S", "$0x7f800000,", "$0x7f800001,"
     ),
+    *(
+        Defect(
+            name,
+            target,
+            "kernels/x86_64/row_masked.S",
+            "reread 128, %zmm4, %k2",
+            "reread 0, %zmm4, %k2",
+        )
+        for name, target in (("masked-half", "row-text"), ("masked-half-run", "packed"))
+    ),
+    Defect(
+        "masked-blind",
+        "packed",
+        "tests/kernels/packed.c",
+        "if (k.flush && dst[i] != exact[i]) ++lost;",
+        "if (!i && k.fn == as_if_bf16_masked) continue;\n"
+        "            if (k.flush && dst[i] != exact[i]) ++lost;",
+    ),
+    # Distinguish incorrect answers from a count inflated by skipped work.
+    Defect(
+        "bfone-products",
+        "bfone-recount",
+        "tests/llvm/bfone_recount.c",
+        "if (!n) continue;",
+        "if (!n || (p == 1 && e == 0)) continue;",
+    ),
+    Defect(
+        "bfone-addends",
+        "bfone-recount",
+        "tests/llvm/bfone_recount.c",
+        "for (uint32_t c = 0",
+        "for (uint32_t c = 1",
+    ),
+    Defect(
+        "bfone-tags",
+        "bfone-recount",
+        "tests/llvm/bfone_recount.c",
+        "(m + 895) / 1152",
+        "(m + 1023) / 1280",
+    ),
+    Defect(
+        "frem-half-blind",
+        "frem",
+        "tests/kernels/frem_half.c",
+        "i < WORDS; ++i) {",
+        "i < WORDS - 1; ++i) {",
+    ),
+    Defect(
+        "gap-weight",
+        "apple-controls",
+        "tests/observations/gaps.h",
+        "(p.exp >= GapOne - 1)",
+        "(p.exp > GapOne - 1)",
+    ),
+    Defect(
+        "metal-layout",
+        "evidence-math",
+        "tests/observations/apple_bounds.py",
+        "i % 2 == j % 2",
+        "i % 2 != j % 2",
+    ),
+    Defect(
+        "metal-tie",
+        "evidence-math",
+        "tests/observations/apple_bounds.py",
+        "fp.divide(fp.ONE - 1, t[34])",
+        "fp.mul(fp.ONE - 1, t[35])",
+    ),
+    Defect(
+        "lost-fma",
+        "observation-oracles",
+        "tests/observations/counterexamples.py",
+        "show(rn(rn(z), 8), 8)",
+        "show(rn(z, 8), 8)",
+    ),
+    Defect(
+        "choice-pairs",
+        "observation-oracles",
+        "tests/observations/sharing.py",
+        "all(p[i] == p[j] for p in cuts)",
+        "len({(v[i], v[j]) for v in rows}) < len({v[i] for v in rows}) * len({v[j] for v in rows})",
+    ),
+    Defect(
+        "choice-frozen",
+        "observation-oracles",
+        "tests/observations/sharing.py",
+        "threshold_run(t, iter(v)) for v in product(s, repeat=len(inorder(t)))",
+        "threshold_run(t, repeat(x)) for x in s",
+    ),
+    Defect(
+        "choice-environments",
+        "observation-oracles",
+        "tests/observations/sharing.py",
+        "for c in subsets(range(len(f))):",
+        "for c in (s for s in subsets(range(len(f))) if len(s) in (1,len(f))):",
+    ),
+    Defect(
+        "call-missing-input",
+        "observation-oracles",
+        "tests/observations/sharing.py",
+        "progress = all(at(target, i) for i in bits)",
+        "progress = bool(target)",
+    ),
+    Defect(
+        "head-mixing",
+        "observation-oracles",
+        "tests/inference/head_frontier.py",
+        "low[0] * high[1] > high[0] * low[1]",
+        "False",
+    ),
+    Defect(
+        "head-bounds",
+        "observation-oracles",
+        "tests/inference/head_query_records.py",
+        "elif not p and asked > 1:",
+        "elif not p and asked > 0:",
+    ),
+    Defect(
+        "head-resume",
+        "observation-oracles",
+        "tests/inference/head_resume.py",
+        "j for j in needed if j not in prefix",
+        "j for j in needed",
+    ),
+    Defect(
+        "head-rotation",
+        "observation-oracles",
+        "tests/inference/head_weighted.py",
+        "zip(rivals, orders, strict=True)",
+        "zip(rivals[::-1], orders, strict=True)",
+    ),
+    Defect(
+        "head-dual",
+        "observation-oracles",
+        "tests/inference/head_weighted.py",
+        "mass[0] = scale",
+        "mass[0] = scale - 1",
+    ),
+    Defect(
+        "head-price-leak",
+        "observation-oracles",
+        "tests/inference/head_robust.py",
+        "totals[i] += mass * loss",
+        "totals[i] += mass * min(row.trees)",
+    ),
+    Defect(
+        "head-forget-price",
+        "observation-oracles",
+        "tests/inference/head_feedback.py",
+        "prices is not None and prices[i] > 1",
+        "False",
+    ),
+    Defect(
+        "head-menu-rounding",
+        "observation-oracles",
+        "tests/inference/head_menu.py",
+        "weights.append(min(right, total - paid))",
+        "weights.append(min(right + 1, total - paid))",
+    ),
+    Defect(
+        "head-dependent",
+        "observation-oracles",
+        "tests/inference/head_star.py",
+        "s = r * c",
+        "s = q * c",
+    ),
+    Defect(
+        "sweep-repeat",
+        "oracle-thread-errors",
+        "tests/llvm/sweep_domain.h",
+        "if (bits != *next)",
+        "if (bits > *next)",
+    ),
+    Defect(
+        "softmax-rank",
+        "softmax-sweep",
+        "tests/observations/softmax.c",
+        "0x80000000u + i - 1 : 0",
+        "0x80000000u + i - (i == 1 ? 2 : 1) : 0",
+    ),
+    Defect(
+        "softmax-upper",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "G0 = 0x1p-25f",
+        "G0 = 0x1.000002p-25f",
+    ),
+    Defect(
+        "softmax-lower",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "G0 = 0x1p-25f",
+        "G0 = 0x1.fffffep-26f",
+    ),
+    Defect(
+        "softmax-first",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "x[i] > x[k]",
+        "x[i] >= x[k]",
+    ),
+    Defect(
+        "softmax-reciprocal",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "0x1.fffffep-1f / d",
+        "0x1.fffffep-1f * (1.0f / d)",
+    ),
+    Defect(
+        "softmax-reverse",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "weight(x[i] - m)",
+        "weight(x[n - 1 - i] - m)",
+    ),
+    Defect(
+        "softmax-sixth",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "0x34d00002",
+        "0x34d00003",
+    ),
+    Defect(
+        "softmax-readout",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "q[i] = w[i] * reciprocal;",
+        "q[i] = asif_mc_u2f(asif_mc_f2u(w[i] * reciprocal) ^ (n == 49152 && i == 0));",
+    ),
+    Defect(
+        "softmax-readout-exp",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "Row r = check_row(x, N, work);",
+        "Row r = check_row(x, N, work); work[0] = asif_mc_u2f(asif_mc_f2u(work[0]) ^ 1);",
+    ),
+    Defect(
+        "softmax-readout-sum",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "asif_mc_f2u(r.d)};",
+        "asif_mc_f2u(r.d) ^ 1};",
+    ),
+    Defect(
+        "softmax-calibration",
+        "softmax-check",
+        "tests/observations/softmax.c",
+        "q[i] = w[i] * reciprocal;",
+        "q[i] = asif_mc_u2f(asif_mc_f2u(w[i] * reciprocal) ^ "
+        "(n == 49152 && x[k] < 1 && i == 0));",
+    ),
+    Defect(
+        "softmax-gap",
+        "observation-oracles",
+        "tests/observations/softmax.py",
+        "    0x34600001,",
+        "    0x34600000,",
+    ),
+    Defect(
+        "softmax-endpoint",
+        "observation-oracles",
+        "tests/observations/softmax_guard.py",
+        "== (-bound < p <= bound),",
+        "== (-bound <= p <= bound),",
+    ),
+    Defect(
+        "softmax-stock",
+        "observation-oracles",
+        "tests/inference/softmax_records.py",
+        "observed.leaders == STOCK[tag]",
+        "observed.leaders[0] == STOCK[tag][0]",
+    ),
     # Compiler passes
     Defect(
         "root-cut", "root-proof", "llvm/AsIf.cpp", "Prev.next(/*nextDown=*/true);", ""
     ),
     Defect(
-        "divide-cut", "divide-proof", "llvm/Divide.h", "C.next(/*nextDown=*/true);", ""
+        "divide-cut",
+        "divide-proof",
+        "llvm/Divide.h",
+        "C.next(/*nextDown=*/true);",
+        "(void)C;",
     ),
     Defect("bfone-far", "bfone-proof", "llvm/BFOne.h", "0x08000000", "0x07800000"),
     Defect(
@@ -517,8 +792,8 @@ DEFECTS = [
         "a = _mm512_add_ps(sum[0], sum[1]);\n            b = _mm512_add_ps(sum[2], sum[3]);",
         "a = _mm512_add_ps(sum[0], sum[2]);\n            b = _mm512_add_ps(sum[1], sum[3]);",
     ),
-    # Numerical data. The vector core shares its hard-input table with the
-    # scalar core, so only a comparison with MPFR can catch a wrong entry.
+    # The vector and scalar cores share their hard-input table. Compare
+    # the scalar result with a fixed expected word in the attention case.
     Defect(
         "hard-word",
         "oracle-scalar-regression",
@@ -728,6 +1003,56 @@ swap one' two'
 
 end AsIf.X86.Machine32""",
     ),
+    # Independent field decoders, ranks, quantization and optimizer state
+    Defect(
+        "frontier-mxfp4-scale",
+        "llm-frontiers",
+        "kernels/x86_64/llm_frontiers.h",
+        "asif_u32_to_f32((uint32_t)e << 23)",
+        "asif_u32_to_f32((uint32_t)(e + 1u) << 23)",
+    ),
+    Defect(
+        "frontier-fp8-scale",
+        "llm-frontiers",
+        "kernels/x86_64/llm_frontiers.h",
+        "asif_u32_to_f32(0x36800000u)",
+        "asif_u32_to_f32(0x37000000u)",
+    ),
+    Defect(
+        "frontier-topk-ties",
+        "llm-frontiers",
+        "kernels/x86_64/llm_frontiers.h",
+        "a.score == b.score && a.idx < b.idx",
+        "a.score == b.score && a.idx > b.idx",
+    ),
+    Defect(
+        "frontier-gradient-ties",
+        "llm-frontiers",
+        "kernels/x86_64/llm_frontiers.h",
+        "nearbyint((double)g",
+        "round((double)g",
+    ),
+    Defect(
+        "frontier-gradient-control",
+        "llm-frontiers",
+        "tests/kernels/llm_frontiers.c",
+        "r += g[WORKERS - 1 - w];",
+        "r += g[w];",
+    ),
+    Defect(
+        "frontier-adam-decay",
+        "llm-frontiers",
+        "kernels/x86_64/llm_frontiers.h",
+        "(*theta) * wd_factor",
+        "(*theta) * (wd_factor + 0.001f)",
+    ),
+    Defect(
+        "adamw-fingerprint",
+        "adamw-reference",
+        "tests/kernels/llm_frontiers.c",
+        "0x637d024c332f9f5d",
+        "0x637d024c332f9f5c",
+    ),
     # Inference code that passed its own target when it was wrong
     Defect(
         "page-copy",
@@ -841,70 +1166,177 @@ end AsIf.X86.Machine32""",
     ),
     # An archived measurement. An empty pattern flips one bit mid-file.
     Defect(
-        "evidence-bit", "evidence-bf16", "benchmarks/evidence/bfone-hot.tar.gz", "", ""
+        # One bit of the baseline hash in block 0 of the first hot pair.
+        # Keep the gzip and tar framing valid so the reader checks the record.
+        "evidence-bit",
+        "evidence-bf16",
+        "benchmarks/evidence/bfone-hot.tar.gz",
+        "\r\n0,941346,593708,0188b9e2",
+        "\r\n0,941346,593708,1188b9e2",
     ),
 ]
 
 
-def plant(root, defect):
-    path = root / defect.path
-    if not defect.old:
-        data = bytearray(path.read_bytes())
-        data[len(data) // 2] ^= 1
-        path.write_bytes(data)
-        return
-    text = path.read_text()
-    if text.count(defect.old) != 1:
-        raise ValueError(f"{defect.name}: expected exactly one {defect.old!r}")
-    path.write_text(text.replace(defect.old, defect.new))
+def mutated(data, defect):
+    """Require one identifiable edit, even inside a compressed archive."""
+    compressed = defect.path.endswith(".gz")
+    if compressed:
+        data = gzip.decompress(data)
+    before, after = defect.old.encode(), defect.new.encode()
+    if not before or before == after or data.count(before) != 1:
+        raise ValueError(f"{defect.name}: expected one edit of {defect.old!r}")
+    result = data.replace(before, after)
+    return gzip.compress(result, mtime=0) if compressed else result
 
 
-def copy(parent, name):
-    root = Path(parent) / name
-    root.mkdir()
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
-    # real/.lake holds all of Mathlib, and no target here builds that package.
-    real = [f for f in tracked if f.startswith("real/")]
-    tops = {f.split("/", 1)[0] for f in tracked if f} - {"real"} | {"build", ".lake"}
-    # Preserve timestamps so make rebuilds only what the defect touches.
-    run = ["cp", "-a", "--reflink=auto"]
-    subprocess.run([*run, *sorted(tops), str(root)], check=True)
-    if real:
-        subprocess.run([*run, "--parents", *real, str(root)], check=True)
-    return root
+def check_plan():
+    for d in DEFECTS:
+        if not re.fullmatch(r"[\w-]+", d.name) or d.name.startswith("control-"):
+            raise ValueError(f"invalid mutation name {d.name!r}")
+        if (
+            d.name not in diagnostics.CHECKS
+            or diagnostics.CHECKS[d.name].target != d.target
+        ):
+            raise ValueError(f"{d.name}: no diagnostic for {d.target}")
+    if len({d.name for d in DEFECTS}) != len(DEFECTS):
+        raise ValueError("duplicate defect name")
+    if extra := diagnostics.CHECKS.keys() - {d.name for d in DEFECTS}:
+        raise ValueError(f"diagnostics without defects {sorted(extra)}")
 
 
-def make(root, target):
-    done = subprocess.run(
-        ["make", target],
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-        check=False,
-    )
-    if found := REJECTED.search(done.stdout):
-        return None, found[0] + done.stdout[found.end() :].split("\n", 1)[0], True
-    lines = [x for x in done.stdout.splitlines() if x.strip()]
-    last = next((x for x in reversed(lines) if not x.startswith("make")), "")
-    return (
-        done.returncode,
-        last,
-        re.search(r"^\d+ errors? generated", done.stdout, re.MULTILINE),
-    )
+# Only these targets depend on 'proof'. Lake rechecks its build traces in
+# each private copy. Never seed build/, which contains generated checkers,
+# linked code, measurement inputs and potentially stale pass outputs.
+PROOFS = {
+    "proof",
+    "x86-text",
+    "row-text",
+    "root-proof",
+    "bfone-proof",
+    "divide-proof",
+    "oracle-lean-core",
+    "oracle-lean-core64",
+    "oracle-lean-defined64",
+}
+COPY = ["cp", "-a", "--reflink=auto"]
 
 
-def trial(parent, name, target, defect=None):
-    root = copy(parent, name)
-    if defect:
-        plant(root, defect)
-    status, last, broken = make(root, target)
-    shutil.rmtree(root)
-    # A pass that does not compile was never tested.
-    if defect and status is not None and broken and defect.path.startswith("llvm/"):
-        status, last = 0, f"does not compile: {last}"
-    return status, last[:140]
+def snapshot(parent, defects):
+    source = parent / "source"
+    source.mkdir()
+    files = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
+    paths = [Path(f) for f in files if f]
+    for path in paths:
+        if (
+            path.parts[0] in {".local", ".lake", "build"}
+            or path.is_symlink()
+            or not path.is_file()
+        ):
+            raise ValueError(f"expected a regular tracked source at {path}")
+    if missing := {d.path for d in defects} - set(files):
+        raise ValueError(f"untracked mutation sites {sorted(missing)}")
+    # Copy individual tracked files once. Top-level directory copies would
+    # include untracked files, nested build trees and real/.lake.
+    for batch in batched(paths, 256):
+        subprocess.run([*COPY, "--parents", "--", *batch, source], check=True)
+    if any(d.target in PROOFS for d in defects) and Path(".lake/build").is_dir():
+        subprocess.run([*COPY, ".lake/build", parent / "lake-build"], check=True)
+
+
+def trial(parent, logs, target, defect=None, *, skip=False):
+    name = defect.name if defect else f"control-{target}"
+    status = None
+    output = b""
+    if skip:
+        verdict, reason = "INCONCLUSIVE", f"blocked by control-{target}"
+    else:
+        try:
+            with tempfile.TemporaryDirectory(dir=parent) as tmp:
+                root = Path(tmp)
+                subprocess.run([*COPY, f"{parent}/source/.", root], check=True)
+                (root / "build").mkdir()
+                if target in PROOFS and (parent / "lake-build").exists():
+                    (root / ".lake").mkdir()
+                    subprocess.run(
+                        [*COPY, parent / "lake-build", root / ".lake/build"], check=True
+                    )
+                if defect:
+                    path = root / defect.path
+                    path.write_bytes(mutated(path.read_bytes(), defect))
+                # Keep inherited make flags from skipping or ignoring failed recipes.
+                env = os.environ.copy()
+                for key in (
+                    "MAKEFLAGS",
+                    "MFLAGS",
+                    "GNUMAKEFLAGS",
+                    "MAKELEVEL",
+                    "MAKEFILES",
+                ):
+                    env.pop(key, None)
+                env.update(NO_COLOR="1", TERM="dumb", PWD=str(root))
+                done = subprocess.run(
+                    ["make", "-j1", "--no-print-directory", target],
+                    cwd=root,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+                status, output = done.returncode, done.stdout
+                verdict, reason = diagnostics.classify(
+                    target,
+                    defect.name if defect else None,
+                    status,
+                    output.decode(errors="replace"),
+                )
+        except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+            verdict, reason = "INCONCLUSIVE", str(exc)
+    if logs:
+        (logs / f"{name}.log").write_bytes(output)
+    return {
+        "name": name,
+        "target": target,
+        "status": status,
+        "verdict": verdict,
+        "detail": reason,
+    }
+
+
+def run(chosen, jobs, logs):
+    Path(".local").mkdir(exist_ok=True)
+    failed = []
+
+    def report(result):
+        if logs:
+            with (logs / "index.jsonl").open("a") as index:
+                print(json.dumps(result), file=index)
+        detail = " ".join(result["detail"].split())[:160]
+        print(
+            f"{result['verdict']:12} {result['name']:26} {result['target']:26} {detail}",
+            flush=True,
+        )
+        if result["verdict"] not in {"PASS", "caught"}:
+            failed.append(result["name"])
+
+    with (
+        tempfile.TemporaryDirectory(dir=".local") as tmp,
+        ThreadPoolExecutor(jobs) as pool,
+    ):
+        parent = Path(tmp).resolve()
+        snapshot(parent, chosen)
+        targets = sorted({d.target for d in chosen})
+        blocked = set()
+        for result in pool.map(lambda t: trial(parent, logs, t), targets):
+            report(result)
+            if result["verdict"] != "PASS":
+                blocked.add(result["target"])
+        for result in pool.map(
+            lambda d: trial(parent, logs, d.target, d, skip=d.target in blocked), chosen
+        ):
+            report(result)
+    if failed:
+        raise SystemExit(f"{len(failed)} unsuccessful trials: {' '.join(failed)}")
+    print(f"All {len(chosen)} planted defects were caught.")
 
 
 def main():
@@ -912,9 +1344,22 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("names", nargs="*", metavar="NAME")
-    parser.add_argument("--list", action="store_true")
-    parser.add_argument("-j", type=int, default=4)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true")
+    mode.add_argument(
+        "--self-test",
+        action="store_true",
+        help="test classification and edit sites without building",
+    )
+    parser.add_argument(
+        "--logs",
+        type=Path,
+        metavar="DIR",
+        help="save merged logs and index.jsonl in an empty directory",
+    )
+    parser.add_argument("-j", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
+    check_plan()
     if unknown := set(args.names) - {d.name for d in DEFECTS}:
         parser.error(f"unknown defects {sorted(unknown)}")
     chosen = [d for d in DEFECTS if not args.names or d.name in args.names]
@@ -922,33 +1367,19 @@ def main():
         for d in chosen:
             print(f"{d.name}: {d.target} on {d.path}")
         return
-    # A fresh clone has neither.
-    for folder in ("build", ".local"):
-        Path(folder).mkdir(exist_ok=True)
-    survived = []
-    # Outside build, which is itself copied.
-    with (
-        tempfile.TemporaryDirectory(dir=".local") as tmp,
-        ThreadPoolExecutor(args.j) as pool,
-    ):
-        targets = sorted({d.target for d in chosen})
-        for target, (status, last) in zip(
-            targets, pool.map(lambda t: trial(tmp, f"control-{t}", t), targets)
-        ):
-            if status != 0:
-                raise SystemExit(f"{target} fails without a defect: {last}")
-        for d, (status, last) in zip(
-            chosen, pool.map(lambda d: trial(tmp, d.name, d.target, d), chosen)
-        ):
-            verdict = {None: "REJECTED", 0: "SURVIVED"}.get(status, "caught  ")
-            print(f"{verdict} {d.name:18} {d.target:26} {last}", flush=True)
-            if not status:
-                survived.append(d.name)
-    if survived:
-        raise SystemExit(
-            f"{len(survived)} defects survived or did not compile: {' '.join(survived)}"
-        )
-    print(f"All {len(chosen)} planted defects were caught.")
+    if args.self_test:
+        diagnostics.self_test()
+        for d in chosen:
+            mutated(Path(d.path).read_bytes(), d)
+        print(f"Verified one edit site for each of {len(chosen)} defects in memory.")
+        return
+    if args.logs:
+        args.logs.mkdir(parents=True, exist_ok=True)
+        if any(args.logs.iterdir()):
+            parser.error(f"log directory is not empty: {args.logs}")
+    if args.j > 1 and any(d.target in PROOFS for d in chosen):
+        parser.error("use serial execution for targets that build Lean proofs")
+    run(chosen, args.j, args.logs)
 
 
 if __name__ == "__main__":
