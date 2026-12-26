@@ -13,14 +13,17 @@ namespace AsIf.Observation.Carry
 
 variable {n m a b : Nat} {xs ys : List Nat} {h p r : Schedule}
 
+namespace Family
+
 /-- Fix the prefix before the first live row. Restart at that row.
 Every subsequent live row may restart independently. -/
-private def live (h : Schedule) : List Nat → Schedule → Prop
+def live (h : Schedule) : List Nat → Schedule → Prop
   | [], _ => False
   | a :: xs, p =>
     (∀ j < a, p j = h j) ∧ p a = true ∧ ∀ j, a < j → p j = true → j ∈ xs
 
-private def anchor (h : Schedule) (a : Nat) : Schedule :=
+/-- A member of the family with no optional restarts. -/
+def anchor (h : Schedule) (a : Nat) : Schedule :=
   fun j => if j < a then h j else decide (j = a)
 
 private theorem first (h : Schedule) (a : Nat) (xs : List Nat) :
@@ -77,6 +80,10 @@ private theorem flat {α : Type} {x : Sample α} {c : α}
         exact same _ (List.mem_cons_of_mem _ (after _ gt fresh))
       · rw [ite_eq_right fresh,copy]
 
+end Family
+
+open Family
+
 /-- If a leaf works for this family it has at most one live row.
 Otherwise toggle the second, keeping the whole prefix unchanged. -/
 private theorem leaf {out : Fin n → Bool}
@@ -130,6 +137,32 @@ private theorem count {k : Nat} {x : Sample (Fin m)} (order : xs.Pairwise (· < 
   rw [List.length_finRange] at all
   exact Nat.le_trans (unique.length_le_of_subset cover) all
 
+/-- Each color class yields a subfamily with a common image. Bounding
+the number of rows in such subfamilies by `k` pays for one image. -/
+theorem Family.image_bound {k : Nat} (n : Nat) (h : Schedule) (x : Sample (Fin m))
+    (order : (a :: xs).Pairwise (· < ·))
+    (limit : ∀ (ys : List Nat) (h' : Schedule) (reply : Fin n → Fin m),
+      ys.Pairwise (· < ·) → ys ⊆ a :: xs →
+      (∀ p, live h' ys p → live h (a :: xs) p ∧ image n copy x p = reply) →
+      ys.length ≤ k) :
+    (a :: xs).length ≤ m * k := by
+  apply count (x := x) order
+  intro c
+  let keep := fun j => x j == c
+  generalize eq : (a :: xs).filter keep = rest
+  have sub : rest ⊆ a :: xs := eq ▸ List.filter_sublist.subset
+  have sorted : rest.Pairwise (· < ·) := eq ▸ order.filter keep
+  have mono (i : Nat) (hi : i ∈ rest) : x i = c := by
+    rw [← eq] at hi
+    exact beq_iff_eq.mp (List.mem_filter.mp hi).2
+  cases rest with
+  | nil => exact Nat.zero_le _
+  | cons b ys =>
+    let h' := anchor h a
+    let reply := fun i : Fin n => if i.val < b then scan copy x h' i else c
+    exact limit _ h' reply sorted sub (fun _ hp =>
+      ⟨restrict order sub hp,funext fun i => flat mono hp i⟩)
+
 private theorem lower (pos : 0 < m) (t : Tree m n)
     (order : xs.Pairwise (· < ·)) (bound : ∀ j ∈ xs, j < n)
     (d : Nat) (ok : ∀ p, live h xs p → answer t p = profile n p ∧ cost t p ≤ d) :
@@ -149,28 +182,17 @@ private theorem lower (pos : 0 < m) (t : Tree m n)
         omega
       obtain ⟨d,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt need)
       rw [Nat.pow_succ']
-      apply count (x := x) order
-      intro c
-      let keep := fun j => x j == c
-      generalize eq : (a :: xs).filter keep = rest
-      have sub : rest ⊆ a :: xs := eq ▸ List.filter_sublist.subset
-      have sorted : rest.Pairwise (· < ·) := eq ▸ order.filter keep
-      have mono (i : Nat) (hi : i ∈ rest) : x i = c := by
-        rw [← eq] at hi
-        exact beq_iff_eq.mp (List.mem_filter.mp hi).2
-      cases rest with
-      | nil => exact Nat.zero_le _
-      | cons b ys =>
-        let h' := anchor h a
-        let reply := fun i : Fin n => if i.val < b then scan copy x h' i else c
-        apply ih reply (h := h') sorted (fun i hi => bound _ (sub hi))
-        intro p hp
-        have same : respond n m () x p = reply := funext fun i => flat mono hp i
-        obtain ⟨correct,time⟩ := ok p (restrict order sub hp)
-        simp only [answer,Protocol.run,same] at correct
-        simp only [cost,Protocol.trace,same,ite_true,List.length_cons,
-          Nat.succ_le_succ_iff] at time
-        exact ⟨correct,time⟩
+      apply Family.image_bound n h x order
+      intro ys h' reply sorted sub branch
+      apply ih reply (h := h') sorted (fun i hi => bound _ (sub hi))
+      intro p hp
+      obtain ⟨member,responds⟩ := branch p hp
+      have same : respond n m () x p = reply := responds
+      obtain ⟨correct,time⟩ := ok p member
+      simp only [answer,Protocol.run,same] at correct
+      simp only [cost,Protocol.trace,same,ite_true,List.length_cons,
+        Nat.succ_le_succ_iff] at time
+      exact ⟨correct,time⟩
 
 /-- The bound holds even for adaptive strategies that stop early on
 easy inputs and ask a different question following each possible image. -/

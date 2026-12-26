@@ -35,6 +35,9 @@ if __name__ == "__main__":
         "Lean matched 33410 line certificates, digit images, replies and decoded partitions"
     )
     print(
+        "Lean matched 5376 mixed image, pulse and parity traces and 64 early messages"
+    )
+    print(
         "Lean matched 65794 conversions, 1485 BF16 collisions, 5960 packed blocks, "
         "108 point tables and guard trees, 111110 triples of index searches"
     )

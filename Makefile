@@ -113,9 +113,14 @@ evidence-quotient:
 evidence-vision:
 	python3 -B benchmarks/nms_evidence.py
 	python3 -B benchmarks/tiles_evidence.py
+	python3 -BO benchmarks/line_codes.py
+	python3 -BO benchmarks/line_recovery.py
+	python3 -BO benchmarks/ndimage_refusal.py
+	python3 -BO benchmarks/ndimage_linked_evidence.py
 
 evidence-bf16:
 	python3 -B benchmarks/bfone_evidence.py
+	python3 -BO benchmarks/row_evidence.py
 
 evidence-inference:
 	python3 -BO tests/inference/head_query_records.py

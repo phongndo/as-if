@@ -27,7 +27,7 @@ e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO be
 7f374b35d59c854b557fe500875275d14bc8f7449ad7030b7382b96f4a88921b  python3 -BO benchmarks/staged_evidence.py  CLM-038 CLM-039 CLM-040
 0e447c7322b162faba4641fd2c3c387e219fd899561edd7fc4f7c08c0badd238  python3 -BO benchmarks/shifted_evidence.py
 7f122039ccee79a887aa56cc02be27d88557bfbf0717766294870563b37b6352  python3 -BO benchmarks/columns_evidence.py  CLM-047b
-21fd5565dd5dfc86f1bdc9ad479191541ddf8390597d661336bb63940f9c35dc  python3 -BO benchmarks/archives.py
+d788b31491aa4c08e24f1797c353ff690c5fbc569c4e49e4d12840ce790f722b  python3 -BO benchmarks/archives.py
 8756eb20d5feaf61d3891caa6d78cbe9eef152b3836019d60de9add30998420d  python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl  CLM-097
 8fc45fb4f9da51f9a179499fae4ede96c0f79864f31bae267f3cf0fe87d5e0db  python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl  CLM-097
 82afa9f1c39231a153a68c4d5ab53b52735067ee84957f271e2611feeb6e4f69  python3 -B benchmarks/retime.py  CLM-008d CLM-039
@@ -69,3 +69,8 @@ b77a328e68c88e8d9e25fcbdcd6c219311d5b850328e675e5000fcc9370981d2  python3 -BO te
 46ce4e6c4511e12aace5613a2fbd0afb72b82926e3d70b346d59c5ddfed1f6dd  python3 -BO tests/inference/head_query_records.py  CLM-124e
 aceb5bc2c6543314a2b2f33af0155dfcfd65f686d3284b3149b4c7c50da53acb  python3 -BO tests/inference/softmax_records.py  CLM-128f
 c93384b384cff2749f948f01cf20cb341a56852592da22916c01e19675026095  python3 -BO benchmarks/portfolio.py
+e04b2d2e2d6a3dbe1566e3af91e2ad0d1486530014786351b1cdf98e4014c49f  python3 -BO benchmarks/row_evidence.py  CLM-133d CLM-133e
+4a083c8ab2d46c460f4f44fd8571567119fd93936ab22c273286c83194e3bff9  python3 -BO benchmarks/line_codes.py  CLM-131g CLM-131h
+3e03b9107e419ab7d0c2f3d22d0874e3b567bd87edad4ccf9d609c287b016dec  python3 -BO benchmarks/line_recovery.py  CLM-131k
+624b85365090be3ed273b7b2d75663062f42533c66143ea6e2e33f7f0108b839  python3 -BO benchmarks/ndimage_refusal.py  CLM-132e
+0bbc5f10d4a19cc8193180ff4683091dd506edf40d05b9c819a7563cf868362c  python3 -BO benchmarks/ndimage_linked_evidence.py  CLM-132f CLM-132g

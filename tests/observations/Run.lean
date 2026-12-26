@@ -346,6 +346,28 @@ private def experiment (m : Nat) (pos : 0 < m) (n d : Nat) : IO Unit := do
     emit "partition" ([n,m,d,mask,bits (fun i => test i),bits (image n copy test p),
       bits (answer t p),cost t p] ++ entries)
 
+private def mixed (menu : List Nat) (d : Nat) : IO Unit := do
+  let m := 2^d
+  let count := ((available 8 menu).length - 1) / m
+  for mask in [:128] do
+    let p := Optimizations.LineBatch.Shift.restart (groups mask 8)
+    let y := Cyclic.replies menu (by decide : 0 < 2) 8 d p
+    let recv := (List.finRange d).map fun t => packed 8 2 fun i => (y t i).val
+    for k in [:count+1] do
+      let b := count - k
+      let ask := Cyclic.pulses menu k y
+      let msg := Cyclic.message menu 8 m k b p
+      emit "mixed" ([d,mask,k,b,msg.val] ++ recv ++ ask.map Fin.val)
+
+private def adviceCodes : IO Unit := do
+  for menu in [[],[2,7],[0,1,4,9,4,6],[1,2,3,4,5,6,7]] do
+    for d in [:4] do
+      mixed menu d
+  for mask in [:64] do
+    let p := Optimizations.LineBatch.Shift.restart (groups mask 7)
+    let (bit,recv) := Advice.view p
+    emit "advice" [mask,bit.toNat,packed 7 3 fun i => (recv i).val]
+
 private def lineCodes : IO Unit := do
   experiment 1 (by decide) 0 0
   experiment 1 (by decide) 1 0
@@ -357,6 +379,7 @@ end Rows
 
 def main : IO Unit := do
   lineCodes
+  adviceCodes
   conversions
   messages
   protocols

@@ -112,6 +112,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "Choice sharing checked 40071 relation splits, 4800 threshold splits, 80910 spectra, 19913 valid of 284477 pruning cases",
         "Line visibility passed 820 layouts, 397928 final states, 24506 impulses, 1785 interval families, 24795 targets, two shifts, five counterexamples and 9 negative controls",
         "Line identification passed n=1..8, depths 0/1/2/2/3/3/3/3, 255 target probes, 43690 responses, 3280 adaptive states, 5295 fixed states and 11 negative controls",
+        "Line tradeoff passed 1680 adaptive budgets, 1524 fixed sets and 37176 residual budgets on 13116 answer classes, early advice 44+20",
         "BF16 FMA: 55 messages, 1485 collisions, 312822 threshold probes",
         (
             "BF16 FMA with rounded product: 3 messages, 3 fixed-factor collisions, 261120 finite probes, "
@@ -155,6 +156,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "observations": (
         "Lean matched 33410 line certificates, digit images, replies and decoded partitions",
+        "Lean matched 5376 mixed image, pulse and parity traces and 64 early messages",
         "Lean matched 65794 conversions, 1485 BF16 collisions, 5960 packed blocks, 108 point tables and guard trees, 111110 triples of index searches",
         "Lean matched 1645 BF16 product decodings and 88830 preview exchanges",
         "Lean matched 133 softmax rows, 560 prefixes, 208 external denominator decisions, 1183 mask pairs and 288 tiled reductions",

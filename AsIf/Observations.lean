@@ -9,6 +9,7 @@ import AsIf.Semantics.ThresholdChoice
 import AsIf.Optimizations.LoopChoice
 import AsIf.Optimizations.GateInterval
 import AsIf.Optimizations.LineQueries
+import AsIf.Semantics.RowAdvice
 import AsIf.Semantics.Block
 import AsIf.Semantics.Boundary
 import AsIf.Semantics.ThresholdTree

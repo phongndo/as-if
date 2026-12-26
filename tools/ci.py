@@ -297,7 +297,7 @@ def graph(source):
 
 def readers():
     inventory = evidence_readers.read(Path(__file__).resolve().parents[1])
-    if len(inventory) != 71:
+    if len(inventory) != 76:
         raise ValueError("review changed evidence reader inventory")
     return {name: reader.digest for name, reader in inventory.items()}
 
