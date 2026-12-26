@@ -6,9 +6,10 @@ The sigmoid `1 / (1 + exp(-x))` with three rounded operations is monotone when
 its exponential is. The exponential is a parameter that must be monotone,
 nonnegative and NaN on NaN. The theorems hold for every `Format`.
 
-With `MonotoneCompare`, a comparison of the result with a constant becomes one
-comparison of `x`. `silu_neg_inf_is_nan` shows why the same step fails for
-`x / (1 + exp(-x))` in one direction.
+An ordered test for a result strictly above a non-NaN constant can use one
+comparison of `x` when the cut is in range. Equality can require two tests
+(see `GateInterval`). `silu_neg_inf_is_nan` shows why the same reduction
+fails for `x / (1 + exp(-x))` in one direction.
 -/
 
 namespace AsIf.ActivationGate

@@ -6,10 +6,15 @@ to comparing `x` with a stored word. The experimental pass
 [`as-if-actgate`](../llvm/ActGate.h) does this for sigmoid, tanh, erf and
 some SiLU thresholds.
 
-The rewrite is valid only when the library functions return correctly
-rounded results. A general system library does not promise that, so the pass
-acts only on calls that carry the project's
-[math contract](compiler-audit.md) or under an explicit experimental flag.
+The computed cuts assume correctly rounded library results. Agreement
+on the predicate at every input would suffice, even if some intermediate
+words differed. A system library need not promise either. The pass
+requires the project's [math contract](compiler-audit.md) or an explicit
+experimental flag.
+
+Changing the predicate changes the minimum amount of information.
+For the [equality test](#exactly-two-comparisons), Lean proves the exact
+binary32 interval and a matching lower bound on comparisons with constants.
 
 No archived timing exists for this pass. The
 [benchmark program](../benchmarks/actgate_bench.c) is kept, but its output
@@ -32,9 +37,57 @@ the project's IEEE model.
   `-∞`. A less-than test against a positive threshold is therefore not a
   single comparison of `x`, and the pass declines it.
 
-There is no Lean proof that a real exponential, tanh or erf satisfies the
-hypotheses, that SiLU is monotone above a positive threshold, or that the
-stored cuts are right.
+The pass has no checked link to the particular library calls at its use
+sites. SiLU monotonicity above a positive threshold and the general cut
+search remain open obligations.
+
+## Exactly two comparisons
+
+Observe only whether the staged binary32 sigmoid is equal to 0.5.
+Use a sign flip and round the exponential, sum and quotient separately
+to nearest with ties to even. For the generated exponential,
+[`staged_eq_half`](../real/AsIfReal/GateInterval.lean) proves the answer
+on every input word, including both zeros, infinities and all NaNs.
+In the [IR fixture](../tests/llvm/actgate.ll) the pass emits the following
+two **ordered** tests on the same frozen input.
+
+```llvm
+%v = freeze float %x
+%lo = fcmp ogt float %v, f0xB43FFFFF
+%hi = fcmp ole float %v, f0x33C00000
+%answer = and i1 %lo, %hi
+```
+
+Why these constants? The [interval proof](../AsIf/Optimizations/GateInterval.lean)
+uses monotonicity and two adjacent pairs. The [real proof](../real/AsIfReal/GateInterval.lean)
+supplies the hypotheses, including the exponential results below, for
+`as_if_expf_cr`. Each column shows binary32 encodings. The
+[independent calculation](../tests/llvm/actgate_interval.py) bounds the
+Taylor remainder with rationals and checks both ends round to one word.
+
+| Input x | exp(−x) | 1 + exp(−x) | Reciprocal | Equal to 0.5 |
+| --- | --- | --- | --- | --- |
+| `b43fffff` | `3f800002` | `40000001` | `3efffffe` | No |
+| `b43ffffe` | `3f800001` | `40000000` | `3f000000` | Yes |
+| `33c00000` | `3f7fffff` | `40000000` | `3f000000` | Yes |
+| `33c00001` | `3f7ffffe` | `3fffffff` | `3f000001` | No |
+
+**Necessity.** Even the four outcomes less, equal, greater and unordered
+against one constant are [insufficient](../real/AsIfReal/GateInterval.lean).
+For a nonpositive constant, the least positive subnormal and 1 compare
+alike but need opposite answers. For a positive constant use 0 and −1.
+A NaN constant tells the caller nothing. This excludes any decoder of
+one such comparison. It gives no lower bound for integer bit operations
+or for comparisons of a transformed argument.
+
+**Sharing.** If only the two exterior words in the table are possible,
+every source choice returns false. Using the right word for the first
+comparison and the left for the second returns true. This is
+[`independent_tests_fail`](../AsIf/Optimizations/GateInterval.lean), a
+[refinement failure](choice-sharing.md) in a model of choices.
+The IR check follows both uses back to one `freeze` and rejects changes
+to that wiring. The proof does not model LLVM execution, floating-point
+exceptions or the actual target library.
 
 ## How the pass finds a cut
 
@@ -50,7 +103,8 @@ arguments of tanh and erf are evaluated from their distance to 1.
 
 ## Checks
 
-- `make actgate-ir` checks the emitted comparisons for scalar and
+- `make actgate-ir` includes the [boundary and sharing check](../tests/llvm/actgate_interval.py)
+  and checks the emitted comparisons for scalar and
   fixed-width vector fixtures. It also checks that the pass leaves fast-math,
   `nobuiltin`, strict FP, flushed subnormals, scalable vectors, multiple uses
   and variable thresholds alone.
@@ -63,6 +117,10 @@ arguments of tanh and erf are evaluated from their distance to 1.
 
 ## Softmax does not preserve argmax in binary32
 
+For the [exact first-index guard](softmax-index.md), the observation includes
+the effect of the last rounded division. The results below explain why
+the activation rewrite alone cannot justify removing softmax.
+
 [`SoftmaxArgmax.lean`](../AsIf/Optimizations/SoftmaxArgmax.lean) contains a
 counterexample and a sufficient condition.
 
@@ -70,8 +128,12 @@ counterexample and a sufficient condition.
   `z1 = 3e800000`. Their rounded difference is -2⁻²⁶, and every value in
   [1 - 2⁻²⁶, 1] rounds to 1. Since `exp(-2⁻²⁶)` lies in that interval, a
   correctly rounded exponential gives equal probabilities. A lowest-index
-  argmax then changes from 1 to 0. `make actgate-native` observes this with
-  the host `expf`.
+  argmax then changes from 1 to 0. The interval argument in that theorem
+  does not evaluate an exponential. [A second proof](../AsIf/Optimizations/SoftmaxObservation.lean)
+  evaluates the [generated exponential](../AsIf/MathCore/Source.lean) and
+  the entire two-class expression on this pair. Compare its
+  [real-function specification](../real/AsIfReal/Exp.lean).
+  `make actgate-native` separately checks the example with the host `expf`.
 - `fdiv_strict_of_gap`: if `2²² · (b - a) > b` and the rounded `b / d` is
   normal and finite, then the rounded `a / d` is strictly smaller, for any
   positive `d`. This covers the division step. The gap has to be established

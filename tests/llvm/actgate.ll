@@ -31,6 +31,23 @@ define i1 @sigmoidf_gt_08(float %x) {
   ret i1 %r
 }
 
+; Equality has a plateau. Its two endpoint tests must share the input.
+; CHECK-LABEL: @sigmoidf_eq_half(
+; CHECK-NOT:   call float @expf
+; CHECK:       [[WORD:%.*]] = freeze float %x
+; CHECK-DAG:   [[LO:%.*]] = fcmp ogt float [[WORD]],
+; CHECK-DAG:   [[HI:%.*]] = fcmp ole float [[WORD]],
+; CHECK:       [[IN:%.*]] = and i1 [[LO]], [[HI]]
+; CHECK-NEXT:  ret i1 [[IN]]
+define i1 @sigmoidf_eq_half(float %x) {
+  %nx = fneg float %x
+  %e = call float @expf(float %nx)
+  %d = fadd float 1.000000e+00, %e
+  %s = fdiv float 1.000000e+00, %d
+  %r = fcmp oeq float %s, 5.000000e-01
+  ret i1 %r
+}
+
 ; 2. Commuted fadd (exp(-x) + 1.0) and fsub -0.0, x: sigmoid(x) < 0.5f -> ONE fcmp ole
 ; CHECK-LABEL: @sigmoidf_commuted_lt_half(
 ; CHECK-NOT:   call float @expf

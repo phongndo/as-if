@@ -4,10 +4,11 @@
 //   - tanh(x)
 //   - erf(x)
 //
-// By ActivationGate.sigmoid_monoSpec and MonotoneCompare, all three activations
-// are total monotone non-decreasing on [-Inf, +Inf] and map NaN -> NaN across
-// binary32 and binary64. Every ordered/unordered comparison against a constant
-// threshold becomes one fcmp, or a constant outside the range.
+// ActivationGate.sigmoid_monoSpec assumes a nonnegative, monotone
+// exponential that maps NaN to NaN. sigmoid_ordGt_single_fcmp covers
+// an ordered greater-than test at a non-NaN threshold with an in-range cut.
+// Equality can require both cuts. The other operations and this search for
+// concrete cuts have separate obligations. See docs/actgate.md.
 //
 // 1.0f / (1.0f + expf(-x)) rounds three times and can differ from
 // RN(1 / (1 + exp(-x))), so sigmoid cuts simulate the 3-rounding chain
