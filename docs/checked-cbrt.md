@@ -1,6 +1,6 @@
 # The same cube-root word can hide an invalid shift
 
-[Method](methodology.md) · [Proof](../real/AsIfReal/CbrtDefined.lean) · [Generated calculation](../real/AsIfReal/CbrtSource.lean) · [Original C](../kernels/x86_64/math_core_cr.h#L2590) · [Machine comparison](scalar-words.md)
+[Method](methodology.md) · [Proof](../real/AsIfReal/CbrtDefined.lean) · [Generated calculation](../real/AsIfReal/CbrtSource.lean) · [Original C](../kernels/x86_64/math_core_cr.h#L2590) · [Machine comparison](scalar-words.md) · [A guard inside a reduction loop](reduction-windows.md#from-typed-c-to-an-experiment)
 
 Take `x = 0.5f`. The cube-root algorithm gets `q = 49` and adjusts
 the exponent of an intermediate result. Both expressions below add

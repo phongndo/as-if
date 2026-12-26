@@ -28,11 +28,14 @@ item names an experiment or proof that could close one of those gaps.
    change the program before instrumentation.
    The [checked cube root](docs/checked-cbrt.md) keeps the typed
    operations and recovers the historical failure domain exactly.
-   *Next step* — extend this argument to functions that read tables
-   and enter loops. Prove the index bounds for the branch that actually
-   performs each read, including calls from other functions. Continue
-   to distinguish a changed decoded instruction from one outside the
-   machine model.
+   The [Payne–Hanek study](docs/reduction-windows.md) covers the two
+   integer prefixes through the quadrant and fraction. It checks incoming
+   guards separately and relates the word loops to arbitrary tables.
+   [Bessel normalization](docs/shift-guards.md) already has separate
+   bounds in the word model.
+   *Next step* — compose those bounds with a typed check of the sign
+   fold, normalization and stores through the output pointer. Then ask
+   which table changes a caller could detect after rounding.
 
 2. Vector functions on Arm and GPUs. [AVX-512](tests/oracle/evidence/avx512-full.json)
    and [NEON](tests/oracle/evidence/ports-full.json) have lane comparisons

@@ -6,6 +6,7 @@ contract says which changes the caller can detect.
 
 | Question | Study | How to challenge the claim |
 | --- | --- | --- |
+| Can a few probes certify a hidden table? | [Payne–Hanek reduction](reduction-windows.md) | Change two bits that are individually invisible, then try an earlier exponent |
 | How many inputs still need a correction? | [Counting widened norms](norm-cells.md) | Construct three inputs with the same sum and root, then count every ambiguous group |
 | Can an approximate reference hide an error? | [Exact rounding boundaries](algebraic-midpoints.md) | Make two precision settings share an approximation. Then change an answer at a tie |
 | Which source edits can tests distinguish? | [Minimum guard tests](guard-tests.md) and [the binary32 experiment](shift-guards.md) | Return one pass bit for the entire input and compare which edits become indistinguishable |

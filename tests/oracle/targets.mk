@@ -201,6 +201,8 @@ oracle-coverage:
 	python3 -BO $(ORACLE)/second_record.py
 	python3 -BO benchmarks/unit.py --suite norm_record
 	python3 -BO $(ORACLE)/norm_record.py
+	python3 -BO benchmarks/unit.py --suite reduction_record
+	python3 -BO $(ORACLE)/reduction_record.py
 	python3 -BO benchmarks/unit.py --suite apple_direct
 	python3 -BO benchmarks/unit.py --suite cuda_words
 	python3 -BO benchmarks/unit.py --suite scalar_record
@@ -256,6 +258,15 @@ oracle-compare-control: | build
 endif
 
 include $(ORACLE)/norm.mk
+
+.PHONY: reduction-windows reduction-windows-full
+check portable-kernels: reduction-windows
+
+reduction-windows: | build
+	python3 -BO $(ORACLE)/reduction_run.py
+
+reduction-windows-full: | build
+	python3 -BO $(ORACLE)/reduction_run.py --output build/reduction-windows.json
 
 .PHONY: norm-cells norm-cells-live norm-cells-full
 ifeq ($(shell uname -sm),Linux x86_64)

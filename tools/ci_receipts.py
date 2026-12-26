@@ -106,6 +106,8 @@ REPORT_PREFIXES = (
     "all 2^32 words checked for ",
     "AVX-512 sweep covers ",
     "The second reference covers ",
+    "Reduction windows rows=",
+    "Reduction probes checked ",
     "Norm census 15847419 ",
     "Linux and macOS matched ",
     "Minimum errors on unordered ",
@@ -166,6 +168,10 @@ NAN_MESSAGES = (
 )
 
 SCALAR_SWEEPS = (
+    "Reduction windows rows=238 calls=1996488704 probes=4422 builds=2 small=5542",
+    "Reduction endpoints Bessel-singletons=125 trig-final=[-17729,+14943] size=32673",
+    "Reduction Bessel window=160/160 table=294/294 shared probes=3 visible=284/320",
+    "Reduction trig window=118/119 table=248/248 trig probes=4 visible=225/320",
     "Shift census sites=176 calls=433791696896 outputs=438086664192 before=35 intervals=8 trig=28 joint=92 sha256=4ede927a4dec842117db403239fb5735d567d8488431c693169d266b693db971",
     "Shift tests call messages=24576 all_pairs=15 unsigned=13 signed=14 adaptive=15",
     "Shift tests vector messages=24576 all_pairs=8 unsigned=7 signed=8 adaptive=8",
@@ -466,6 +472,9 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "pairs=92772 record_sha256=67a4b2941fb72a7d8b69f032ef818f1f4897b58e8ce7b6290d8b97b3c751ea22",
         "midpoint checked=92772 wrong=0",
     ),
+    "reduction-windows": (
+        "Reduction probes checked 4422 replies per build with 2 builds and 10 typed source controls",
+    ),
     "norm-cells": (
         "Norm census matched 713 hits, 636 ties and 34 errors at precisions 3 to 10",
         "Norm readers and MPFR rejected 6 malformed tables",
@@ -585,7 +594,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "bench-test": (
         "Passed 108 synthetic diagnostic controls.",
-        "Verified one edit site for each of 170 defects in memory.",
+        "Verified one edit site for each of 171 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),
@@ -653,6 +662,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "scalar_record unit coverage complete",
         "second_record unit coverage complete",
         "norm_record unit coverage complete",
+        "reduction_record unit coverage complete",
         "shift_record unit coverage complete",
         "shift_costs unit coverage complete",
         "packet_record unit coverage complete",

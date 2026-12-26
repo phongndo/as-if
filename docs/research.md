@@ -14,6 +14,7 @@ distinguishes the code in a theorem from the code in a measurement.
 | Research question | Evidence to inspect first | Main open objection |
 |---|---|---|
 | [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
+| [Can the proof predict a minimum test suite?](#verify-a-table-through-its-products) | A change that passes each test except one, then a lower bound against all strategies | Testing different code or only the final output changes the question |
 | [How costly is lost information?](#count-mistakes-after-discarding-the-input) | Three norm inputs with the same wider sum and root | A search that skips an input may still match every emitted result |
 | [What does a device result reveal?](#change-the-public-information) | Raw NaN words from independent sweeps on two GPUs | Agreement after normalizing NaNs could hide a collision |
 | [What can a test report hide?](#recover-a-test-suite-from-its-answers) | A policy pair that only a per-entry verdict can distinguish | A test that never ran can look like a pass |
@@ -57,6 +58,27 @@ realized scores. The executable checks expose the first ambiguous rank
 and complete probe paths, so the reviewer can test the claimed reason
 for a decision as well as the final bit. None of these counts measures
 elapsed time.
+
+## Verify a table through its products
+
+Run the [range-reduction probes](reduction-windows.md#try-the-probes)
+on the original table. Pick one of the four trigonometric probes and
+omit it. There is a table that passes the three remaining probes and
+fails just that row. This proves the row is indispensable to that suite.
+It leaves open the possibility of three **different** questions.
+
+To close the gap, inspect [the alternative tables](../real/AsIfReal/TrigProbes.lean)
+in `necessary`. Two distinct inputs in the last window must be queried
+to exclude the two nearest failures. A top-bit change demands the first
+window. A fourth change passes *every* question at those two exponents.
+Apply the argument on the accepting path of an adaptive test. The
+[same reasoning](../AsIf/Semantics/Verification.lean) covers fixed
+certificates and adaptive verification.
+
+Now inspect the [C boundary](reduction-windows.md#from-typed-c-to-an-experiment).
+Removing the conditional shift leaves the modeled answers unchanged
+and breaks a source precondition. Even testing every possible operand
+for equality in that model cannot discharge this obligation.
 
 ## Count mistakes after discarding the input
 

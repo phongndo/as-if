@@ -518,6 +518,11 @@ expect(
     r"\[2/4\] 1-ULP Top-P nucleus flip: exact_sum=3f766667\(kept=3\) vs 1ulp_drift=3f666666\(kept=3\): FAIL",
 )
 expect("reduction-order", "order-query", r"ValueError: integer schedule")
+expect(
+    "reduction-windows",
+    "reduction-short-fraction",
+    r"ValueError: optimized wrong probe stream",
+)
 expect("norm-cells", "norm-upper-boundary", r"ValueError: wrong p=6, workers=1")
 expect(
     "oracle-midpoints",

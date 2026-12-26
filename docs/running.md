@@ -236,6 +236,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |
+| [Range reduction](reduction-windows.md) | `make reduction-windows` or [repeat both complete walks](#range-reduction) |
 | [All widened midpoint cases](norm-cells.md) | `make norm-cells` and, on x86-64-v4, `make norm-cells-live`. See the [full run](#norm-census) |
 | [Cube root](cbrt.md) | `make cbrt cbrt-all cbrt-ir cbrt-native` |
 | [Exponentials, logarithms](explog.md) and [activations](actgate.md) | `make explog-ir explog-native actgate-ir actgate-native` |
@@ -343,6 +344,34 @@ make oracle-coverage
 the port and CUDA experiments on x86-64. `make oracle-cbrt-shift`
 exercises the historical signed shift, the corrected binary and the
 exact midpoint checks on Linux x86-64.
+
+### Range reduction
+
+Review the [recorded reduction prefixes](reduction-windows.md) without
+compiling anything. The reader derives each interval from the stored
+table and compares every row, including its first failures and counts.
+
+```sh
+python3 -BO tests/oracle/reduction_record.py
+python3 -BO tests/oracle/reduction_record.py --table
+python3 -BO benchmarks/unit.py --suite reduction_record
+```
+
+`make reduction-windows` checks the typed source, rejects changes to the
+loops and caller guards and runs the directed queries in an optimized
+build and a sanitizer build. On Linux x86-64, `make reduction-windows-full`
+also walks both entire entry domains once per build. Run it with the
+measurement inputs committed locally. The [runner](../tests/oracle/reduction_run.py)
+checks them against the Git revision and writes `build/reduction-windows.json`.
+Compare the `rows` array with the [archive](../tests/oracle/evidence/reduction-windows.json).
+Timestamps and binary identities can differ. The archived `@` in a
+compile command stands for the temporary build directory.
+
+To inspect the emitted C, run
+`python3 -BO tests/oracle/reduction_prefix.py --emit build/reduction-steps.h --controls`
+after `make build`. See [the loop proof](../real/AsIfReal/ReductionBounds.lean)
+and [the cost theorems](../real/AsIfReal/ReductionProbes.lean) under
+`make proof-real`. A probe returns an intermediate integer result.
 
 ### Norm census
 

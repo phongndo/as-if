@@ -1139,6 +1139,13 @@ end AsIf.X86.Machine32""",
         "const Term *x = queries[j ? j-1 : 0];",
         "const Term *x = queries[0];",
     ),
+    Defect(
+        "reduction-short-fraction",
+        "reduction-windows",
+        "tests/oracle/reduction_walk.c",
+        "return width == 128 ? replay4(arg, table) : replay5(arg, table);",
+        "return width == 128 ? (replay4(arg, table) & ~(Wide)1) : replay5(arg, table);",
+    ),
     # The high binade includes its outer sum tie. An odd result, by
     # contrast, must reject equality with its lower rounding boundary.
     Defect(

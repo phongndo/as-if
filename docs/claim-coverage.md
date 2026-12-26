@@ -235,6 +235,15 @@ observation invalidates a result.
 | 143c | Model | Exhaustive | None | Minimum possible number of wrong binary32 words for each retained observation | Make a true tie and two opposite answers share both words. Count each scale before pooling by the retained word. Compare with an independent suffix update. |
 | 143d | None | Mixed | None | Sum, root, provisional word and final words on each scale, sign and order | Broadcast a single lane, repeat a scale or substitute the next valid disagreement for the first one. Check that each diagnostic distinguishes these from an arithmetic miss. |
 
+### Exact tests for an unknown range-reduction table
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 144a | Model | Sample | None | The evaluations, widths and initialized reads of each selected path through the quadrant and fraction | Remove the conditional at aligned loads, omit the final lookahead write or weaken a finite-input guard. Try detecting all three using output comparison alone. |
+| 144b | Model | Mixed | None | Low quotient bits and the interval of preserving constants, first failures on both sides and their multiplicities | Shift the constant far enough to hide a quotient change at one input. Clear eleven bits at exponent 230 or set all ten at exponent 234. Drop the low result bit. |
+| 144c | Model | Sample | None | Worst-case number of adaptive questions to determine agreement with every product slice | Try using one query to exclude both neighbors of the last window while reserving the other query to distinguish the top bit. |
+| 144d | Model | Sample | None | All trig product observations, and the worst-case number of questions to verify their equality | Change the view by 2^128 and ask only at the first and last exponents. Flip low bits 13 and 14 together after testing each in isolation. |
+
 ### Narrow formats
 
 | ID | Proof | Execution | Timing | Observable | Challenge |

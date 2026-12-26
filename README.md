@@ -15,6 +15,7 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 
 | What the caller observes | What might be unnecessary | Where to start |
 | --- | --- | --- |
+| The intermediate words from range reduction | Reading the whole table | [Which probes certify a replacement?](docs/reduction-windows.md) |
 | Which source edits pass a set of checks | Testing every possible input | [Which tests distinguish all the edits?](docs/guard-tests.md) |
 | A correctly rounded distance | Saving the inputs after computing a wider sum and root | [Which bit does widening lose?](docs/norm-cells.md) |
 | A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |

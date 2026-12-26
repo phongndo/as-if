@@ -133,10 +133,18 @@ its sign cannot supply that word. This is also why a checksum of all
 outputs is a [weaker observation](math-audit.md#what-the-vector-and-device-sweeps-observe)
 than all the output words in their original positions.
 
+A different problem arises when two proofs start at the **same**
+program. Each edit in the [table example](reduction-windows.md#separate-edits-do-not-compose)
+preserves every answer relative to that original program. Together they
+change an answer. To use transitivity, the second proof must apply to
+the result of the first edit. An alternative is to prove that a whole
+set of edits stays inside one class of indistinguishable inputs.
+
 ## What counts as less work?
 
 | What the implementation can do | Sufficient evidence | What defeats a cheaper rule | Cost being counted |
 | --- | --- | --- | --- |
+| [Verify an unknown table](reduction-windows.md) | Determine every product slice from a few selected replies | Preserve every answer on the accepting path while changing a different one | Worst-case calls with a fixed reply format |
 | [Price the information in a test](guard-access.md) | Determine an entire verdict table using singletons or pairs | Find a sensitive bit whose value the answer still leaves open | Mean number of binary queries |
 | [Change a worst-case budget](guard-mean.md) | Identify a behavior with a fixed unknown policy and one bit per query | Force a bit to zero in the distribution, then flip it in the correctness test | Mean and maximum numbers of questions |
 | [Choose a smaller test suite](guard-tests.md) | Recover the verdict for every untested input in the [shift study](shift-guards.md) | Waive one fewer site and change the answer **only on one mask** | Number of tests, or input positions for a vector of tests |
