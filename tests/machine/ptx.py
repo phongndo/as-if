@@ -57,7 +57,8 @@ proof needs the statement. It does not show that the changed text is wrong.
 Without a FUNCTION it takes those in FIRST, and first tests itself with five defects: a statement
 that does nothing, whose change has to be WRONG, a changed text that does not come to Lean, which has
 to be UNKNOWN, a limit of Lean, and two branches that have to be `refused`: one that never ends and
-one to the end of the text. The last line has to count these three apart from what is found.
+one to the end of the text. These controls have their own report. Only edits of the tracked
+functions and their unchanged controls enter the final counts.
 
 The status is 0 if all cases end as they must, 1 if one does not, and else 2 if one is unknown or
 refused and no other change took its place.
@@ -88,11 +89,13 @@ from bytes import (
     Limit,
     Refused,
     Unknown,
+    axiom_report,
     brief,
     execute,
     failures,
     imports,
     order,
+    parse_worker_args,
     place,
     read,
     stopped,
@@ -574,18 +577,18 @@ def run(library, found, subject, change, timeout, defect=None):
     # Only the module of the theorem is left.
     errors = proper(errors)
     lines = "\n".join(said).splitlines()
-    if f"read true {str(not change).lower()}" not in lines:
-        have = [x for x in lines if x.startswith("read ")]
+    have = [x for x in lines if x.startswith("read ")]
+    if have != [f"read true {str(not change).lower()}"]:
         raise Unknown(f"the theorem did not see the new text of {subject}: {have}")
-    if any(f"looked at {n}" not in lines for n in found.names):
-        raise Unknown(f"nothing is known about {found.names}")
+    checked = [
+        s.removeprefix("looked at ") for s in lines if s.startswith("looked at ")
+    ]
+    if sorted(checked) != sorted(found.names):
+        raise Unknown(f"inspected {checked}, expected {found.names}")
     lost = {s.split()[1] for s in lines if s.startswith("lost ")}
     for n in found.names:
-        for s in said:
-            if s.startswith(f"'{n}' depends on axioms: "):
-                axioms = set(re.findall(r"[\w.]+", s.partition(": ")[2]))
-                if not axioms <= AXIOMS:
-                    lost.add(n)
+        if n not in lost and not axiom_report(n, said) <= AXIOMS:
+            lost.add(n)
     holds = [n for n in found.names if n not in lost]
     if not holds and not found.stops.issuperset(stops):
         raise Refused("the executor stops in the changed text")
@@ -773,6 +776,7 @@ def test(library, function, args):
         return case, attempt(library, found, case, args.timeout)
 
     first = one(chosen[0])
+    outcomes = []
     if found.stops:
         print(f"  without a change: {'; '.join(sorted(found.stops))}", flush=True)
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -780,6 +784,8 @@ def test(library, function, args):
             for word, seen in tries:
                 print(f"  {case.name}: {word}: {seen}", flush=True)
             words += words_of(tries)
+            outcomes.append(f"{case.name} {tries[-1][0]}")
+    print(f"PTX {function}: {', '.join(outcomes)}", flush=True)
     return words
 
 
@@ -823,6 +829,7 @@ def itself(library, function, args):
     at, jump = i + len(dead), branch[: -len(b"$L_go:\n")]
     around = Change("no end", at, jump, jump.replace(b"$L_go", b"$L_it"))
     out = Change("no statement", at, jump, jump.replace(b"$L_go", b"$L_no"))
+    checked = []
     ok = True
     try:
         found = theorem(function, prepare(function, args.timeout), args.timeout)
@@ -836,11 +843,13 @@ def itself(library, function, args):
         seen = tries[0][1]
         ok &= words_of(tries) == ["UNKNOWN"] and "did not see" in seen
         ok &= summary(words_of(tries))[1] == 2
+        checked.append("stale text")
         print(f"  a change that does not come to Lean: {seen}", flush=True)
         with_dead = Library(modules)
         dead_case = Case("dead", function, changed, True)
         [(word, seen)] = attempt(with_dead, found, dead_case, args.timeout)
         ok &= word == "WRONG"
+        checked.append("dead statement")
         print(
             f"  a change of a statement that does nothing: {word}: {seen}", flush=True
         )
@@ -854,6 +863,7 @@ def itself(library, function, args):
         ok &= words_of(tries) == ["LIMIT before", "found"] and status == 0
         ok &= said.startswith("1 cases end as they must: 1 found")
         ok &= "place of 1 more at a limit" in said
+        checked.append("Lean limit")
         for case in (around, out):
             tries = attempt(
                 with_dead, found, Case("", function, case, True, (first,)), args.timeout
@@ -870,10 +880,15 @@ def itself(library, function, args):
             ok &= said.endswith("and of 1 more that are refused")
             said, status = summary(words_of(tries[:1]))
             ok &= said.startswith("0 cases end as they must: 0 found") and status == 2
+            checked.append(case.kind)
     except Unknown as e:
         print(f"  UNKNOWN: {e}", flush=True)
-        return ["UNKNOWN"]
-    return ["found"] if ok else ["WRONG"]
+        return 2
+    if not ok:
+        print("WRONG: PTX harness failed a control", flush=True)
+        return 1
+    print(f"PTX controls checked {', '.join(checked)}", flush=True)
+    return 0
 
 
 def main():
@@ -886,14 +901,13 @@ def main():
     parser.add_argument(
         "--read", action="store_true", help="no proof: only what the parser reads"
     )
-    parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument(
         "--timeout", type=float, default=600, help="seconds for one module"
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--sample", type=int, default=1, help="changed statements")
     parser.add_argument("--kind", help="only this kind of change in a statement")
-    args = parser.parse_args()
+    args = parse_worker_args(parser)
     library = Library([(ROOT / m).read_bytes() for m in tool.MODULES])
     for file, text in library.files.items():
         if (ROOT / file).read_text() != text:
@@ -912,8 +926,12 @@ def main():
         print(f"{unknown} unknown")
         return 1 if bad else 2 if unknown else 0
     words = []
-    if not args.functions and not args.all:
-        words += itself(library, FIRST[0], args)
+    if (
+        not args.functions
+        and not args.all
+        and (status := itself(library, FIRST[0], args))
+    ):
+        return status
     for function in args.functions or (known if args.all else FIRST):
         words += test(library, function, args)
     line, status = summary(words)

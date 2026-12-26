@@ -326,6 +326,35 @@ def execute(command, **options):
         raise Unknown(f"{command[0]} is not there") from None
 
 
+def parse_worker_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
+    """Share the job's Lean budget across independent proof attempts."""
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=2,
+        help="parallel cases (default 2, capped by LEAN_NUM_THREADS when set)",
+    )
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    try:
+        budget = int(os.environ.get("LEAN_NUM_THREADS", str(args.jobs)))
+    except ValueError:
+        budget = 0
+    if budget < 1:
+        parser.error("LEAN_NUM_THREADS must be a positive integer")
+    args.jobs = min(args.jobs, budget)
+    return args
+
+
+def worker_env(lib: Path | None = None) -> dict[str, str]:
+    """Each case gets one thread. Preparatory Lake builds keep the parent budget."""
+    env = dict(os.environ, LEAN_NUM_THREADS="1")
+    if lib is not None:
+        env["LEAN_PATH"] = str(lib)
+    return env
+
+
 def imports(module):
     pattern = r"^(?:public )?import (?:all )?(AsIf\.\S+)"
     return re.findall(pattern, read(module), re.MULTILINE)
@@ -530,7 +559,7 @@ class Build:
         try:
             r = execute(
                 ["lean", "--json", root, "-DwarningAsError=true"] + ["-o", olean, file],
-                env=dict(os.environ, LEAN_PATH=str(self.work / "lib")),
+                env=worker_env(self.work / "lib"),
                 timeout=self.timeout,
             )
         except subprocess.TimeoutExpired:
@@ -719,24 +748,39 @@ def run(arch, image, module, name, case, timeout, record=None):
     )
 
 
+def axiom_report(name, said):
+    """Require one complete #print axioms response for a surviving theorem."""
+    prefix = f"'{name}' "
+    reports = [s.removeprefix(prefix) for s in said if s.startswith(prefix)]
+    if len(reports) != 1:
+        raise Unknown(f"{len(reports)} axiom reports for {name}")
+    if reports[0] == "does not depend on any axioms":
+        return set()
+    match = re.fullmatch(
+        r"depends on axioms:\s*\[([\w.]+(?:,\s*[\w.]+)*)\]", reports[0]
+    )
+    if not match:
+        raise Unknown(f"malformed axiom report for {name}: {reports[0]}")
+    return {s.strip() for s in match[1].split(",")}
+
+
 def verdict(image, module, name, case, source, errors, said, before, limits, stops=()):
     """Whether the theorem fails, and what was seen. `source`, `errors` and `said` belong to the
     module of the theorem. `before` has the errors of the modules that it needs, `limits` those of
     them where Lean gave up, and `stops` the places where the executor stops in the changed code.
     All three count for this theorem, so they have to come from the byte of this case."""
-    old = new = None
-    if case.chunk:
-        old = image.byte(case.chunk, case.offset)
-        new = old ^ case.mask
-    byte = [int(s.split()[1]) for s in said if s.startswith("byte ")]
-    if len(byte) != 1 or (case.chunk and byte[0] != new):
-        raise Unknown(f"the module read {byte} at {case.offset:#x} and not {new}")
+    offset = case.offset if case.chunk else image.offset["text"]
+    old = image.byte(case.chunk or "text", offset)
+    new = old ^ case.mask if case.chunk else old
     lines = "\n".join(said).splitlines()
-    if not any(s.startswith("looked at ") for s in lines):
-        raise Unknown(f"nothing is known about {name}")
+    byte = [s for s in lines if s.startswith("byte ")]
+    if byte != [f"byte {new}"]:
+        raise Unknown(f"the module read {byte} at {offset:#x} and not {new}")
+    checked = [s for s in lines if s.startswith("looked at ")]
+    if len(checked) != 1 or not re.fullmatch(r"looked at [1-9][0-9]*", checked[0]):
+        raise Unknown(f"incomplete inspection of {name}: {checked}")
     lost = [s for s in lines if s.startswith("lost ")]
-    axioms = [s for s in said if s.startswith(f"'{name}' depends on axioms: ")]
-    used = set(re.findall(r"[\w.]+", axioms[0].partition(": ")[2])) if axioms else set()
+    used = set() if lost else axiom_report(name, said)
     holds = not lost and used <= AXIOMS
     what = f"{case.chunk} {case.offset:#x} {old:02x}->{new:02x}: " if case.chunk else ""
     wrong = [e for e in errors if not LINTER.search(e["data"])]
@@ -1196,7 +1240,6 @@ def main():
     default = "; ".join(f"{arch}: {' '.join(names)}" for arch, names in FIRST.items())
     parser.add_argument("functions", nargs="*", help=f"default for {default}")
     parser.add_argument("--arch", choices=ISA, help="default: both")
-    parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument(
         "--timeout", type=float, default=600, help="seconds for one module"
     )
@@ -1215,7 +1258,7 @@ def main():
         "--theorems", action="store_true", help="only look for the theorems"
     )
     parser.add_argument("--log", help="default: a new file in build/machine-bytes")
-    args = parser.parse_args()
+    args = parse_worker_args(parser)
     if args.theorems:
         machines = [args.arch] if args.arch else ISA
         bad = sum(look(arch, args.functions, args.timeout) for arch in machines)

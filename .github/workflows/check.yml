@@ -64,8 +64,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      # Every module needs less than 4 GiB. With less than 14 GiB free, as on most
-      # runners, tools/lean_build.py would build one at a time.
+      # tools/ci.py lowers this limit if memory or CPU availability requires it.
       LEAN_BUILD_THREADS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +91,8 @@ jobs:
   # traces, then every consumer reruns the audit on the assembled library.
   assemble:
     needs: replay
+    outputs:
+      inventory: ${{ steps.audit.outputs.inventory }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -110,7 +111,11 @@ jobs:
       - run: df -h .
       - run: python3 -BO tools/lean_artifacts.py install 30
       - run: nix develop --command bash tools/ci.sh assemble
-      - run: python3 -BO tools/lean_artifacts.py seal 30
+      - id: audit
+        run: |
+          python3 -BO tools/lean_artifacts.py seal 30
+          digest=$(sha256sum .lake/build/assembled.json)
+          echo "inventory=${digest%% *}" >> "$GITHUB_OUTPUT"
       - if: always()
         run: df -h .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -133,6 +138,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
+      ASIF_INVENTORY: ${{ needs.assemble.outputs.inventory }}
       LEAN_BUILD_THREADS: 3
       LEAN_NUM_THREADS: 3
     steps:
@@ -144,10 +150,10 @@ jobs:
         with:
           name: audited-lean
           path: .lake/build
-      - run: python3 -BO tools/lean_artifacts.py check 30
+      - run: python3 -BO tools/lean_artifacts.py check 30 --seal-digest "$ASIF_INVENTORY"
       - run: df -h .
       - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
-      - run: python3 -BO tools/lean_artifacts.py check 30 --after-use
+      - run: python3 -BO tools/lean_artifacts.py check 30 --seal-digest "$ASIF_INVENTORY" --after-use
       - if: always()
         run: df -h .
 

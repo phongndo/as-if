@@ -304,7 +304,51 @@ def transformed(ir, passes="as-if-row-nest"):
                "-mcpu=x86-64-v3", "-S", "-", data=ir)  # fmt: skip
 
 
+def address_widths():
+    """Detect entry past the ABI guard before presenting an actual nest.
+
+    Even on an empty function, RowNest requests LoopAnalysis immediately
+    after target(). The supported layout calibrates that observation on
+    the pinned opt. Keep the full x32 rejection in shapes() as well.
+    """
+    for layout, supported in (
+        ("64:64", True),
+        ("32:32", False),
+        ("64:64:64:32", False),
+    ):
+        result = subprocess.run(
+            [
+                "opt",
+                f"-load-pass-plugin={PLUGIN}",
+                "-passes=function(as-if-row-nest)",
+                "-verify-each",
+                "-mcpu=x86-64-v3",
+                "-debug-pass-manager",
+                "-disable-output",
+            ],
+            input=(
+                f'target datalayout = "e-m:e-p:{layout}-p270:32:32"\n'
+                'target triple = "x86_64-unknown-linux-gnu"\n'
+                "define void @probe() { ret void }\n"
+            ),
+            text=True,
+            check=True,
+            capture_output=True,
+        )
+        lines = result.stderr.splitlines()
+        require(
+            sum("::RowNest on probe " in s for s in lines) == 1, "missing RowNest trace"
+        )
+        analyses = lines.count("Running analysis: LoopAnalysis on probe")
+        require(
+            analyses == int(supported),
+            f"RowNest p:{layout} loop analysis count={analyses}",
+        )
+
+
 def shapes():
+    address_widths()
+
     def edited(edits):
         ir = IR
         for old, new in edits:

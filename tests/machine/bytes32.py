@@ -17,7 +17,6 @@ proof result exits 1. Limits, timeouts and inconclusive runs exit 2.
 
 import argparse
 import hashlib
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -151,14 +150,11 @@ def result(module, theorem, source, branch, raw, errors, said):
         if not lost:
             raise machine.Unknown("error with a complete proof")
         return "rejected"
-    reports = [s for s in said if s.startswith(f"'{theorem}' ")]
-    if lost or len(reports) != 1:
+    if lost:
         raise machine.Unknown(f"incomplete kernel report for {theorem}: {lost}")
-    axioms = reports[0].partition(" depends on axioms: ")[2]
-    if not axioms and not reports[0].endswith(" does not depend on any axioms"):
-        raise machine.Unknown(reports[0])
-    if not set(re.findall(r"[\w.]+", axioms)) <= machine.AXIOMS:
-        raise machine.Unknown(reports[0])
+    used = machine.axiom_report(theorem, said)
+    if not used <= machine.AXIOMS:
+        raise machine.Unknown(f"unexpected axioms for {theorem}: {sorted(used)}")
     return "proved"
 
 

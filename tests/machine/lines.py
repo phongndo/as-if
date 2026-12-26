@@ -322,12 +322,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("functions", nargs="*", help="default: all")
     parser.add_argument("--arch", choices=CHANGES, help="default: both")
-    parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument(
         "--timeout", type=float, default=600, help="seconds for one module"
     )
     parser.add_argument("--list", action="store_true", help="only print the changes")
-    args = parser.parse_args()
+    args = machine.parse_worker_args(parser)
     todo = []
     for arch in [args.arch] if args.arch else CHANGES:
         isa = machine.ISA[arch][0]

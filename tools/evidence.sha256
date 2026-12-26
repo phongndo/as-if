@@ -64,7 +64,7 @@ e187438332ba369b8dd8b5a206ff240d3bd9f72a879aebe5912bbf6525a6aae4  python3 -B ben
 a465e31573923cfc0af50dcf1b93bfcc0a1bf4c5d868f8af36c4c4eb4ac1e933  python3 -B benchmarks/ndimage_zoom_evidence.py  CLM-122
 5b2e2fcd52f4b68a7fc015b3827e9d6b6f08cb0b8112fa4530d6a8b2e13f677f  python3 -B benchmarks/lightgbm_screens.py  CLM-125e
 425d527f8c2bdddadf7cc6256d4e060a71d6888209b359464b8b443b6af04c99  python3 -B benchmarks/gguf_quant_evidence.py  CLM-123
-b77a328e68c88e8d9e25fcbdcd6c219311d5b850328e675e5000fcc9370981d2  python3 -BO tests/observations/apple_record.py  CLM-130a CLM-130b CLM-130c CLM-130d
+fb3ab9358033eef41a650a1d793e0386f378d48b5ff1c08bb508d9c997f04d12  python3 -BO tests/observations/apple_record.py  CLM-130a CLM-130b CLM-130c CLM-130d
 7ea5b719986a6ed9e586bdc6bc4ddfa675beccf8d7977527fabab2e3614326b3  python3 -BO benchmarks/boolean_distances_screens.py  CLM-125d
 46ce4e6c4511e12aace5613a2fbd0afb72b82926e3d70b346d59c5ddfed1f6dd  python3 -BO tests/inference/head_query_records.py  CLM-124e
 aceb5bc2c6543314a2b2f33af0155dfcfd65f686d3284b3149b4c7c50da53acb  python3 -BO tests/inference/softmax_records.py  CLM-128f
@@ -74,3 +74,12 @@ c93384b384cff2749f948f01cf20cb341a56852592da22916c01e19675026095  python3 -BO be
 ee6d91f5011ec0d932e604625a01054d301476c59d100e17a5e2c28eea793f55  python3 -BO benchmarks/line_recovery.py  CLM-131k CLM-131m
 624b85365090be3ed273b7b2d75663062f42533c66143ea6e2e33f7f0108b839  python3 -BO benchmarks/ndimage_refusal.py  CLM-132e
 1bfc9fb8dbb4cf1970a960b1a6107007f6c97be716b5bfa416949511948f2a5f  python3 -BO benchmarks/study_tables.py filters  CLM-132f CLM-132g
+919eecbb96c12e61b8a3582ae2d244016f4771e7ea720178024ff6ecb877aab7  python3 -BO tests/oracle/ports_record.py  CLM-025d
+68fb4d19c50caed91fe3feb5eba130f762a75a49165b14b36ce262cf2e4b42cb  python3 -BO tests/oracle/apple_direct.py  CLM-134e
+b7eee5561d12ea539340748c78e66db972be4b0ea975598d0e228439f1705c91  python3 -BO tests/oracle/scalar_record.py  CLM-136a
+cec4331ce57ce2e6dc360e58bf8bf21e26a4c10ae7e7423426dffc47d24a6482  python3 -BO tests/oracle/cuda_words.py  CLM-134f CLM-137f
+4c6f337fbbbb885291608445ecc4fd0466e71ac31a4c940c2ca8eb382c8661fc  python3 -BO tests/oracle/packet_record.py  CLM-137e
+a925f93155595a0e3d38df7e3245c0c22b082a7a8b6d2e44e4f03561399de1b7  python3 -BO tests/oracle/second_record.py  CLM-025f
+1d1d70216dc52db6c10620371e4948f04fb6ccde298dff5d48bdc55d5595a335  python3 -BO tests/oracle/vector_record.py  CLM-025c
+e5b203b71494be2cd791cbe1bd281f82ef17841c1da8a67d00461812f39ac309  python3 -BO tests/observations/nan_message.py  CLM-134a CLM-134b CLM-134c CLM-134d
+dac7d292f8da38729a31ac97e4154a5fcef9993b5e5ffa69509b73d36ab6511a  python3 -BO tests/observations/nan_packet.py  CLM-137a CLM-137b CLM-137c CLM-137d CLM-137g CLM-138a CLM-138b

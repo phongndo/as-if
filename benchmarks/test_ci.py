@@ -90,7 +90,12 @@ assembly:
             tiers, goals = ci.graph(src)
             self.assertEqual(tiers["portable-kernels"], {"control", "probe", "math"})
             self.assertEqual(
-                goals, {"check": ["unit", "proof"], "portable-kernels": ["control"]}
+                goals,
+                {
+                    "check": ["unit", "proof"],
+                    "portable-kernels": ["control"],
+                    "evidence": ["python3 -BO read.py"],
+                },
             )
             for old, new in (
                 ("check: unit", "check:"),
@@ -181,6 +186,10 @@ assembly:
                 ("apple-controls", "Metal gap recorder rejected 0 host faults"),
                 ("apple-controls", "RN denominators=1 direct_ties=0 scaled_ties=0"),
                 ("observations", "Lean matched 0 softmax rows"),
+                ("oracle-coverage", "neon: 99 functions on Apple M5 Pro"),
+                ("oracle-coverage", "Apple raw reconstruction checked 1 words"),
+                ("oracle-coverage", "CUDA words logf=0 sinf=0 other=0"),
+                ("observation-oracles", "NaN packet reduced views=0"),
             ):
                 trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
                 lines = [trace, *ci.BY_TARGET[target]]
@@ -200,6 +209,25 @@ assembly:
             self.assertEqual(ci.missing_features(all_flags + second), [feature])
         for missing in ("", "processor: 0\n", all_flags + "processor: 1", "flags: avx"):
             self.assertTrue(ci.missing_features(missing))
+
+    def test_hosted_budget(self):
+        for available, cores, threads in (
+            (15, 4, 3),
+            (13, 3, 3),
+            (12.9, 3, 2),
+            (8, 4, 1),
+            (18, 2, 2),
+        ):
+            env = {"LEAN_BUILD_THREADS": "3"}
+            ci.runner_budget(env, available, cores)
+            self.assertEqual(env["LEAN_BUILD_THREADS"], str(threads))
+            self.assertEqual(env["LEAN_NUM_THREADS"], str(threads))
+        env = {"LEAN_NUM_THREADS": "1", "LEAN_BUILD_THREADS": "2"}
+        ci.runner_budget(env, 36, 8)
+        self.assertEqual(env, {"LEAN_NUM_THREADS": "1", "LEAN_BUILD_THREADS": "2"})
+        for available in (None, 0, 7.99):
+            with self.assertRaises(ValueError):
+                ci.runner_budget({}, available, 2)
 
     def test_invariant(self):
         tiers = {
@@ -222,6 +250,7 @@ assembly:
         goals = {
             "check": ["doctor", "proof", "machine-stops", "packed-isa"],
             "portable-kernels": ["oracle-scalar-regression"],
+            "evidence": list(ci.readers()),
         }
         for missing in ([], ["bmi2"]):
             expected = {
@@ -278,6 +307,57 @@ assembly:
             for i in range(len(records)):
                 with self.assertRaises(ValueError):
                     ci.validate(records[:i] + records[i + 1 :], required, marks)
+
+    def test_vmath_both_isas(self):
+        runs = ci.BY_TARGET["vmath"]
+        self.assertEqual(len(runs), 36)
+        self.assertEqual(sum(" inputs=" in row for row in runs), 20)
+        log = ["Makefile:1: target 'vmath' does not exist", *runs]
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate(log, {"vmath"}, set())
+            for i in range(1, len(log)):
+                with self.assertRaises(ValueError):
+                    ci.validate(log[:i] + log[i + 1 :], {"vmath"}, set())
+            for damaged in (
+                [row for row in log if "avx512" not in row],
+                log + ["AVX-512 kernels built but NOT RUN: this CPU has none"],
+                log + ["tanhf avx512 inputs=4206629 wrong=1"],
+                log + ["found: geluf avx2, no tie constant: 0 words wrong"],
+            ):
+                with self.assertRaises(ValueError):
+                    ci.validate(damaged, {"vmath"}, set())
+
+    def test_math64_isa(self):
+        tiers = {"portable-math64": set(ci.math64_record.TARGETS)}
+        for missing in (["fma"], ["avx"], ci.missing_features("")):
+            with self.assertRaisesRegex(ValueError, "AVX and FMA"):
+                ci.plan("math64", tiers, missing, "1/3")
+        self.assertEqual(
+            ci.plan("math64", tiers, ["avx512f"]), ci.plan("math64", tiers, [])
+        )
+
+    def test_translation_and_defect_reports(self):
+        for target, expected in {
+            "oracle-lean-core": 2,
+            "oracle-lean-core64": 1,
+            "oracle-cbrt-shift": 3,
+            "oracle-port-controls": 2,
+            "machine-defects": 1,
+        }.items():
+            rows = ci.BY_TARGET[target]
+            self.assertEqual(len(rows), expected)
+            log = [f"Makefile:1: target '{target}' does not exist", *rows]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate(log, {target}, set())
+                for i in range(1, len(log)):
+                    different = re.sub(r"[0-9]+", "0", log[i], count=1)
+                    for forged in (
+                        log[:i] + log[i + 1 :],
+                        log + [log[i]],
+                        log + [different],
+                    ):
+                        with self.assertRaises(ValueError):
+                            ci.validate(forged, {target}, set())
 
     def test_math64_partition(self):
         kinds = {
@@ -624,6 +704,8 @@ assembly:
             for bad_line in (
                 good.replace("shard 2/6", "shard 1/6"),
                 good.replace("0 failed", "1 failed"),
+                good.split(" sha256=")[0],
+                re.sub(r"sha256=.+", "sha256=" + "0" * 64, good),
                 re.sub(r"replayed \d+/", "replayed 0/", good),
                 re.sub(r"replayed \d+/", "replayed 1/", good),
                 re.sub(r"/\d+ modules", "/2 modules", good),
@@ -754,6 +836,25 @@ assembly:
         for change in ("$(BINS)", "build/packed-isa", "../arbitrary"):
             with self.assertRaises(ValueError):
                 portable_bytes.collect(recipes.replace("build/test-schedules", change))
+
+    def test_reader_membership(self):
+        commands = list(ci.readers())
+        self.assertEqual(ci.readers(commands[::-1]), ci.readers())
+        for damaged, reason in (
+            (commands[1:], "missing"),
+            ([*commands, commands[0]], "duplicate"),
+            ([commands[1], *commands[1:]], "duplicate"),
+            ([commands[0] + " --other", *commands[1:]], "extra"),
+        ):
+            with self.assertRaisesRegex(ValueError, reason + r"=\['python3 "):
+                ci.plan(
+                    "evidence",
+                    {"evidence": {"evidence-core"}},
+                    [],
+                    goals={"evidence": damaged},
+                )
+        with self.assertRaisesRegex(ValueError, "missing evidence check plan"):
+            ci.plan("evidence", {}, [])
 
     def test_deleted_reader(self):
         targets = [

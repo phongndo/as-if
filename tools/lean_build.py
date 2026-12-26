@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,20 @@ def host_memory_gib() -> tuple[float | None, float | None]:
         except (OSError, ValueError, subprocess.CalledProcessError):
             return None, None
     return None, None
+
+
+def hosted_limit(available: float | None, cores: int) -> int:
+    """Reserve a GiB for the runner. A large proof can need four GiB."""
+    if available is None or available < 8 or cores < 1:
+        raise ValueError("insufficient or unknown Lean runner resources")
+    return min(cores, int((available - 1) // 4))
+
+
+def at_launch(threads: int, available: float | None) -> int:
+    """Hosted overrides are ceilings. Honor explicit local settings."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return threads
+    return min(threads, hosted_limit(available, len(os.sched_getaffinity(0))))
 
 
 def choose_threads(
@@ -114,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         requested=env_int("LEAN_NUM_THREADS"),
         override=override,
     )
+    threads = at_launch(threads, avail_gib)
     if args.print_threads:
         print(threads)
         return 0
@@ -123,6 +139,9 @@ def main(argv: list[str] | None = None) -> int:
         mem_note = f" ({avail_gib:.1f}/{total_gib:.1f} GiB available)"
     elif total_gib is not None:
         mem_note = f" ({total_gib:.1f} GiB total)"
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # The real project has just fetched its Mathlib dependencies.
+        mem_note += f", {shutil.disk_usage('.').free / 2**30:.1f} GiB disk free"
     print(f"lean-build: LEAN_NUM_THREADS={threads}{mem_note}", flush=True)
 
     env = dict(os.environ, LEAN_NUM_THREADS=str(threads))

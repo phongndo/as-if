@@ -635,7 +635,8 @@ DEFECTS = [
         "exact-moments",
         "benchmarks/cpython/exact_sums.h",
         "            if (k != 0) {\n",
-        "            if (1) {\n",
+        # Give subnormals a hidden bit, preserving all exponent bounds.
+        "            m |= (uint64_t)1 << 52;\n            if (k != 0) {\n",
     ),
     Defect(
         "moments-sign",

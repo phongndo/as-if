@@ -172,9 +172,8 @@ def run(isa, image, function, change, timeout, record):
         image.stops[function] = {*stops}
     lost = [s for s in lines if s.startswith("lost ")]
     if not errors:
-        axioms = [s for s in said if s.startswith(f"'{name}' depends on axioms: ")]
-        used = axioms[0].partition(": ")[2] if axioms else ""
-        if lost or not {*re.findall(r"[\w.]+", used)} <= machine.AXIOMS:
+        used = machine.axiom_report(name, said)
+        if lost or not used <= machine.AXIOMS:
             raise machine.Unknown(f"no error, but {lost} and the axioms {used}")
         return False, f"proved, and {len(stops)} programs of the executor stop"
     # Where the program of the frozen bytes stops too, it is not because of the change.

@@ -12,6 +12,8 @@ observation-oracles:
 	python3 -BO tests/observations/line_visibility.py
 	python3 -BO tests/observations/line_identification.py
 	python3 -BO tests/observations/line_tradeoff.py
+	python3 -BO tests/observations/nan_message.py
+	python3 -BO tests/observations/nan_packet.py
 	python3 -BO tests/llvm/bfone_message.py
 	python3 -BO tests/llvm/bfone_preview.py
 	python3 -BO tests/observations/thresholds.py

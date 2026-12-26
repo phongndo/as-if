@@ -134,6 +134,15 @@ evidence-inference:
 	python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
 
 evidence-math:
+	python3 -BO tests/oracle/ports_record.py
+	python3 -BO tests/oracle/apple_direct.py
+	python3 -BO tests/oracle/scalar_record.py
+	python3 -BO tests/oracle/cuda_words.py
+	python3 -BO tests/oracle/packet_record.py
+	python3 -BO tests/oracle/second_record.py
+	python3 -BO tests/oracle/vector_record.py
+	python3 -BO tests/observations/nan_message.py
+	python3 -BO tests/observations/nan_packet.py
 	python3 -BO tests/observations/apple_record.py
 	python3 -BO tests/oracle/math64_record.py
 	python3 -BO tests/oracle/rsqrt_record.py

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -12,8 +13,19 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.oracle import math64_record
-from tools import evidence_readers, portable_bytes, replay_shards
-from tools.ci_receipts import BY_TARGET, REPORT_PREFIXES, SWEEPS
+from tools import (
+    evidence_readers,
+    lean_build,
+    machine_reports,
+    portable_bytes,
+    replay_shards,
+)
+from tools.ci_receipts import BY_TARGET as COMMON_REPORTS
+from tools.ci_receipts import REPORT_PREFIXES, SWEEPS
+
+if COMMON_REPORTS.keys() & machine_reports.BY_TARGET.keys():
+    raise ValueError("conflicting CI receipts for machine tests")
+BY_TARGET = COMMON_REPORTS | machine_reports.BY_TARGET
 
 FEATURES = {
     "cx16",
@@ -86,6 +98,10 @@ STRICT_REPORTS = (
     "CheckBFOne",
     "CheckBFPack",
     "Lean vs ELF objects",
+)
+NUMBERED_REPORT = re.compile(
+    r"^[0-9]+ (?:operations (?:agree with C|and [0-9]+ functions agree)|"
+    r"functions agree with C|defects: [0-9]+ found,)"
 )
 RESIDUAL3 = literal(
     "residual3",
@@ -183,6 +199,16 @@ def summary(message):
             print(file=f)
 
 
+def runner_budget(env, available, cores):
+    """Lower explicit hosted Lean limits when sharing a smaller runner."""
+    limit = lean_build.hosted_limit(available, cores)
+    for key in ("LEAN_BUILD_THREADS", "LEAN_NUM_THREADS"):
+        requested = int(env.get(key, env.get("LEAN_BUILD_THREADS", "1")))
+        if requested < 1:
+            raise ValueError(f"invalid hosted setting {key}")
+        env[key] = str(min(limit, requested))
+
+
 # The roots have independent coverage. A phony target can be
 # recipe-free and still require checks such as the two oracle drivers.
 ROOTS = (
@@ -261,7 +287,13 @@ def inspect_plan(source):
             raise ValueError(f"expected independent checks in {group}")
     if not tiers["portable-backends"] <= tiers["check"]:
         raise ValueError("missing backend checks")
-    goals = {}
+    # Keep the unexpanded command lines. Compare the entire multiset
+    # with the reviewed manifest before executing any offline reader.
+    goals = {
+        "evidence": [
+            command for name in sorted(tiers["evidence"]) for command in recipes[name]
+        ]
+    }
     for root, groups in (("check", {math, images}), ("portable-kernels", {math})):
         if recipes[root] or any(deps[root].count(g) != 1 for g in groups):
             raise ValueError(f"expected {root} to include each separate group once")
@@ -295,10 +327,16 @@ def graph(source):
     return tiers, goals
 
 
-def readers():
+def readers(commands=None):
     inventory = evidence_readers.read(Path(__file__).resolve().parents[1])
-    if len(inventory) != 76:
-        raise ValueError("review changed evidence reader inventory")
+    if commands is not None and sorted(commands) != sorted(inventory):
+        missing = sorted(inventory.keys() - set(commands))
+        extra = sorted(set(commands) - inventory.keys())
+        duplicate = sorted(cmd for cmd, n in Counter(commands).items() if n > 1)
+        raise ValueError(
+            f"changed evidence reader inventory: missing={missing}, extra={extra}, "
+            f"duplicate={duplicate}"
+        )
     return {name: reader.digest for name, reader in inventory.items()}
 
 
@@ -333,7 +371,7 @@ def replay_receipt(part):
     checked = replay_shards.drop_import_lists(selected, modules)
     if not checked:
         raise ValueError(f"empty replay part {part}")
-    return f"replayed {len(checked)}/{len(modules)} modules of AsIf (shard {part}, 0 failed)"
+    return replay_shards.shard_receipt(checked, len(modules), part)
 
 
 def object_plan():
@@ -361,6 +399,10 @@ def observation_receipt(targets):
 
 def plan(suite, tiers, missing, part="1/1", *, goals=None):
     if suite == "math64":
+        # The pinned MPFR and defect drivers compile with -mfma. Neither
+        # switching ISA nor accepting an illegal-instruction crash verifies them.
+        if {"fma", "avx", "incomplete CPU inventory"}.intersection(missing):
+            raise ValueError("math64 requires AVX and FMA on every CPU")
         leaves = tiers["portable-math64"]
         if leaves != math64_record.TARGETS.keys() or not all(
             BY_TARGET.get(name) for name in leaves
@@ -477,10 +519,12 @@ def plan(suite, tiers, missing, part="1/1", *, goals=None):
         )
     if suite != "evidence":
         raise ValueError("unknown CI tier")
+    if not goals or "evidence" not in goals:
+        raise ValueError("missing evidence check plan")
     return (
         ["-j2", "-k", "--output-sync=target", "evidence"],
         tiers["evidence"],
-        readers(),
+        readers(goals["evidence"]),
     )
 
 
@@ -533,9 +577,26 @@ def validate(lines, required, receipts):
                     found[receipt] += 1
                 else:
                     extra_reports.append((current, line))
-            elif line.startswith(STRICT_REPORTS) or (
-                current in {"bfone-cross-replay", "observation-replay"}
-                and line.startswith("replaying ")
+            elif (
+                line.startswith(STRICT_REPORTS)
+                or re.match(r"^(x86-64|neon|metal|cuda): \d+ functions on ", line)
+                or NUMBERED_REPORT.match(line)
+                or (
+                    current == "vmath"
+                    and (
+                        line.startswith(("found:", "AVX-512 kernels built but NOT RUN"))
+                        or re.match(r"^\w+ avx\w+ inputs=", line)
+                    )
+                )
+                or (
+                    current is not None
+                    and current in required
+                    and machine_reports.unexpected(current, line)
+                )
+                or (
+                    current in {"bfone-cross-replay", "observation-replay"}
+                    and line.startswith("replaying ")
+                )
             ):
                 extra_reports.append((current, line))
         if re.match(r"^make(?:\[\d+\])?: \*\*\* ", line):
@@ -565,8 +626,8 @@ def validate(lines, required, receipts):
     local = [
         (target, text)
         for target in sorted(required)
-        for text in BY_TARGET.get(target, ())
-        if target_lines[target, text] != 1
+        for text, expected in Counter(BY_TARGET.get(target, ())).items()
+        if target_lines[target, text] != expected
     ]
     if targets or absent or local or extra_reports or unexpected or ignored:
         raise ValueError(
@@ -605,6 +666,26 @@ def main():
     for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES"):
         env.pop(key, None)
     env["LC_ALL"] = "C.UTF-8"
+    if env.get("GITHUB_ACTIONS") == "true" and suite in {
+        "replay",
+        "assemble",
+        "proofs",
+        "real",
+        "native",
+        "machine",
+    }:
+        total, available = lean_build.host_memory_gib()
+        if total is None or available is None:
+            raise ValueError("cannot measure memory on the Lean runner")
+        cores = len(os.sched_getaffinity(0))
+        runner_budget(env, available, cores)
+        free = shutil.disk_usage(".").free / 2**30
+        summary(
+            f"{suite} runner has {cores} CPUs, {available:.1f} of {total:.1f} GiB RAM "
+            f"available and {free:.1f} GiB workspace free. "
+            f"Lean build and runtime limits are {env['LEAN_BUILD_THREADS']} and "
+            f"{env['LEAN_NUM_THREADS']} threads."
+        )
     tiers, missing, goals = {}, [], {}
     if suite != "unit":
         database = subprocess.run(
@@ -617,7 +698,9 @@ def main():
         if database.returncode != 1:
             raise ValueError("expected pending phony checks in the make database")
         if suite == "inventory":
-            print(inspect_plan(database.stdout)[1], end="")
+            _, pins, goals = inspect_plan(database.stdout)
+            readers(goals["evidence"])
+            print(pins, end="")
             return
         tiers, goals = graph(database.stdout)
         missing = missing_features(Path("/proc/cpuinfo").read_text())

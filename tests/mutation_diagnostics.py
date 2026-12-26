@@ -289,12 +289,10 @@ expect("row-nest", "rownest-far-rows", r"rows 2\^63 bytes apart share a place")
 expect(
     "row-nest",
     "rownest-pragma",
-    r"accepted: \[.*!llvm\.loop\.vectorize\.(?:enable|width).*\]",
+    r'accepted: \[.*!llvm\.loop !0\\n.*!\{!"llvm\.loop\.vectorize\.enable", i1 true\}.*\]',
 )
 expect("row-nest", "rownest-freeze", r"an address may be poison or undef")
-expect(
-    "row-nest", "rownest-x32", r"accepted: \[\('e-m:e-p270', 'e-m:e-p:32:32-p270'\)\]"
-)
+expect("row-nest", "rownest-x32", r"RowNest p:32:32 loop analysis count=1")
 expect(
     "exact-moments",
     "moments-columns moments-subnormal moments-hidden "
@@ -307,10 +305,14 @@ expect(
 expect("exact-moments", "moments-patch", r"statistics\.patch and exact_sums\.h differ")
 expect(
     "frem",
-    "frem-limit frem-split frem-short frem-correct frem-infinite "
-    "frem-first frem-early frem-mask",
+    "frem-limit frem-split frem-short frem-correct frem-infinite frem-first frem-early",
     rf"fmod\({HEX_FLOAT}, {HEX_FLOAT}\) = {HEX_FLOAT}, got {HEX_FLOAT} and {HEX_FLOAT}"
     rf"|fmod\({HALF}, {HALF}\) = {HALF}, got {HALF}",
+)
+expect(
+    "frem",
+    "frem-mask",
+    r"fmod errno 24 bits: got 33/33 expected 33/0 at round \d+ i=\d+ n=\d+",
 )
 expect(
     "frem",
@@ -344,7 +346,7 @@ expect(
 expect(
     "nvfp4-vnni",
     "dot-tree",
-    r"ValueError: \('wrong result or missing path', 'mixed-\d+'\)",
+    r"ValueError: \('wrong result or missing path', 'tree-0'\)",
 )
 expect(
     "oracle-scalar-regression",
@@ -369,7 +371,7 @@ expect(
 expect(
     "llvm-lowering",
     "zmm-width",
-    r"ValueError: as-if-(?:up-inverse|odd) ignored the 512-bit fixture",
+    r"ValueError: as-if-up-inverse omitted 512-bit requirement on @inverse",
 )
 expect(
     "up-inverse-ir",
@@ -531,7 +533,11 @@ expect(
     "hypot3-tie",
     r"FAIL 3D tie: x=[0-9a-f]{8} y=[0-9a-f]{8} z=[0-9a-f]{8} r=[0-9a-f]{8} got=(?:0 want=1|1 want=0)",
 )
-expect("head-test", "head-width", r"accepted 0 or 4097 columns")
+expect(
+    "head-test",
+    "head-width",
+    r"ValueError: component probe exited 1: accepted 0 or 4097 columns",
+)
 expect("nms-guards", "nms-order", r"NaN order mismatch n=\d+ i=\d+ end=[01]")
 expect(
     "staged-root",
@@ -546,7 +552,7 @@ expect(
 expect(
     "up-inverse-native",
     "late-zero",
-    r"late n=\d+ i=\d+ x=[08]0000000 got=[0-9a-f]{8} expected=[7f]f800000",
+    r"late n=4096 i=1 x=80000000 got=7f800000 expected=ff800000",
 )
 expect(
     "bf16-freeze",
@@ -600,7 +606,7 @@ CONFLICT = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 TRACEBACK = "Traceback (most recent call last):"
-# Python propagates a failed Lean proof or --components probe. No other
+# Python propagates a failed Lean proof. No other
 # subprocess failure is evidence for those checks.
 PROPAGATED = re.compile(
     r"^subprocess\.CalledProcessError: Command '\[.*\]' returned non-zero exit status 1\.$",
@@ -612,7 +618,6 @@ WRAPPERS = {
     "masked-half": "Text_as_if_bf16_masked.lean",
     "root-cut": "CheckRoots.lean",
     "bfone-far": "CheckBFOnePositive.lean",
-    "head-width": "--components",
 }
 # These drivers propagate a child failure with the driver's path. For the
 # loop tests, also require the final nonzero count. A partial print before a
@@ -643,9 +648,9 @@ def conflict(body, name, check, found):
         if rest.splitlines().count(summary) != 1:
             return "expected exactly one failing sampling probe"
         rest = rest.replace(summary, "")
-    if found.startswith(("bad ", "fmod(", "Incomplete binary16 sweep:")) or re.match(
-        r"^\w+ (?:differs:|pass: fault,)", found
-    ):
+    if found.startswith(
+        ("bad ", "fmod(", "fmod errno ", "Incomplete binary16 sweep:")
+    ) or re.match(r"^\w+ (?:differs:|pass: fault,)", found):
         marker = rf"^\S+/{DRIVERS[check.target]} failed$"
         rest, count = re.subn(marker, "", rest, flags=re.MULTILINE)
         if count != 1:
@@ -654,7 +659,7 @@ def conflict(body, name, check, found):
             r"^checks [1-9]\d* bad [1-9]\d*$", rest, re.MULTILINE
         ):
             return "missing loop comparison count"
-        if found.startswith("fmod(") and not re.search(
+        if found.startswith(("fmod(", "fmod errno ")) and not re.search(
             r"^(?:11|24|53) bits: pairs [1-9]\d* slow or no quotient \d+ nan \d+ wrong [1-9]\d*$",
             rest,
             re.MULTILINE,
@@ -697,6 +702,11 @@ def classify(target, name, status, output):
         return "PASS", "unmodified control"
     if not check:
         return "INCONCLUSIVE", f"unmodified control exited {status}"
+    if name == "late-zero":
+        # GNU make removes the intermediate objects after the recipe exits.
+        output = output.removesuffix(
+            "rm build/up-late.raw.o build/up-stock.raw.o build/up-mutant.raw.o\n"
+        )
     footer = FOOTER.search(output)
     if status != 2 or not footer or footer[1] != check.failed:
         return "INCONCLUSIVE", f"exit {status}, expected make Error 1 at {check.failed}"

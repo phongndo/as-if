@@ -123,6 +123,10 @@ def distribution(root: Path, count: int) -> Plan:
         owned.append(sorted(set(group) | extra))
         checked.append(replay.drop_import_lists(group, modules, root))
     deferred = replay.drop_import_lists(rest, modules, root)
+    require(
+        rest == replay.select_shard(closures, "rest"),
+        "deferred modules differ from the replay consumer",
+    )
     all_checks = [name for group in [*checked, deferred] for name in group]
     require(
         sorted(all_checks) == replay.drop_import_lists(modules, modules, root),
@@ -347,10 +351,22 @@ def install(root: Path, count: int):
     print(f"Installed {len(imports)} unique Lake files from {count} shards")
 
 
-def check(root: Path, count: int, *, seal: bool = False, after_use: bool = False):
+def check(
+    root: Path,
+    count: int,
+    *,
+    seal: bool = False,
+    after_use: bool = False,
+    seal_digest: str | None = None,
+):
     """Seal the assembled tree or verify its contents before or after use."""
     require(not (seal and after_use), "cannot seal a used build")
     build = root / BUILD
+    if seal_digest is not None:
+        # A workflow output from the assembly step travels separately
+        # from the download, which includes its own inventory.
+        require(not seal, "expected inventory digest only on read")
+        require(digest(build / SEAL) == seal_digest, "different assembly inventory")
     plan = distribution(root, count)
     published = paths(plan.modules) | {MANIFEST}
     check_tree(build, published if seal else published | {SEAL}, after_use=after_use)
@@ -395,6 +411,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("action", choices=("install", "seal", "check"))
     p.add_argument("count", type=int)
+    p.add_argument("--seal-digest", help="SHA-256 from the assembly job")
     p.add_argument(
         "--after-use",
         action="store_true",
@@ -403,6 +420,8 @@ def main():
     args = p.parse_args()
     if args.after_use and args.action != "check":
         p.error("--after-use is only valid with check")
+    if args.seal_digest is not None and args.action != "check":
+        p.error("--seal-digest is only valid with check")
     if args.action == "install":
         install(replay.ROOT, args.count)
     else:
@@ -411,6 +430,7 @@ def main():
             args.count,
             seal=args.action == "seal",
             after_use=args.after_use,
+            seal_digest=args.seal_digest,
         )
 
 

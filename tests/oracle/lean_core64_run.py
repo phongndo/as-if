@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / ".lake/build/bin/core64-run"
 TABLE = ROOT / "AsIf/Math64/Source/Table.lean"
+HEADERS = ROOT / "kernels/math64"
 M64 = (1 << 64) - 1
 
 # One C expression in a, b, c (double), i, j (their words) and f (float) for each operation.
@@ -27,8 +28,8 @@ OPERATIONS = {
     "dfma": "U(fma(a, b, c))", "dneg": "U(-a)", "dabs": "U(fabs(a))", "dsqrt": "U(sqrt(a))",
     "dlt": "a < b", "dle": "a <= b", "deq": "a == b", "drint": "U(rint(a))",
     "dfloor": "U(floor(a))", "dtrunc": "U(trunc(a))",
-    "d2i32": "fabs(a) < 0x1p31 ? (uint32_t)(int)a : 0",
-    "d2i64": "fabs(a) < 0x1p63 ? (uint64_t)(int64_t)a : 0",
+    "d2i32": "a > -2147483649.0 && a < 0x1p31 ? (uint32_t)(int32_t)a : 0",
+    "d2i64": "a >= -0x1p63 && a < 0x1p63 ? (uint64_t)(int64_t)a : 0",
     "i32d": "U((double)(int)(uint32_t)i)", "u32d": "U((double)(uint32_t)i)",
     "i64d": "U((double)(int64_t)i)", "u64d": "U((double)i)",
     "f2d": "U((double)f)", "d2f": "asif_m64_f2u((float)a)",
@@ -48,6 +49,14 @@ def bits32(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
 
 
+def midpoint(w):
+    """Binary64 word exactly halfway between consecutive nonnegative finite floats."""
+    if not 0 <= w < 0x7F7FFFFF:
+        raise ValueError("expected a finite binary32 word with a finite successor")
+    x, y = struct.unpack("<2f", struct.pack("<2I", w, w + 1))
+    return bits((x + y) / 2)
+
+
 def triples(sample):
     one, top = bits(1.0), 1 << 63
     edges = [0, 1, 2, (1 << 52) - 1, 1 << 52, (1 << 52) + 1, 2 << 52, bits(2.0**-1022 * 1.5),
@@ -63,20 +72,25 @@ def triples(sample):
     out = [(a, b, rng.choice(signed)) for a in signed for b in signed]
     floats = [w | s for w in small for s in (0, 1 << 31)]
     out += [(a, b, rng.choice(floats)) for a in floats for b in floats]
+    # Include both sides of each signed conversion boundary, including the
+    # strip of values below INT32_MIN which still truncate to INT32_MIN.
+    for x in (-2147483649.0, -2147483648.5, -(2.0**31), 2.0**31, -(2.0**63), 2.0**63):
+        out.extend((bits(x) + delta, one, 0) for delta in (-1, 0, 1))
+    # Exact ties, both parities and signs, flanked by the neighboring doubles.
+    for w in (0, 1, 0x7FFFFF, 0x800000, 0x3F7FFFFF, 0x3F800000, 0x3F800001, 0x7F7FFFFE):
+        for sign in (0, top):
+            mid = sign | midpoint(w)
+            out.extend((mid + delta, one, 0) for delta in (-1, 0, 1))
     for _ in range(sample):
         a, b = (
             rng.getrandbits(64),
             bits(rng.uniform(-1, 1) * 2.0 ** rng.randrange(-40, 40)),
         )
         near = b + rng.randrange(-3, 4) & M64
-        # The value of a float in the double, and the midpoints between floats.
-        w = rng.randrange(0x7F800000)
-        x = struct.unpack("<f", struct.pack("<I", w))[0]
-        half = struct.unpack("<f", struct.pack("<I", w + 1 & 0x7F7FFFFF))[0]
-        mid = bits((x + half) / 2)
+        mid = midpoint(rng.randrange(0x7F7FFFFF))
         out += [
             (a, near, a), (b, near, near ^ top), (one + (a & 0xFFFFFFF), b, b ^ top),
-            (mid + rng.randrange(-1, 2) & M64, b, near),
+            (mid + rng.randrange(-1, 2), b, near),
             (rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(32)),
             (bits32(rng.uniform(-100, 100)), bits32(rng.uniform(-9, 9)), bits32(rng.uniform(-9, 9))),
             (bits(rng.randrange(1 << 40) + 0.5), near, a),
@@ -88,6 +102,43 @@ def nan(w, kind):
     if kind == "f":
         return w & 0x7FFFFFFF > 0x7F800000
     return kind == "d" and w & M64 >> 1 > 0x7FF << 52
+
+
+def inventory():
+    """Check the generated table against the public C names and signatures."""
+    rows = []
+    for header in sorted(HEADERS.glob("*.h")):
+        for result, name, args in re.findall(
+            r"^static inline (double|float) (as_if_\w+_cr)\(([^)]*)\)",
+            header.read_text(),
+            re.MULTILINE,
+        ):
+            params = [arg.strip() for arg in args.split(",")]
+            if not 1 <= len(params) <= 3 or any(
+                not re.fullmatch(r"(double|float)\s+\w+", p) for p in params
+            ):
+                raise ValueError(f"unsupported arguments of {name}: {args}")
+            rows.append((name, "".join(p[0] for p in params) + result[0]))
+    if len(rows) != 38 or len({name for name, _ in rows}) != 38:
+        raise ValueError("expected 38 distinct public functions in kernels/math64")
+    table = re.findall(r'^  \("(\w+)", "([fd]+)",', TABLE.read_text(), re.MULTILINE)
+    if table != rows:
+        raise ValueError("the Lean table differs from the C function signatures")
+    return rows
+
+
+def check_rows(output, functions):
+    """Check the whole stream before using its binary results."""
+    expected = [f"= {op}" for op in OPERATIONS] + [
+        f"{name} {shape}" for name, shape in functions
+    ]
+    if output.splitlines() != expected:
+        raise ValueError("unexpected operations or function signatures from core64-run")
+    operations = [
+        (name, "d" if name in FLOATS else "f" if name == "d2f" else "i")
+        for name in OPERATIONS
+    ]
+    return operations + functions
 
 
 def compiled(rows, data, folder):
@@ -103,8 +154,7 @@ def compiled(rows, data, folder):
             out = "asif_m64_f2u" if shape[-1] == "f" else "U"
             calls += f"    RUN({out}({name}({args})))\n"
     include = "".join(
-        f'#include "{p.relative_to(ROOT)}"\n'
-        for p in sorted((ROOT / "kernels/math64").glob("*.h"))
+        f'#include "{p.relative_to(ROOT)}"\n' for p in sorted(HEADERS.glob("*.h"))
     )
     source = folder / "core.c"
     source.write_text(f"""#include <stdio.h>
@@ -124,17 +174,12 @@ int main(void) {{
 }}
 """)
     exe = folder / "core"
+    # Keep explicit fma calls fused via libm on CPUs without an FMA instruction.
     subprocess.run(
-        ["clang", "-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math", *native(), "-I", ROOT,
+        ["clang", "-std=c11", "-O2", "-ffp-contract=off", "-fno-fast-math", "-I", ROOT,
          source, "-lm", "-o", exe], check=True,
     )  # fmt: skip
     return subprocess.run([exe], input=data, capture_output=True, check=True).stdout
-
-
-def native():
-    import platform
-
-    return ["-mfma"] if platform.machine() == "x86_64" else []
 
 
 def main():
@@ -142,10 +187,10 @@ def main():
     parser.add_argument("--sample", type=int, default=60)
     parser.add_argument("names", nargs="*", help="functions to run instead of all")
     args = parser.parse_args()
-    known = re.findall(r'^  \("(\w+)", "[fd]+",', TABLE.read_text(), re.MULTILINE)
-    for n in args.names:
-        if n not in known:
-            sys.exit(f"unknown function {n}")
+    functions = inventory()
+    want = [row for row in functions if not args.names or row[0] in args.names]
+    if args.names and len(want) != len(args.names):
+        parser.error("unknown or repeated function name")
     words = triples(args.sample)
     data = b"".join(struct.pack("<3Q", *t) for t in words)
     with tempfile.TemporaryDirectory() as tmp:
@@ -159,24 +204,7 @@ def main():
         )
         if lean.returncode:
             sys.exit(lean.stderr)
-        rows = []
-        for line in lean.stdout.splitlines():
-            if line.startswith("= "):
-                rows.append(
-                    (
-                        line[2:],
-                        "d"
-                        if line[2:] in FLOATS
-                        else "f"
-                        if line[2:] == "d2f"
-                        else "i",
-                    )
-                )
-            else:
-                rows.append(tuple(line.split()))
-        want = [n for n in known if not args.names or n in args.names]
-        if [n for n, _ in rows] != [*OPERATIONS, *want]:
-            sys.exit("the Lean program ran another list of functions")
+        rows = check_rows(lean.stdout, want)
         got, ref = (tmp / "out").read_bytes(), compiled(rows, data, tmp)
     size = 8 * len(words)
     if not len(got) == len(ref) == size * len(rows):

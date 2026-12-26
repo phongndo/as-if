@@ -39,6 +39,15 @@ def expected_actions():
     """In order, with independent diagnostics omitted."""
     suite = RUN + ' "${{ matrix.suite }}"'
     n = SHARDS["replay"]
+    check = f'{ARTIFACT} check {n} --seal-digest "$ASIF_INVENTORY"'
+    audit = "\n".join(
+        (
+            "|",
+            f"{ARTIFACT} seal {n}",
+            "digest=$(sha256sum .lake/build/assembled.json)",
+            'echo "inventory=${digest%% *}" >> "$GITHUB_OUTPUT"',
+        )
+    )
     commands = {
         "unit": ["python3 -BOu tools/ci.py unit", "python3 -B tools/links.py"],
         "cross": [
@@ -50,15 +59,10 @@ def expected_actions():
             DOWNLOAD,
             f"{ARTIFACT} install {n}",
             f"{RUN} assemble",
-            f"{ARTIFACT} seal {n}",
+            audit,
             UPLOAD,
         ],
-        "verify": [
-            DOWNLOAD,
-            f"{ARTIFACT} check {n}",
-            suite,
-            f"{ARTIFACT} check {n} --after-use",
-        ],
+        "verify": [DOWNLOAD, check, suite, f"{check} --after-use"],
     }
     for job, count in SHARDS.items():
         commands[job] = [f'{RUN} {job} --shard "${{{{ matrix.shard }}}}/{count}"']
@@ -85,9 +89,18 @@ class Workflow(unittest.TestCase):
         actions = []
         stage = None
         for step in steps:
+            if name == "verify" and "env" in step:
+                self.assertNotIn("ASIF_INVENTORY", fields(step["env"]))
             if "run" in step:
-                command = " ".join(step["run"].split())
-                if command.startswith("df -h "):
+                if step["run"].startswith("|"):
+                    # The output belongs to this step. Preserve shell command boundaries.
+                    self.assertEqual(step.get("id"), "audit")
+                    command = "\n".join(
+                        line.strip() for line in step["run"].splitlines()
+                    )
+                else:
+                    command = " ".join(step["run"].split())
+                if command == "df -h .":
                     self.assertEqual(step.get("if", "always()"), "always()")
                     continue
                 self.assertNotIn("if", step)
@@ -101,15 +114,20 @@ class Workflow(unittest.TestCase):
                 continue
             actions.append(action)
             options = fields(step["with"])
+            if action == UPLOAD:
+                self.assertEqual(options["include-hidden-files"], "true")
+                self.assertEqual(options["if-no-files-found"], "error")
             if name == "assemble" and action == DOWNLOAD:
                 self.assertEqual(options["pattern"], "lean-*")
                 self.assertEqual(options["merge-multiple"], "false")
+                self.assertEqual(options["path"], "build/lean-shards")
             elif name == "replay":
                 self.assertEqual(options["name"], "lean-${{ matrix.shard }}")
                 self.assertTrue(stage)
                 self.assertEqual(options["path"], stage)
             else:
                 self.assertEqual(options["name"], "audited-lean")
+                self.assertEqual(options["path"], ".lake/build")
         self.assertEqual(actions, expected, name)
 
     def check_gate(self, job, steps, required):
@@ -157,8 +175,18 @@ class Workflow(unittest.TestCase):
             else:
                 self.assertNotIn("if", job)
                 self.check_actions(name, steps, commands[name])
-        self.assertEqual(fields(jobs["assemble"])["needs"], "replay")
-        self.assertEqual(fields(jobs["verify"])["needs"], "assemble")
+        assemble = fields(jobs["assemble"])
+        verify = fields(jobs["verify"])
+        self.assertEqual(assemble["needs"], "replay")
+        self.assertEqual(
+            fields(assemble["outputs"]),
+            {"inventory": "${{ steps.audit.outputs.inventory }}"},
+        )
+        self.assertEqual(verify["needs"], "assemble")
+        self.assertEqual(
+            fields(verify["env"]).get("ASIF_INVENTORY"),
+            "${{ needs.assemble.outputs.inventory }}",
+        )
 
     def test_workflow_runs_every_part(self):
         text = WORKFLOW.read_text()
@@ -169,6 +197,8 @@ class Workflow(unittest.TestCase):
 
     def test_rejects_lost_work(self):
         original = WORKFLOW.read_text()
+        # A stale expectation would make every negative fixture pass.
+        self.check_workflow(original)
         for pattern, edit in (
             (r"^ *verify: *\n( +)", r"\g<0>continue-on-error: true\n\1"),
             (r"^ *verify: *\n( +)", r"\g<0>if: false\n\1"),
@@ -182,6 +212,23 @@ class Workflow(unittest.TestCase):
             (r"^ *- *run: .*lean_artifacts\.py +check ", r"# \g<0>"),
             (r" +--after-use", ""),
             (r"merge-multiple: +false", "merge-multiple: true"),
+            (r"include-hidden-files: +true", "include-hidden-files: false"),
+            (r"path: +\.lake/build", "path: build"),
+            (r"- id: audit", "- id: other"),
+            (
+                r"sha256sum \.lake/build/assembled\.json",
+                "sha256sum .lake/build/other.json",
+            ),
+            (r"(sha256sum .+?\))\n +echo", r"\1 echo"),
+            (r"\$GITHUB_OUTPUT", "$GITHUB_ENV"),
+            (r"steps\.audit\.outputs\.inventory", "steps.other.outputs.inventory"),
+            (r"needs\.assemble\.outputs\.inventory", "needs.assemble.outputs.other"),
+            (r' --seal-digest "\$ASIF_INVENTORY"$', ""),
+            (r' --seal-digest "\$ASIF_INVENTORY" --after-use$', " --after-use"),
+            (
+                r'^( *)- run: .*--seal-digest "\$ASIF_INVENTORY"$',
+                r"\g<0>\n\1  env:\n\1    ASIF_INVENTORY: stale",
+            ),
         ):
             with self.subTest(pattern=pattern):
                 changed = re.sub(pattern, edit, original, flags=re.MULTILINE)

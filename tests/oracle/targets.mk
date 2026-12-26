@@ -192,6 +192,43 @@ oracle-coverage:
 	python3 -B $(ORACLE)/vector_record.py
 	python3 -B $(ORACLE)/ports_record.py
 	python3 -B $(ORACLE)/second_record.py
+	python3 -BO benchmarks/unit.py --suite apple_direct
+	python3 -BO benchmarks/unit.py --suite cuda_words
+	python3 -BO benchmarks/unit.py --suite scalar_record
+	python3 -BO $(ORACLE)/scalar_record.py
+	python3 -BO $(ORACLE)/apple_direct.py
+	python3 -BO $(ORACLE)/cuda_words.py
+	python3 -BO benchmarks/unit.py --suite packet_record
+	python3 -BO $(ORACLE)/packet_record.py
+
+# The image, runtime mapping check and sanitizer controls use Linux x86-64.
+ifeq ($(shell uname -sm),Linux x86_64)
+.PHONY: oracle-scalar-sample
+check: oracle-scalar-sample
+oracle-scalar-sample:
+	python3 -BO $(ORACLE)/scalar_sample.py
+endif
+
+# Run the CPU comparison code with synthetic pairs. Offline capture
+# replay above checks the physical devices without requiring their SDKs.
+ifeq ($(ARCH),x86_64)
+.PHONY: oracle-port-controls
+check portable-kernels: oracle-port-controls
+oracle-port-controls: build/oracle-portable.o
+	clang -std=c11 $(ORACLE_FLAGS) -pthread $(ORACLE)/neon_sweep.c $< -lm -o build/check-port
+	./build/check-port --controls
+	clang++ -std=c++17 $(ORACLE_FLAGS) -I$(ORACLE) -x c++ tests/colab/nan_words.cu -x none $< -lm -o build/check-cuda-words
+	./build/check-cuda-words >build/cuda-words.host
+	python3 -BO $(ORACLE)/cuda_words.py --host build/cuda-words.host
+endif
+
+# The object comparison in the shift regression targets the Linux build.
+ifeq ($(shell uname -sm),Linux x86_64)
+.PHONY: oracle-cbrt-shift
+check portable-kernels: oracle-cbrt-shift
+oracle-cbrt-shift:
+	python3 -BO $(ORACLE)/cbrt_shift.py
+endif
 
 ifeq ($(ARCH),x86_64)
 .PHONY: oracle-compare-control

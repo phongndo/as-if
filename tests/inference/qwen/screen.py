@@ -209,11 +209,16 @@ def components(binary, rng):
     probes = [0, 1, 2, 1 << 124]
     for i in [*range(1, 64), *(rng.randrange(1, 1 << 62) for _ in range(1200))]:
         probes.extend([i * i - 1, i * i, i * i + 1])
-    raw = subprocess.check_output(
+    result = subprocess.run(
         [binary, "--components"],
         input=b"".join(a.to_bytes(16, "little") for a in probes),
+        capture_output=True,
+        check=False,
     )
-    items = struct.iter_unpack("<q", raw)
+    if result.returncode or result.stderr:
+        diagnostic = result.stderr.decode(errors="replace").rstrip()
+        raise ValueError(f"component probe exited {result.returncode}: {diagnostic}")
+    items = struct.iter_unpack("<q", result.stdout)
     for bound in (1, 128):
         for w in range(65536):
             v = struct.unpack("<f", struct.pack("<I", w << 16))[0] * 2**48

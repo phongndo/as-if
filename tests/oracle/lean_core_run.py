@@ -1,7 +1,7 @@
 """Compare the Lean model of the math core with the compiled C functions.
 
 Every operation in AsIf/MathCore/C.lean runs alone on ties, equal operands and the edges
-of the format. Every function then runs on a fixed sample of the hard inputs and their
+of the format. Each unary function then runs on a sample of the hard inputs and their
 neighbors, the tracked regression inputs and random words. This is a test of the
 translation, not of the functions. NaNs agree by class, because Lean returns one NaN word.
 
@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = ROOT / "kernels/x86_64/math_core_cr.h"
+MANIFEST = ROOT / "tests/oracle/functions.inc"
 VECTORS = ROOT / "tests/oracle/regression.vectors"
 EXE = ROOT / ".lake/build/bin/core-run"
 
@@ -88,11 +89,31 @@ OPERATIONS = {
     "fmaf": "U(fmaf(a, b, c))", "fneg": "U(-a)", "fabsf": "U(fabsf(a))",
     "sqrtf": "U(sqrtf(a))", "rintf": "U(rintf(a))", "floorf": "U(floorf(a))",
     "flt": "a < b", "fle": "a <= b", "feq": "a == b",
-    "toInt": "fabsf(a) < 0x1p31f ? (uint32_t)(int)a : 0",
+    "toInt": "a >= -0x1p31f && a < 0x1p31f ? (uint32_t)(int)a : 0",
     "ofInt": "U((float)(int)i)", "ofUInt": "U((float)i)",
     "clz": "i ? (uint32_t)__builtin_clz(i) : 0",
-    "clzll": "i ? (uint32_t)__builtin_clzll((uint64_t)i << 32 | j) : 0",
+    "clzll": "(i || j) ? (uint32_t)__builtin_clzll((uint64_t)i << 32 | j) : 0",
 }  # fmt: skip
+
+
+def inventory():
+    """Read the unary functions in C declaration order and check membership independently."""
+    names = re.findall(
+        r"^static inline float as_if_(\w+)_cr\(float \w+\)",
+        HEADER.read_text(),
+        re.MULTILINE,
+    )
+    if len(names) != 100 or len(set(names)) != 100:
+        raise ValueError("expected 100 distinct unary binary32 functions")
+    manifest = sorted(MANIFEST.read_text().splitlines())
+    if manifest != sorted(f"FUNCTION({n})" for n in names):
+        raise ValueError("functions.inc differs from the unary C functions")
+    return names
+
+
+def check_rows(output, names):
+    if output.splitlines() != [*names, *(f"= {op}" for op in OPERATIONS)]:
+        raise ValueError("unexpected binary32 functions or operations from core-run")
 
 
 def compiled(names, words, edges, folder):
@@ -112,7 +133,9 @@ def compiled(names, words, edges, folder):
     if (fwrite(z, 4, m, stdout) != m) return 1;
 int main(void) {{
     size_t n = {len(words)}, m = {len(edges)};
-    uint32_t *x = malloc(4 * n), *y = malloc(4 * n), *t = malloc(12 * m), *z = malloc(4 * m);
+    // The two passes use n = 0 or m = 0. malloc(0) can return NULL.
+    uint32_t *x = malloc(4 * (n + 1)), *y = malloc(4 * (n + 1));
+    uint32_t *t = malloc(12 * (m + 1)), *z = malloc(4 * (m + 1));
     if (!x || !y || !t || !z || fread(x, 4, n, stdin) != n || fread(t, 12, m, stdin) != m)
         return 1;
 {calls}    return 0;
@@ -150,11 +173,9 @@ def compare(words, edges):
             [EXE, tmp / "words", tmp / "triples", tmp / "out"],
             check=True, capture_output=True, text=True,
         )  # fmt: skip
-        rows = lean.stdout.splitlines()
-        names = [r for r in rows if not r.startswith("= ")]
-        operations = [r[2:] for r in rows if r.startswith("= ")]
-        if len(names) != 100 or operations != list(OPERATIONS):
-            sys.exit(f"unexpected list of {len(names)} functions and {operations}")
+        names = inventory()
+        check_rows(lean.stdout, names)
+        operations = list(OPERATIONS)
         got = (tmp / "out").read_bytes()
         want = compiled(names, words, edges, tmp)
     size = 4 * (len(names) * len(words) + len(operations) * len(edges))

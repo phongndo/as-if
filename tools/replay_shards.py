@@ -197,11 +197,27 @@ def observation_plan(root: Path = ROOT, *, check_build=False) -> tuple[list[str]
     )
 
 
+def shard_receipt(names: list[str], total: int, part: str) -> str:
+    """Bind the successful replay to the full list of exact module names."""
+    if not names or len(set(names)) != len(names):
+        raise ValueError("no completed replays or duplicate module name")
+    sha = hashlib.sha256("".join(f"{name}\n" for name in names).encode()).hexdigest()
+    return f"replayed {len(names)}/{total} modules of AsIf (shard {part}, 0 failed) sha256={sha}"
+
+
 def checker_path(root: Path) -> str:
     prefix = subprocess.check_output(
         ["lean", "--print-prefix"], cwd=root, text=True
     ).strip()
     return str(Path(prefix) / "bin" / "leanchecker")
+
+
+def batch_environment() -> dict[str, str]:
+    """An earlier Lake invocation may have run with a different budget."""
+    threads = lean_build.env_int("LEAN_NUM_THREADS") or 2
+    _, available = lean_build.host_memory_gib()
+    limit = lean_build.at_launch(threads, available)
+    return dict(os.environ, LEAN_NUM_THREADS=str(limit))
 
 
 def replay_real(root: Path) -> int:
@@ -211,9 +227,9 @@ def replay_real(root: Path) -> int:
     if not modules:
         raise ValueError("no real-function modules")
     checked = []
-    env = dict(os.environ)
-    env.setdefault("LEAN_NUM_THREADS", "2")
     for group in batched(modules, 64):
+        env = batch_environment()
+        print(f"Real checker threads: {env['LEAN_NUM_THREADS']}", flush=True)
         code, output = replay_batch(checker, group, root, env)
         if code:
             print(
@@ -273,7 +289,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.list:
             print(*checked, sep="\n")
             return 0
-        code, output = replay_batch(checker_path(ROOT), checked, ROOT, os.environ)
+        code, output = replay_batch(
+            checker_path(ROOT), checked, ROOT, batch_environment()
+        )
         if code:
             print(f"failed replay AsIf.Observations\n{output}", file=sys.stderr)
             return code
@@ -294,19 +312,6 @@ def main(argv: list[str] | None = None) -> int:
     if "/" in args.shard and (status := lean_build.main(selected)):
         return status
 
-    if args.jobs is not None:
-        if args.jobs < 1:
-            raise ValueError("--jobs must be >= 1")
-        jobs = args.jobs
-    else:
-        total_gib, avail_gib = lean_build.host_memory_gib()
-        jobs = lean_build.choose_threads(
-            total_gib,
-            avail_gib,
-            os.cpu_count(),
-            override=lean_build.env_int("LEAN_BUILD_THREADS"),
-        )
-
     checker = checker_path(ROOT)
 
     # CI stages only the uniquely assigned subset of this shard's build.
@@ -321,6 +326,19 @@ def main(argv: list[str] | None = None) -> int:
         build = ROOT / lean_artifacts.BUILD
         lean_artifacts.check_imports(build, inputs, closures, local=True)
         before = lean_artifacts.objects(build, inputs)
+    # Re-evaluate resources after Lake and the import checks. The job's
+    # initial allocation can no longer describe the available memory.
+    if args.jobs is not None and args.jobs < 1:
+        raise ValueError("--jobs must be >= 1")
+    total, available = lean_build.host_memory_gib()
+    jobs = lean_build.choose_threads(
+        total,
+        available,
+        os.cpu_count(),
+        override=args.jobs or lean_build.env_int("LEAN_BUILD_THREADS"),
+    )
+    jobs = lean_build.at_launch(jobs, available)
+    print(f"Lean replay workers: {jobs}", flush=True)
     completed = []
     failures: list[tuple[str, int, str]] = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -346,11 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     if destination:
         lean_artifacts.stage(ROOT, args.shard, Path(destination), completed, before)
 
-    print(
-        f"replayed {len(replayed)}/{len(modules)} modules of AsIf "
-        f"(shard {args.shard}, 0 failed)",
-        flush=True,
-    )
+    print(shard_receipt(completed, len(modules), args.shard), flush=True)
     return 0
 
 

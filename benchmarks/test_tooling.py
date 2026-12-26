@@ -383,10 +383,28 @@ class ReplayShardsTests(unittest.TestCase):
                 replay_shards.real_modules(root)
 
     def test_build_and_replay_use_the_same_override(self):
-        def threads(env):
+        # One regular shard and its import-only parent are enough to run
+        # both launch paths. The full partition has a separate check.
+        closures = {"AsIf": {"AsIf", "AsIf.Cells"}, "AsIf.Cells": {"AsIf.Cells"}}
+
+        def threads(env, before=13.7, after=13.7):
             with (
-                patch.dict(os.environ, env),
-                patch.object(lean_build, "host_memory_gib", return_value=(15.3, 13.7)),
+                patch.object(
+                    replay_shards, "discover_modules", return_value=list(closures)
+                ),
+                patch.object(replay_shards, "read_closures", return_value=closures),
+                patch.dict(os.environ, {"GITHUB_ACTIONS": "false", **env}),
+                patch.object(
+                    lean_build,
+                    "host_memory_gib",
+                    side_effect=[(15.3, before), (15.3, after)],
+                ),
+                patch.object(
+                    lean_build.os,
+                    "sched_getaffinity",
+                    return_value=set(range(4)),
+                    create=True,
+                ),
                 patch.object(lean_build.os, "cpu_count", return_value=4),
                 patch.object(lean_build.subprocess, "run") as build,
                 patch.object(replay_shards.subprocess, "check_output", return_value=""),
@@ -405,15 +423,43 @@ class ReplayShardsTests(unittest.TestCase):
                 for key in {"LEAN_BUILD_THREADS", "LEAN_NUM_THREADS"} - set(env):
                     os.environ.pop(key, None)
                 build.return_value.returncode = 0
-                self.assertEqual(replay_shards.main(["--shard", "1/20"]), 0)
+                self.assertEqual(replay_shards.main(["--shard", "1/1"]), 0)
                 return (
                     build.call_args.kwargs["env"]["LEAN_NUM_THREADS"],
                     pool.call_args.kwargs["max_workers"],
                 )
 
-        # A hosted runner with a little less than 14 GiB free.
         self.assertEqual(threads({}), ("1", 1))
         self.assertEqual(threads({"LEAN_BUILD_THREADS": "3"}), ("3", 3))
+        hosted = {"GITHUB_ACTIONS": "true", "LEAN_BUILD_THREADS": "3"}
+        self.assertEqual(threads(hosted, 14, 9), ("3", 2))
+        self.assertEqual(threads(hosted, 8, 8), ("1", 1))
+        with self.assertRaisesRegex(ValueError, "Lean runner resources"):
+            threads(hosted, 14, 7)
+
+    def test_memory_before_each_real_batch(self):
+        names = [f"AsIfReal.F{i}" for i in range(129)]
+        with (
+            patch.object(replay_shards, "real_modules", return_value=names),
+            patch.object(replay_shards, "checker_path", return_value="checker"),
+            patch.object(replay_shards, "replay_batch", return_value=(0, "")) as run,
+            patch.dict(os.environ, {"LEAN_NUM_THREADS": "4", "GITHUB_ACTIONS": "true"}),
+            patch.object(
+                lean_build, "host_memory_gib", side_effect=[(16, 14), (16, 9), (16, 7)]
+            ),
+            patch.object(
+                os, "sched_getaffinity", return_value=set(range(4)), create=True
+            ),
+            redirect_stdout(io.StringIO()) as out,
+            self.assertRaisesRegex(ValueError, "Lean runner resources"),
+        ):
+            replay_shards.replay_real(Path.cwd())
+        self.assertEqual(
+            [call.args[3]["LEAN_NUM_THREADS"] for call in run.call_args_list],
+            ["3", "2"],
+        )
+        self.assertEqual([len(call.args[1]) for call in run.call_args_list], [64, 64])
+        self.assertNotIn("replayed ", out.getvalue())
 
     def test_rejects_bad_shards(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
@@ -477,6 +523,28 @@ class ObservationReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Lake imports differ.*AsIf.Base"):
             replay_shards.main(["--observations"])
         self.runner.assert_not_called()
+
+    def test_observation_budget_at_launch(self):
+        self.setup_closure()
+        self.runner.return_value.returncode = 0
+        self.runner.return_value.stdout = "".join(
+            f"replaying {name}\n" for name in self.names
+        )
+        with (
+            patch.dict(os.environ, {"LEAN_NUM_THREADS": "3", "GITHUB_ACTIONS": "true"}),
+            patch.object(lean_build, "host_memory_gib", side_effect=[(16, 9), (16, 7)]),
+            patch.object(
+                os, "sched_getaffinity", return_value=set(range(4)), create=True
+            ),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(replay_shards.main(["--observations"]), 0)
+            self.assertEqual(
+                self.runner.call_args.kwargs["env"]["LEAN_NUM_THREADS"], "2"
+            )
+            with self.assertRaisesRegex(ValueError, "Lean runner resources"):
+                replay_shards.main(["--observations"])
+        self.runner.assert_called_once()
 
     def test_only_exact_verbose_replay_earns_the_receipt(self):
         self.setup_closure()

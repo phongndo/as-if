@@ -56,16 +56,111 @@ REPORT_PREFIXES = (
     "RN denominators=",
     "Lean matched ",
     "Choice sharing checked ",
+    "NaN messages ",
+    "NaN packet ",
+    "T4 joint ",
+    "packets cuda-sine ",
+    "packets metal-log ",
+    "Metal packet record ",
+    "CUDA raw word ",
+    "CUDA words ",
+    "CUDA word record ",
+    "CUDA shared reconstruction ",
+    "Apple per sweep ",
+    "Apple raw reconstruction ",
+    "Apple logf raw ",
+    "apple-words.gz ",
+    "apple-direct.gz ",
+    "Port comparator ",
+    "Port sweep record ",
     "as-if: the compiler tables ",
     "as-if-real: the compiler tables ",
     "as-if-real: C defines ",
     "proof coverage ",
     "the audit found ",
+    "Cube-root shifts checked ",
+    "Cube-root shift operand ",
+    "Corrected scalar candidate ",
+    "Matched 347 calls ",
+    "Scalar builds checked ",
+    "Scalar comparison archive ",
+    "all 2^32 words checked for ",
+    "AVX-512 sweep covers ",
+    "The second reference covers ",
+)
+
+# The hard and special words differ across functions. All five samples
+# use the same stride. Each list and sample runs on both instruction sets.
+VMATH = tuple(
+    f"{function} {isa} inputs={count} wrong=0"
+    for isa in ("avx2", "avx512")
+    for function, size in (
+        ("tanhf", 7820),
+        ("softplusf", 15985),
+        ("cbrtf", 1592),
+        ("erff", 26146),
+        ("geluf", 15007),
+    )
+    for count in (size, 4206629)
+) + (
+    "found: tanhf avx512, work on x, not |x|: 65 words wrong",
+    "found: cbrtf avx2, 4/9 for 5/9: 16 words wrong",
+    "found: cbrtf avx512, 4/9 for 5/9: 96 words wrong",
+    "found: geluf avx512, no tie constant: 8 words wrong",
+    "found: geluf avx2, no tie constant: 8 words wrong",
+    "found: softplusf avx2, NaN bits lost: 8 words wrong",
+    "found: cbrtf avx2, lanes left in the wrong order: 551 words wrong",
+    "found: tanhf avx512, one cell for two lanes: 190 words wrong",
+    "found: tanhf avx512, tanh_poly: 1262 words wrong",
+    "found: softplusf avx512, softplus_poly: 4867 words wrong",
+    "found: erff avx512, erf_poly: 4086 words wrong",
+    "found: geluf avx512, gelu_poly: 4658 words wrong",
+    "found: tanhf avx2, tanh_poly: 1262 words wrong",
+    "found: softplusf avx2, softplus_poly: 4865 words wrong",
+    "found: erff avx2, erf_poly: 4290 words wrong",
+    "found: geluf avx2, gelu_poly: 2446 words wrong",
+)
+
+NAN_MESSAGES = (
+    "NaN messages small linear=2825 masks=64 minimum=8,5,3,2,2,2,1",
+    "T4 joint small linear=2825 masks=64 minimum=8,4,2,2,1,1,1",
+    "NaN messages binary32 masks=4294967296 optimal_batch_masks=3520070 prefix=8388608,4194305,2097153,1048577,524289,262145,131073,65537,32769,32769,32769,16385,8193,4097,2049,1025,513,257,129,65,33,17,17,17,17,17,17,17,16,8,4,2,1",
+    "T4 joint binary32 masks=4294967296 optimal_byte_masks=2476905 batch=32769 low_byte=32768",
+    "NaN packet joint=3,3,5 general round trips=9494 rejected certificates=10",
+    "NaN packet block round trips=31043 escape headers=11440",
+    "NaN packet causal strategies=26888 round trips=20320",
+    "NaN packet reduced views=2825 map-budget pairs=17700",
+    "NaN packet position trials=100416 invalid codes rejected=6",
+    "NaN packet n=32 r=1 parity=1048577 unrestricted=32893",
+)
+
+SCALAR_SWEEPS = (
+    "Scalar comparison archive entries=101 words=438086664192 shared_destinations=4294967296 sha256=a7607f2f2b170971937bc443f956379471654fe0508bc58decd66f2977b52778",
+    "x86-64: 100 functions on AMD Ryzen 9 9950X 16-Core Processor",
+    "cuda: 100 functions on Tesla T4, 7.5, 580.82.07",
+    "metal: 100 functions on Apple M5 Pro, macOS 27.2.1 (26B131)",
+    "neon: 100 functions on Apple M5 Pro, macOS 27.2.1 (26B131)",
+    "Port sweep record sha256=1573b6b25f4fc054816a598eb9495ac152508a1d4f5c2da0c487ba941f7f87e1",
+    "apple-words.gz batches=25600 sha256=87cc9db4e7138969cc6f7bf018dedf955840944757baefb66e38a576a82db8c3",
+    "apple-direct.gz batches=25600 sha256=8cc074e65924d481e02829fc8f948f905553a5877d5fe350ff3c94a0541c8e29",
+    "Apple per sweep Metal=429496729600 NEON=1717986918400 different_quiet_words=1509949170",
+    "Apple raw reconstruction checked 429496729600 words with a shared 23-bit message",
+    "Apple logf raw predictions checked 2155872254 inputs on both processors",
+    "CUDA word record Tesla T4, 7.5, 580.82.07 sha256=05034e9d00ea05df0288602c3d043cb459c6cb12aa8e5a7f8ea2cb3b92e3ad8c",
+    "CUDA words logf=4294967296 sinf=4294967296 other=98x16777214 NaNs",
+    "CUDA shared reconstruction errors batch15=1 batch16=0 low15=0",
+    "packets cuda-sine rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=32 drop-negative=0 truncate=2",
+    "Metal packet record Apple M5 Pro sha256=905ec87902092e962eb74e3d6173338b77740d66f3b323328652f9d09eae2121",
+    "packets metal-log rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=0 drop-negative=32 truncate=2",
+    "The second reference covers 64 functions at the current sources, 3207991940 inputs decided by MPFR alone",
+    "AVX-512 sweep covers 100 functions at the current sources",
 )
 
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET: dict[str, tuple[str, ...]] = {
+    "vmath": VMATH,
+    "vmath-record": ("all 2^32 words checked for 10 kernels at the current sources",),
     "actgate-ir": (
         "ActGate sigmoidf_eq_half cuts=b43fffff,33c00000 shared_freeze=1 boundaries=4 rejected=7",
     ),
@@ -107,6 +202,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "RN denominators=8388608 direct_ties=2574030 scaled_ties=0 sha256=0d1f394c8e5686b0174286d652d38f743a7e9ddbda31eba935a71910a6eb4f07",
     ),
     "observation-oracles": (
+        *NAN_MESSAGES,
         "Replayed 14 arithmetic counterexamples with exact rationals",
         "Call contracts, 1024 pairs, 25 total refinements, 88 input swaps, 56 missing inputs, 171 hidden aborts",
         "Choice sharing checked 40071 relation splits, 4800 threshold splits, 80910 spectra, 19913 valid of 284477 pruning cases",
@@ -417,34 +513,6 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "packed-isa": (
         "x86: 2559 calls per BF16 row matched state, frame and return, 70272 original and 15837 masked decoded rereads, 51 mutations rejected",
     ),
-    "machine-bytes-ci": (
-        (
-            "34 cases end as they must: 10 found, 0 equal, 18 pass, 6 without a rule for the instruction; "
-            "0 do not; 0 are refused; 0 are unknown, 0 of them at a limit. "
-            "Replacements after a limit: 1, after refusal: 1. Not tried: 0 slots"
-        ),
-    ),
-    "machine-bytes": (
-        (
-            "86 cases end as they must: 26 found, 0 equal, 45 pass, 15 without a rule for the instruction; "
-            "0 do not; 0 are refused; 0 are unknown, 0 of them at a limit. "
-            "Replacements after a limit: 20, after refusal: 5. Not tried: 0 slots"
-        ),
-    ),
-    "machine-bytes32": (
-        "x86 as_if_eluf_cr 0x1205b 7801 same: proved",
-        "x86 as_if_eluf_cr 0x1205b 7901 reverse: rejected",
-        "x86 as_if_eluf_cr 0x1205b 0601 unsupported: no rule",
-        "arm64 as_if_eluf_cr 0x13adc 4800f837 same: proved",
-        "arm64 as_if_eluf_cr 0x13adc 4800f836 reverse: rejected",
-        "arm64 as_if_eluf_cr 0x13adc 4800f800 unsupported: no rule",
-    ),
-    "quant-defects": (
-        (
-            "20 changes found, 6 controls pass, 2 without a rule for the instruction, "
-            "0 do not end as they must, 0 are refused, 4 are unknown, 4 of them at a limit, 4 of these are known"
-        ),
-    ),
     "proof-coverage": AUDIT_CONTROLS,
     "proof-real": (
         "as-if-real: C defines every operation of 38 functions",
@@ -466,6 +534,10 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),
+    "oracle-scalar-sample": (
+        "Scalar builds checked 101 entries x 65536 inputs, 74 polynomial calls, 19 controls",
+        "Matched 347 calls to 10 aborting sanitizer handlers and rejected four changes",
+    ),
     "oracle-scalar-regression": (
         "binary32 lanes=1",
         "checked=188 wrong=0 signaling_outputs=0",
@@ -477,12 +549,31 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "checked=188 wrong=0 signaling_outputs=0",
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
+    "oracle-lean-core": (
+        "18 operations agree with C on 17412 operands",
+        "100 functions agree with C on 456 words each",
+    ),
+    "oracle-lean-core64": ("27 operations and 38 functions agree on 4570 triples",),
+    "oracle-cbrt-shift": (
+        "Cube-root shift operand negative on 2130706430 of 4278190078 nonzero finite words",
+        "Cube-root shifts checked 1108 endpoints and rejected the signed shift at 0.5f",
+        "Corrected scalar candidate reproduces the oracle object c451b5fbf8b1944c8b70fccdcb3dde745e31fe2269a7e2142562668718d1f525",
+    ),
+    "oracle-port-controls": (
+        "Port comparator checked 18 ordered pairs including identical signaling NaNs",
+        "CUDA raw word classifier checked 18 synthetic rows on the CPU",
+    ),
+    "evidence-math": (*SCALAR_SWEEPS, *NAN_MESSAGES),
     "oracle-coverage": (
+        *SCALAR_SWEEPS,
+        "apple_direct unit coverage complete",
+        "cuda_words unit coverage complete",
+        "scalar_record unit coverage complete",
+        "packet_record unit coverage complete",
         "raw comparisons=429496729600 ledger=f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae",
         "Matched reviewed source chain",
         "sweep unit coverage complete",
         "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",
-        "AVX-512 sweep covers 100 functions at the current sources",
     ),
     "one-plus": (
         "dropping the mass and step limits gave false accepts 516 405",

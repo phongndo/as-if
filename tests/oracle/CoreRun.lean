@@ -20,8 +20,8 @@ def results (f : W → W) (input : ByteArray) (a b : Nat) : ByteArray := Id.run 
       out := out.push b
   return out
 
-/-- The operations of `AsIf/MathCore/C.lean`. C defines `(int)a` below 2^31 only, and a
-count of leading zeros for nonzero words only. -/
+/-- The operations of `AsIf/MathCore/C.lean`. The cast to signed int is defined for
+binary32 inputs in [−2^31, 2^31). Both counts require a nonzero operand. -/
 def operations : List (String × (W → W → W → W)) := [
   ("fadd", fun a b _ => fadd a b), ("fsub", fun a b _ => fsub a b),
   ("fmul", fun a b _ => fmul a b), ("fdiv", fun a b _ => fdiv a b),
@@ -29,10 +29,11 @@ def operations : List (String × (W → W → W → W)) := [
   ("sqrtf", fun a _ _ => sqrtf a), ("rintf", fun a _ _ => rintf a),
   ("floorf", fun a _ _ => floorf a), ("flt", fun a b _ => bit (flt a b)),
   ("fle", fun a b _ => bit (fle a b)), ("feq", fun a b _ => bit (feq a b)),
-  ("toInt", fun a _ _ => cond ((a &&& 0x7fffffff#32).toNat < 0x4f000000) (toInt a) 0),
+  ("toInt", fun a _ _ =>
+    cond (a = 0xcf000000#32 ∨ (a &&& 0x7fffffff#32).toNat < 0x4f000000) (toInt a) 0),
   ("ofInt", fun a _ _ => ofInt a), ("ofUInt", fun a _ _ => ofUInt a),
   ("clz", fun a _ _ => cond (a == 0) 0 (clz a)),
-  ("clzll", fun a b _ => cond (a == 0) 0 (clzll (a ++ b)))]
+  ("clzll", fun a b _ => cond (a == 0 && b == 0) 0 (clzll (a ++ b)))]
 
 def direct (f : W → W → W → W) (t : ByteArray) : ByteArray := Id.run do
   let mut out := ByteArray.empty

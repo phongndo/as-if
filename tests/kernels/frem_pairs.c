@@ -105,7 +105,10 @@ int main(void) {
             errno = 0;
             take_some(z + i, x + i, d + i, (size_t)step);
 #ifdef ERRNO
-            wrong += got != two || errno != some;
+            int masked = errno;
+            if ((got != two || masked != some) && wrong++ == 0)
+                printf("fmod errno %d bits: got %d/%d expected %d/%d at round %d i=%d n=%d\n",
+                       P, got, masked, two, some, round, i, step);
 #endif
             set += two != 0;
             clear += some == 0;

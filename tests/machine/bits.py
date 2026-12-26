@@ -238,7 +238,9 @@ def part(source, low, high, timeout):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "Bits.lean"
         path.write_text(source)
-        done = machine.execute(["lake", "env", "lean", path], timeout=timeout)
+        done = machine.execute(
+            ["lake", "env", "lean", path], env=machine.worker_env(), timeout=timeout
+        )
     said = done.stdout.splitlines()
     if done.returncode or f"changes {8 * (high - low)}" not in said:
         raise machine.Unknown((done.stdout + done.stderr)[-500:])
@@ -355,11 +357,10 @@ def main():
     parser.add_argument(
         "names", nargs="*", help=f"some of {', '.join(SAME)}; default: all"
     )
-    parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument(
         "--timeout", type=float, default=900, help="seconds for one part"
     )
-    args = parser.parse_args()
+    args = machine.parse_worker_args(parser)
     if unknown := set(args.names) - set(SAME):
         parser.error(f"unknown: {' '.join(sorted(unknown))}")
     names = args.names or list(SAME)

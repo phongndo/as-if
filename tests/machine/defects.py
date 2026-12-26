@@ -26,7 +26,6 @@ given with it, which nothing checks.
 """
 
 import argparse
-import os
 import re
 import subprocess
 import sys
@@ -36,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
-from bytes import GIVEN_UP
+from bytes import GIVEN_UP, parse_worker_args, worker_env
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILT = ROOT / ".lake/build/lib/lean"
@@ -785,7 +784,7 @@ def run(defect):
                 to = work / "lib" / x.relative_to(BUILT)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 to.symlink_to(x)
-        env = dict(os.environ, LEAN_PATH=str(work / "lib"))
+        env = worker_env(work / "lib")
         for f in CORE:
             text = (ROOT / f"AsIf/Machine/{f}.lean").read_text()
             if defect and f in defect.file.split("+"):
@@ -843,8 +842,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("names", nargs="*")
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--jobs", type=int, default=2)
-    args = parser.parse_args()
+    args = parse_worker_args(parser)
     if args.list:
         for d in DEFECTS:
             print(f"{d.name}: {d.file}, found in {d.found}. {d.why}")

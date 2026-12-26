@@ -195,6 +195,20 @@ DEFECTS = {
 }
 
 
+CASES = {
+    "ptx",
+    "behind",
+    "choice",
+    "branch",
+    "fuel",
+    "end",
+    "settle",
+    "loose",
+    "observed",
+    "import",
+}
+
+
 def run(work, lib):
     """The names of the functions with a bad result, and all lines."""
     source = work / "Stops.lean"
@@ -203,7 +217,7 @@ def run(work, lib):
     )
     status, out = lean(lib, "-DwarningAsError=true", "--run", source)
     lines = re.findall(r"^(good|BAD) (\w+): .*$", out, re.MULTILINE)
-    if status or len(lines) != 10:
+    if status or len(lines) != len(CASES) or {n for _, n in lines} != CASES:
         sys.exit(f"the made-up functions do not run: {out[:2000]}")
     return {n for s, n in lines if s == "BAD"}, out
 
@@ -252,10 +266,11 @@ def main():
         print(out.strip(), flush=True)
         if bad:
             return 1
+        print(f"Stop diagnostics agree on {len(CASES)} functions", flush=True)
         status = 0
         for i, (what, (old, new, needs)) in enumerate(DEFECTS.items()):
             bad, out = run(work, planted(work, i, old, new))
-            found = needs <= bad
+            found = needs == bad
             status |= not found
             print(
                 f"without {what}: {'found' if found else 'NOT found'} "

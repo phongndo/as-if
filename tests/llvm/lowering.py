@@ -12,8 +12,8 @@ from roots import PLUGIN
 FOLDER = Path(__file__).with_name("adversarial")
 
 
-def compile_ir(src, pipeline):
-    ir = subprocess.check_output(
+def transform(src, pipeline):
+    return subprocess.check_output(
         [
             "opt",
             f"-load-pass-plugin={PLUGIN}",
@@ -24,15 +24,28 @@ def compile_ir(src, pipeline):
         text=True,
         input=src,
     )
-    subprocess.run(["llc", "-filetype=null"], text=True, input=ir, check=True)
-    return ir
 
 
-def expect(source, pipeline, changed, note):
-    after = compile_ir(source, pipeline)
-    if (after != compile_ir(source, "verify")) != changed:
+def expect(source, pipeline, changed, note, *, wide=None):
+    before = transform(source, "verify")
+    after = transform(source, pipeline)
+    if (after != before) != changed:
         verb = "ignored" if changed else "changed"
         raise ValueError(f"{pipeline} {verb} {note}")
+    if wide is not None:
+        # Check the requirement on the rewritten function itself. Another
+        # function in the same file can have its own attribute group.
+        groups = re.findall(
+            rf"^define void @{wide}\(.*\) #(\d+) \{{", after, re.MULTILINE
+        )
+        if len(groups) != 1 or not re.search(
+            rf'^attributes #{groups[0]} = \{{ .*"min-legal-vector-width"="512" ',
+            after,
+            re.MULTILINE,
+        ):
+            raise ValueError(f"{pipeline} omitted 512-bit requirement on @{wide}")
+    for ir in (before, after):
+        subprocess.run(["llc", "-filetype=null"], text=True, input=ir, check=True)
 
 
 def soft():
@@ -80,8 +93,8 @@ def fma_loads():
 
 def width():
     source = (FOLDER / "zmm_width.ll").read_text()
-    for pipeline in ("as-if-up-inverse", "as-if-odd"):
-        expect(source, pipeline, True, "the 512-bit fixture")
+    for pipeline, function in (("as-if-up-inverse", "inverse"), ("as-if-odd", "fma")):
+        expect(source, pipeline, True, "the 512-bit fixture", wide=function)
 
 
 def main():

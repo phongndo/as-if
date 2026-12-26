@@ -158,6 +158,35 @@ class Handoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected project artifact"):
             lib.check(self.root, 2, after_use=True)
 
+    def test_independent_inventory_digest(self):
+        lib.install(self.root, 2)
+        build(self.root, LATE)
+        lib.check(self.root, 2, seal=True)
+        inventory = self.files / lib.SEAL
+        expected = lib.digest(inventory)
+        lib.check(self.root, 2, seal_digest=expected)
+        for bad in ("", "0" * 64):
+            with self.assertRaisesRegex(ValueError, "different assembly inventory"):
+                lib.check(self.root, 2, seal_digest=bad)
+        # A second self-consistent tree passes a check that only sees its
+        # own manifest. The assembly job must distinguish the two downloads.
+        name = min(lib.paths([OUTCOME]))
+        target = self.files / name
+        target.write_bytes(target.read_bytes() + b" ")
+        serial = json.loads(inventory.read_bytes())
+        serial[name] = lib.digest(target)
+        inventory.write_text(json.dumps(serial, sort_keys=True))
+        lib.check(self.root, 2)
+        with self.assertRaisesRegex(ValueError, "different assembly inventory"):
+            lib.check(self.root, 2, seal_digest=expected, after_use=True)
+
+    def test_deferred_inventory(self):
+        with (
+            patch.object(lib.replay, "select_shard", return_value=["AsIf.Wrong"]),
+            self.assertRaisesRegex(ValueError, "differ from the replay consumer"),
+        ):
+            lib.distribution(self.root, 2)
+
     def test_seal_binds_all_facets_and_manifest(self):
         lib.install(self.root, 2)
         build(self.root, LATE)

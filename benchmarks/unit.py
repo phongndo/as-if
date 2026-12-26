@@ -13,6 +13,43 @@ INVENTORY = HERE.joinpath("tests.txt").read_text().splitlines()
 MODULES = {name.split(".", 1)[0] for name in INVENTORY}
 
 STANDALONE = {
+    "apple_direct": (
+        "oracle",
+        [
+            "test_apple_direct.AppleRecords.test_batch",
+            "test_apple_direct.AppleRecords.test_chronology",
+            "test_apple_direct.AppleRecords.test_quiet_counts",
+            "test_apple_direct.AppleRecords.test_slots",
+            "test_apple_direct.AppleRecords.test_transcript",
+        ],
+    ),
+    "cuda_words": (
+        "oracle",
+        [
+            "test_cuda_words.CUDARecords.test_capture",
+            "test_cuda_words.CUDARecords.test_controls",
+            "test_cuda_words.CUDARecords.test_inventory",
+            "test_cuda_words.CUDARecords.test_results",
+        ],
+    ),
+    "packet_record": (
+        "oracle",
+        [
+            "test_packet_record.PacketRecords.test_envelope",
+            "test_packet_record.PacketRecords.test_identity",
+            "test_packet_record.PacketRecords.test_transcript",
+        ],
+    ),
+    "scalar_record": (
+        "oracle",
+        [
+            "test_scalar_record.ScalarRecords.test_build",
+            "test_scalar_record.ScalarRecords.test_controls",
+            "test_scalar_record.ScalarRecords.test_provenance",
+            "test_scalar_record.ScalarRecords.test_rows",
+            "test_scalar_record.ScalarRecords.test_tables",
+        ],
+    ),
     "sweep": (
         "oracle",
         [
