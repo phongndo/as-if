@@ -1,11 +1,11 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-26",
  "compiler": "clang version 23.1.5",
  "flags": "-std=c++20 -O3 -march=x86-64-v4 -fno-fast-math -ffp-contract=off -fno-lto",
  "mpfr": "4.2.2",
  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
  "sources": {
-  "kernels/x86_64/math_core_cr.h": "3cae6cd2cd9eea84ef326b9473d1c1bae73915e61ea10dea990ec54ad7515544",
+  "kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c",
   "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe",
   "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719",
   "tests/oracle/second.cpp": "e51c9a65e7c0fdb49ebafd63adc53d37fb6f6fd38500bdcdb23fa0d41167f605",

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.colab import bundle, math_core
 
 RECORD = Path("tests/oracle/evidence/nan-words-t4.txt")
+ARCHIVE = "c47827423948e0af6ca98c41dbfd03fa00b5df1df5c05775ccadff9b42a12ffa"
 CPU = "gcc -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto -mfma -c tests/oracle/candidate.c -o cpu.o"
 CUDA = "nvcc -std=c++17 -O3 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -arch=sm_75 -Xcompiler=-ffp-contract=off nan_words.cu cpu.o -o compare"
 RUN = "./compare"
@@ -216,9 +217,10 @@ def main():
         return
     data = (args.path or RECORD).read_bytes()
     meta = read(data)
-    print(
-        f"CUDA word record {meta['device']} sha256={hashlib.sha256(data).hexdigest()}"
-    )
+    digest = hashlib.sha256(data).hexdigest()
+    if args.path is None:
+        require(digest == ARCHIVE, "archived CUDA word record changed")
+    print(f"CUDA word record {meta['device']} sha256={digest}")
     print(f"CUDA words logf={16 * SPAN} sinf={16 * SPAN} other=98x{2 * NAN} NaNs")
     print("CUDA shared reconstruction errors batch15=1 batch16=0 low15=0")
 

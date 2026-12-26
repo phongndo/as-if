@@ -1,9 +1,9 @@
 {
  "date": "2026-12-26",
- "base_revision": "08753d34dac39933e0bb735ae697d947d4f6cb15",
+ "base_revision": "145d67a61053553b81e73ca1f02f5282bcb5852c",
  "compiler": "clang version 23.1.5",
  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
- "threads": 24,
+ "threads": 22,
  "commands": [
   [
    "clang",
@@ -58,16 +58,16 @@
   [
    "./check-avx2",
    "all",
-   "24"
+   "22"
   ],
   [
    "./check-avx512",
    "all",
-   "24"
+   "22"
   ]
  ],
  "sources": {
-  "kernels/x86_64/math_core_cr.h": "3cae6cd2cd9eea84ef326b9473d1c1bae73915e61ea10dea990ec54ad7515544",
+  "kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c",
   "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe",
   "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719",
   "tests/sweep_threads.h": "0cb912af64119a9da40704dccfa647e929caeaf806253fa19817708576b50bc9",
@@ -82,15 +82,15 @@
   "tests/kernels/vmath/record.py": "8a896e798abeea85c34bafac7421fac778642cb9a879bfcda8c0c78db1b52ee8"
  },
  "results": [
-  "tanhf avx2 all threads=24 lanes=8 inputs=4294967296 wrong=0",
-  "softplusf avx2 all threads=24 lanes=8 inputs=4294967296 wrong=0",
-  "cbrtf avx2 all threads=24 lanes=8 inputs=4294967296 wrong=0",
-  "erff avx2 all threads=24 lanes=8 inputs=4294967296 wrong=0",
-  "geluf avx2 all threads=24 lanes=8 inputs=4294967296 wrong=0",
-  "tanhf avx512 all threads=24 lanes=16 inputs=4294967296 wrong=0",
-  "softplusf avx512 all threads=24 lanes=16 inputs=4294967296 wrong=0",
-  "cbrtf avx512 all threads=24 lanes=16 inputs=4294967296 wrong=0",
-  "erff avx512 all threads=24 lanes=16 inputs=4294967296 wrong=0",
-  "geluf avx512 all threads=24 lanes=16 inputs=4294967296 wrong=0"
+  "tanhf avx2 all threads=22 lanes=8 inputs=4294967296 wrong=0",
+  "softplusf avx2 all threads=22 lanes=8 inputs=4294967296 wrong=0",
+  "cbrtf avx2 all threads=22 lanes=8 inputs=4294967296 wrong=0",
+  "erff avx2 all threads=22 lanes=8 inputs=4294967296 wrong=0",
+  "geluf avx2 all threads=22 lanes=8 inputs=4294967296 wrong=0",
+  "tanhf avx512 all threads=22 lanes=16 inputs=4294967296 wrong=0",
+  "softplusf avx512 all threads=22 lanes=16 inputs=4294967296 wrong=0",
+  "cbrtf avx512 all threads=22 lanes=16 inputs=4294967296 wrong=0",
+  "erff avx512 all threads=22 lanes=16 inputs=4294967296 wrong=0",
+  "geluf avx512 all threads=22 lanes=16 inputs=4294967296 wrong=0"
  ]
 }

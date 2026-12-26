@@ -3,6 +3,7 @@
 import gzip
 import json
 import unittest
+from unittest.mock import Mock
 
 import apple_direct as direct
 import apple_domain as domain
@@ -97,6 +98,15 @@ class AppleRecords(unittest.TestCase):
         _, sums, changed = read(data)
         self.assertEqual(len(sums), 25600)
         self.assertEqual(changed, 90 * ((1 << 24) - 3))
+        # A changed executable hash is still a valid identifier and leaves
+        # all comparison rows intact. The independent record pin must catch it.
+        header, body = data.split(b"\n", 1)
+        replaced = {**json.loads(header), "binary": "0" * 64}
+        changed_data = direct.capture.canonical(replaced) + body
+        file = Mock()
+        file.read_bytes.return_value = gzip.compress(changed_data, compresslevel=1)
+        with self.assertRaisesRegex(ValueError, "changed Apple archive"):
+            direct.verify(file, scalar, revision=direct.REVISIONS[1])
         lines = data.splitlines(keepends=True)
         start = 3 + len(list(direct.controls(True)))
         for i in (1, 2, start - 2, start - 1, start, len(lines) - 1):
