@@ -12,70 +12,29 @@ HERE = Path(__file__).resolve().parent
 INVENTORY = HERE.joinpath("tests.txt").read_text().splitlines()
 MODULES = {name.split(".", 1)[0] for name in INVENTORY}
 
-STANDALONE = {
-    "apple_direct": (
-        "oracle",
-        [
-            "test_apple_direct.AppleRecords.test_batch",
-            "test_apple_direct.AppleRecords.test_chronology",
-            "test_apple_direct.AppleRecords.test_quiet_counts",
-            "test_apple_direct.AppleRecords.test_slots",
-            "test_apple_direct.AppleRecords.test_transcript",
-        ],
-    ),
-    "cuda_words": (
-        "oracle",
-        [
-            "test_cuda_words.CUDARecords.test_capture",
-            "test_cuda_words.CUDARecords.test_controls",
-            "test_cuda_words.CUDARecords.test_inventory",
-            "test_cuda_words.CUDARecords.test_results",
-        ],
-    ),
-    "packet_record": (
-        "oracle",
-        [
-            "test_packet_record.PacketRecords.test_envelope",
-            "test_packet_record.PacketRecords.test_identity",
-            "test_packet_record.PacketRecords.test_transcript",
-        ],
-    ),
-    "scalar_record": (
-        "oracle",
-        [
-            "test_scalar_record.ScalarRecords.test_build",
-            "test_scalar_record.ScalarRecords.test_controls",
-            "test_scalar_record.ScalarRecords.test_provenance",
-            "test_scalar_record.ScalarRecords.test_rows",
-            "test_scalar_record.ScalarRecords.test_tables",
-        ],
-    ),
-    "sweep": (
-        "oracle",
-        [
-            "test_sweep.Coverage.test_archive_census",
-            "test_sweep.Coverage.test_boundaries",
-            "test_sweep.Coverage.test_canonical_records",
-            "test_sweep.Coverage.test_complete",
-            "test_sweep.Coverage.test_cross_archive",
-            "test_sweep.Coverage.test_cross_execution",
-            "test_sweep.Coverage.test_cross_shards",
-            "test_sweep.Coverage.test_damaged_results",
-            "test_sweep.Coverage.test_identity_and_bounds",
-            "test_sweep.Coverage.test_process_output",
-            "test_sweep.Coverage.test_program_identity",
-            "test_sweep.Coverage.test_stale_cache",
-        ],
-    ),
-    "joint": (
-        "inference",
-        [
-            "test_joint.CheckLedger.test_damage",
-            "test_joint.CheckLedger.test_reference",
-            "test_joint.CheckLedger.test_small",
-        ],
-    ),
-}
+
+def standalone(lines):
+    """Group the other Make targets' tests by directory and module name."""
+    if lines != sorted(set(lines)):
+        raise ValueError("standalone tests must be unique and ordered")
+    suites = {}
+    for row in lines:
+        folder, module, cls, method = row.split(".")
+        name = module.removeprefix("test_")
+        if (
+            not module.startswith("test_")
+            or not method.startswith("test_")
+            or not all(part.isidentifier() for part in (folder, name, cls, method))
+        ):
+            raise ValueError(f"invalid standalone test identity {row!r}")
+        directory, names = suites.setdefault(name, (folder, []))
+        if directory != folder:
+            raise ValueError(f"ambiguous suite {name}")
+        names.append(f"{module}.{cls}.{method}")
+    return suites
+
+
+STANDALONE = standalone(HERE.joinpath("suites.txt").read_text().splitlines())
 
 
 def cases(suite):

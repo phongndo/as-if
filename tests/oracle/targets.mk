@@ -152,7 +152,7 @@ oracle-mode-controls:
 
 oracle-lean-source64:
 	python3 -B $(ORACLE)/lean_core64.py
-	python3 -B $(ORACLE)/test_lean_core64.py
+	python3 -B benchmarks/unit.py --suite lean_core64
 
 check portable-proof: oracle-lean-core64 oracle-lean-defined64
 oracle-lean-core64: proof
@@ -161,7 +161,7 @@ oracle-lean-core64: proof
 
 oracle-lean-defined64: proof
 	python3 -B $(ORACLE)/lean_defined64.py
-	python3 -B $(ORACLE)/test_lean_defined64.py
+	python3 -B benchmarks/unit.py --suite lean_defined64
 
 oracle-math64:
 	python3 -B tests/kernels/math64/run.py

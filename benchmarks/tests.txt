@@ -86,6 +86,8 @@ test_cbrt_evidence.CbrtStudy.test_reject_tampered_metadata
 test_cbrt_evidence.CbrtStudy.test_reject_tampered_runs
 test_cbrt_evidence.CbrtStudy.test_valid
 test_ci.DiscoveryTests.test_fail_closed
+test_ci.DiscoveryTests.test_missing_translator_case
+test_ci.DiscoveryTests.test_standalone_inventory
 test_ci.TierTests.test_archive_receipt
 test_ci.TierTests.test_backend_receipts
 test_ci.TierTests.test_byte_bindings

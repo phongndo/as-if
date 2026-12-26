@@ -13,7 +13,7 @@ missing checks, unexpected skips and ignored failures.
 | Job | Runs | A pass establishes | It does not establish |
 |---|---|---|---|
 | `unit` (5 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. The [coverage index](claim-coverage.md) accounts for every claim and study page. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
-| `replay` (30 parts, 120 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
+| `replay` (30 parts, 180 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
 | `assemble` (120 min) | `make proof-coverage` on the combined replay artifacts | All modules import through the library root. Lake completes the build and the [axiom audit](../tests/Audit.lean) passes. | Kernel replay of modules outside the parts. |
 | `verify`, `proofs` | `portable-proof` and `make replay REPLAY_SHARD=rest` | The kernel replays the modules that no part had and the generated BF16 certificates. Object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
 | `verify`, `real` | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
@@ -34,8 +34,10 @@ and caps each job at three Lean threads. On a hosted runner the
 [resource check](../tools/ci.py) reduces that cap to fit the available
 CPUs and memory. It budgets four GiB per simultaneous worker, reserves
 one GiB for the rest of the system and refuses a build below eight
-available GiB. The machine-code tests share that limit across their
-independent Lean processes. A build can still exhaust a runner.
+available GiB. A runner with under nine available GiB builds and replays
+one module at a time. The replay budget allows for this slower path.
+The machine-code tests share the same limit across their independent
+Lean processes. A build can still exhaust a runner or its time budget.
 
 The [combined proof job](https://github.com/phongndo/as-if/actions/runs/51768577089/job/160423943768)
 spent about 38 minutes assembling and auditing the build, 37 on portable
@@ -57,6 +59,23 @@ cover disagreement about a common import and replacing an object together
 with its entry in the archive. The [workflow tests](../benchmarks/test_workflow.py)
 check where the digest came from and which jobs require it. These checks
 trust the builders, workflow service and Lean toolchain.
+
+### What counts as a completed check?
+
+The [standalone test inventory](../benchmarks/suites.txt) lists the suites
+run through `benchmarks/unit.py --suite` under individual Make targets.
+These include the
+[translation checks](../tests/oracle/test_lean_defined64.py).
+The source tier regenerates the value definitions and checks which C
+programs the translator refuses. The proofs tier regenerates the
+preconditions. Its negative cases have two different obligations.
+For each edit to a real header, Lean must establish a specific
+counterexample. For each edit to the generator or its primitives, at
+least one expected answer must be wrong. The Lean kernel must verify
+the disagreement. A type error or a failing build earns no credit.
+Each edit has a test name.
+Removing one from the table fails [discovery](../benchmarks/test_ci.py)
+before the first proof runs.
 
 The [expected machine reports](../tools/machine_reports.py) name the
 required observations, including outcomes where a changed program

@@ -98,10 +98,12 @@ STRICT_REPORTS = (
     "CheckBFOne",
     "CheckBFPack",
     "Lean vs ELF objects",
+    "conditions of ",
 )
 NUMBERED_REPORT = re.compile(
     r"^[0-9]+ (?:operations (?:agree with C|and [0-9]+ functions agree)|"
-    r"functions agree with C|defects: [0-9]+ found,)"
+    r"functions agree with C|functions, [0-9]+ helpers and |headers and |"
+    r"defects: [0-9]+ found,)"
 )
 RESIDUAL3 = literal(
     "residual3",
@@ -581,6 +583,7 @@ def validate(lines, required, receipts):
                 line.startswith(STRICT_REPORTS)
                 or re.match(r"^(x86-64|neon|metal|cuda): \d+ functions on ", line)
                 or NUMBERED_REPORT.match(line)
+                or line.endswith(" unit coverage complete")
                 or (
                     current == "vmath"
                     and (

@@ -549,6 +549,15 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "checked=188 wrong=0 signaling_outputs=0",
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
+    "oracle-lean-source": ("101 functions, 53 helpers and 382 tables",),
+    "oracle-lean-source64": (
+        "66 headers and 38 public functions",
+        "lean_core64 unit coverage complete",
+    ),
+    "oracle-lean-defined64": (
+        "conditions of 66 headers",
+        "lean_defined64 unit coverage complete",
+    ),
     "oracle-lean-core": (
         "18 operations agree with C on 17412 operands",
         "100 functions agree with C on 456 words each",

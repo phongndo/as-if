@@ -20,6 +20,7 @@ import tempfile
 import types
 import unittest
 import unittest.mock
+from functools import partialmethod
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,25 +32,25 @@ from tests.oracle import lean_core64 as core64
 from tests.oracle import lean_defined64 as defined
 from tests.oracle import test_lean_core64 as refusals
 
-# The header, the function, the change and the arguments that reach the undefined operation.
+# Case name, header, function, edit and arguments reaching the undefined operation.
 PLANTED = [
-    ("cbrt", "cbrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
-    ("cbrt", "cbrtd", "n.e % 3", "n.e % 4", [0x000FFFFFFFFFFFFF]),
-    ("wide", "cbrtd", "__builtin_clzll(u) - 11", "__builtin_clzll(u) + 1", [1]),
-    ("rsqrt", "rsqrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
-    ("rsqrt", "rsqrtd", "n.e % 2;", "n.e;", [0x3FF0000000000000]),
+    ("cbrt_zero", "cbrt", "cbrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
+    ("cbrt_index", "cbrt", "cbrtd", "n.e % 3", "n.e % 4", [0x000FFFFFFFFFFFFF]),
+    ("cbrt_shift", "wide", "cbrtd", "__builtin_clzll(u) - 11", "__builtin_clzll(u) + 1", [1]),
+    ("rsqrt_zero", "rsqrt", "rsqrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
+    ("rsqrt_index", "rsqrt", "rsqrtd", "n.e % 2;", "n.e;", [0x3FF0000000000000]),
     # 1 + 2^-60, and the triangle with the sides 3, 4 and 5
-    ("fmaf", "fmaf", "u = u + 1;", "u = u + (1ull << (u >> 52));",
+    ("fmaf_shift", "fmaf", "fmaf", "u = u + 1;", "u = u + (1ull << (u >> 52));",
      [0x3F800000, 0x3F800000, 0x21800000]),
-    ("hypotf", "hypotf", "(u & 0xfffffff) == 0", "u % (u & 0xfffffff) == 0",
+    ("hypotf_modulo", "hypotf", "hypotf", "(u & 0xfffffff) == 0", "u % (u & 0xfffffff) == 0",
      [0x40400000, 0x40800000]),
     # 1 mod 0, and 2^100 mod 1 with two steps of the loop
-    ("fmodf", "fmodf", " || b == 0)", ")", [0x3F800000, 0]),
-    ("fmodf", "fmodf", "k % 40", "k", [0x71800000, 0x3F800000]),
-    ("fmodf", "fmodf", "m = asif_m64_shift_mod(m, 40, n)", "m = asif_m64_shift_mod(m, 64, n)",
+    ("fmodf_zero", "fmodf", "fmodf", " || b == 0)", ")", [0x3F800000, 0]),
+    ("fmodf_tail", "fmodf", "fmodf", "k % 40", "k", [0x71800000, 0x3F800000]),
+    ("fmodf_loop", "fmodf", "fmodf", "m = asif_m64_shift_mod(m, 40, n)", "m = asif_m64_shift_mod(m, 64, n)",
      [0x71800000, 0x3F800000]),
 ]  # fmt: skip
-FUNCTIONS = sorted({f for _, f, _, _, _ in PLANTED})
+FUNCTIONS = sorted({f for _, _, f, _, _, _ in PLANTED})
 
 
 def double(x):
@@ -314,13 +315,13 @@ def parsed():
     return [*used, written(TABLES + code)]
 
 
-def evaluated(cores, generator=defined, change=("", "")):
+def evaluated(cores, generator=defined, change=("", ""), *, agree=True):
     """A Lean file that computes the conditions for all arguments in `CASES`."""
     parts = []
     for c in cores:
         a = generator.All(c)
         parts += [c.text(), a.text()]
-    lines = ["open AsIf.Math64"]
+    checks = []
     for name, _, good, bad in CASES:
         f = cores[-1].functions[f"asif_m64_on_{name}"]
         for args, expected in [(x, "true") for x in good] + [(x, "false") for x in bad]:
@@ -334,7 +335,18 @@ def evaluated(cores, generator=defined, change=("", "")):
             term = (
                 " ".join([f"{f.name}_defined", *fuel, *words]) if a.lines(f) else "true"
             )
-            lines.append(f"example : {term} = {expected} := by decide +kernel")
+            checks.append(f"({term} == {expected})")
+    if len(CASES) != 74 or len(checks) != 197:
+        raise ValueError("review the definedness examples")
+    # For a damaged generator demand a *successful* kernel reduction proving
+    # a disagreement. An error elsewhere in the file never earns credit.
+    verdict = "true" if agree else "false"
+    inputs = ",\n    ".join(checks)
+    lines = [
+        "open AsIf.Math64",
+        f"private def checks : List Bool := [\n    {inputs}]",
+        f"example : checks.all id = {verdict} := by decide +kernel",
+    ]
     body = re.sub(r"^import .*\n", "", "\n".join([*parts, *lines]), flags=re.MULTILINE)
     return f"import AsIf.Math64.C\n{vocabulary(*change)}\n{body}\n"
 
@@ -364,14 +376,16 @@ static uint64_t nan_bits(uint64_t u) {
 }
 static const uint64_t OTHERS[] = {
     0x7ff800007fc00001, 0xfff80000ffc00000, 0x7ff000007f800001, 0xffffffffffffffff};
+static uint64_t s;
 static uint64_t next(void) {
-    static uint64_t s = 1;
     s ^= s << 13; s ^= s >> 7; s ^= s << 17;
     return s;
 }
 /* A number of any kind, and often one near 1 or a special one. */
 static uint64_t number(int exponent, int fraction) {
-    uint64_t r = next(), top = (1ull << exponent) - 1, one = 1ull << fraction, f = next() % one;
+    uint64_t r = next();
+    uint64_t top = (1ull << exponent) - 1, one = 1ull << fraction;
+    uint64_t f = next() % one;
     uint64_t e[] = {0, top, r >> 40 & top, top / 2 - 32 + (r >> 40) % 64};
     uint64_t some[] = {0, 1, one - 1, one / 2};
     return (r & 1) << (exponent + fraction) | e[r >> 1 & 3] << fraction
@@ -380,20 +394,27 @@ static uint64_t number(int exponent, int fraction) {
 """
 NANS_OF = """
 static void test_{name}(void) {{
-    int all = 0, own = 0, changed = 0;
+    int all = 0, own = 0, changed = 0, calls = 0, reads = 0, probes = 0;
+    /* Reuse the stream for equal signatures. Unused operands cannot be NaNs. */
+    s = 1;
+    given[0] = given[1] = given[2] = 0;
     for (int k = 0; k < 100000; k++) {{
         {draw}
         other = 0; seen = 0; computed = 0;
         {type} r = {name}({args});
+        calls++;
+        reads += seen;
         all += computed;
         own += computed && {numbers};
-        for (int i = 0; i < 4 && seen; i++) {{
-            other = OTHERS[i];
+        if (!seen) continue;
+        for (int i = 0; i < 4; i++) {{
+            other = OTHERS[i]; seen = 0;
             {type} q = {name}({args});
+            probes += seen;
             changed += r == r ? memcmp(&q, &r, sizeof r) != 0 : q == q;
         }}
     }}
-    printf("{name} %d %d %d\\n", all, own, changed);
+    printf("{name} %d %d %d %d %d %d\\n", calls, reads, probes, all, own, changed);
 }}
 """
 
@@ -401,7 +422,7 @@ static void test_{name}(void) {{
 def nans(change=None):
     """For each public function: for how many arguments it sees a computed NaN, how many of these
     have no NaN, and how many results depend on the bits of a NaN."""
-    texts = {p.stem: p.read_text() for p in core64.HEADERS.glob("*.h")}
+    texts = {p.stem: p.read_text() for p in sorted(core64.HEADERS.glob("*.h"))}
     for stem, old, new in [
         ("base", "memcpy(&u, &x, 8); return u;",
          "memcpy(&u, &x, 8); return x != x ? nan_bits(u) : u;"),
@@ -409,13 +430,13 @@ def nans(change=None):
          "memcpy(&u, &x, 4); return x != x ? (uint32_t)nan_bits(u) : u;"),
         *([change] if change else []),
     ]:  # fmt: skip
-        assert texts[stem].count(old) == 1, old
+        if texts[stem].count(old) != 1:
+            raise ValueError(f"expected one {old!r} in {stem}.h")
         texts[stem] = texts[stem].replace(old, new)
     code, tests = "", ""
     signature = r"^static inline (\w+) (as_if_\w+_cr)\(([^)]*)\) \{"
-    for result, name, given in re.findall(
-        signature, "\n".join(texts.values()), re.MULTILINE
-    ):
+    functions = re.findall(signature, "\n".join(texts.values()), re.MULTILINE)
+    for result, name, given in functions:
         kinds = [p.split()[0] for p in given.split(",")]
         draw = {
             "double": "double a{0} = asif_m64_u2d(given[{0}] = number(11, 52));",
@@ -440,9 +461,32 @@ def nans(change=None):
         run = subprocess.run(
             [f"{tmp}/nans"], capture_output=True, text=True, check=True
         )
-    return {
-        f: [int(n) for n in ns] for f, *ns in map(str.split, run.stdout.splitlines())
-    }
+    if run.stderr:
+        raise ValueError(f"unexpected NaN probe diagnostic: {run.stderr}")
+    return nan_rows(run.stdout, functions)
+
+
+def nan_rows(output, functions):
+    rows = [line.split() for line in output.splitlines()]
+    expected = [name for _, name, _ in functions]
+    if (
+        len(set(expected)) != len(expected)
+        or len(expected) != 38
+        or [row[0] for row in rows if row] != expected
+    ):
+        raise ValueError("missing, duplicate or out-of-order NaN probes")
+    results = {}
+    for name, *counts in rows:
+        calls, reads, probes, computed, own, changed = map(int, counts)
+        if (
+            calls != 100000
+            or probes != 4 * reads
+            or not 0 <= own <= computed <= reads <= calls
+            or not 0 <= changed <= probes
+        ):
+            raise ValueError(f"invalid NaN counts for {name}")
+        results[name] = computed, own, changed
+    return results
 
 
 def lean(text):
@@ -726,6 +770,21 @@ class Conditions(unittest.TestCase):
                 conditions(body)
 
 
+def named_tests(rows):
+    """Expose each edit as a separate unittest, including in the CI inventory."""
+
+    def register(cls):
+        for title, *args in rows:
+            method = "test_" + title.replace(" ", "_")
+            if not method.isidentifier() or hasattr(cls, method):
+                raise ValueError(f"invalid or duplicate test {method!r}")
+            setattr(cls, method, partialmethod(cls.check, *args))
+        return cls
+
+    return register
+
+
+@named_tests(WRONG)
 class Evaluated(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -735,31 +794,39 @@ class Evaluated(unittest.TestCase):
         run = lean(evaluated(self.cores))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_wrong_programs(self):
+    def check(self, old, new):
         source = Path(defined.__file__).read_text()
-        for name, old, new in WRONG:
-            in_program = source.count(old) == 1
-            self.assertEqual(source.count(old) + vocabulary().count(old), 1, name)
-            wrong = types.ModuleType("wrong")
-            wrong.__file__ = defined.__file__
-            text = source.replace(old, new) if in_program else source
-            # Run only in-tree mutations in memory, retaining the generator's source path.
-            exec(compile(text, defined.__file__, "exec"), wrong.__dict__)  # noqa: S102
-            with self.subTest(name):
-                file = evaluated(
-                    self.cores, wrong, ("", "") if in_program else (old, new)
-                )
-                run = lean(file)
-                errors = [line for line in run.stdout.split("\n") if " error: " in line]
-                self.assertTrue(errors, "no result is wrong")
-                # Each message is about a result, and none about the syntax or a type.
-                result = re.compile(
-                    r"`decide` proved|\(kernel\) application type mismatch"
-                )
-                self.assertFalse([e for e in errors if not result.search(e)][:5])
+        in_program = source.count(old) == 1
+        self.assertEqual(source.count(old) + vocabulary().count(old), 1, old)
+        wrong = types.ModuleType("wrong")
+        wrong.__file__ = defined.__file__
+        text = source.replace(old, new) if in_program else source
+        # Run only in-tree mutations in memory, retaining the generator's source path.
+        exec(compile(text, defined.__file__, "exec"), wrong.__dict__)  # noqa: S102
+        file = evaluated(
+            self.cores, wrong, ("", "") if in_program else (old, new), agree=False
+        )
+        run = lean(file)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 class Nans(unittest.TestCase):
+    def test_output(self):
+        functions = [("double", f"entry{i}", "") for i in range(38)]
+        rows = [f"{name} 100000 2 8 1 0 0\n" for _, name, _ in functions]
+        self.assertEqual(len(nan_rows("".join(rows), functions)), 38)
+        for bad in (
+            rows[:-1],
+            [rows[0], *rows],
+            rows[::-1],
+            ["entry0 100000 2 8 1 2 0\n", *rows[1:]],
+            ["entry0 99999 2 8 1 0 0\n", *rows[1:]],
+            ["entry0 100000 2 7 1 0 0\n", *rows[1:]],
+            [*rows, "\n"],
+        ):
+            with self.assertRaises(ValueError):
+                nan_rows("".join(bad), functions)
+
     def test_headers(self):
         found = nans()
         named = {n for p in core64.HEADERS.glob("*.h")
@@ -792,29 +859,28 @@ class Nans(unittest.TestCase):
         self.assertGreater(changed, 0)
 
 
+@named_tests(PLANTED)
 class Planted(unittest.TestCase):
     def test_headers(self):
         for f in FUNCTIONS:
             text = module(f.removesuffix("d")) + "".join(
                 f"example : {applied(g, args)} = true := by decide +kernel\n"
-                for _, g, _, _, args in PLANTED
+                for _, _, g, _, _, args in PLANTED
                 if g == f
             )
             with self.subTest(f):
                 run = lean(text)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_planted(self):
-        for header, f, old, new, args in PLANTED:
-            term, *given = applied(f, args).split(" ")
-            names = " ".join("xyz"[: len(args)])
-            text = module(f.removesuffix("d"), (header, old, new)) + (
-                f"example : ¬ ∀ {names}, {term} {names} = true :=\n"
-                f"  fun h => absurd (h {' '.join(given)}) (by decide +kernel)\n"
-            )
-            with self.subTest(f"{header}.h: {new}"):
-                run = lean(text)
-                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+    def check(self, header, f, old, new, args):
+        term, *given = applied(f, args).split(" ")
+        names = " ".join("xyz"[: len(args)])
+        text = module(f.removesuffix("d"), (header, old, new)) + (
+            f"example : ¬ ∀ {names}, {term} {names} = true :=\n"
+            f"  fun h => absurd (h {' '.join(given)}) (by decide +kernel)\n"
+        )
+        run = lean(text)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

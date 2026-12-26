@@ -169,6 +169,7 @@ class WorkerPolicyTests(unittest.TestCase):
             "tools/claims.sha256",
             "docs/claim-coverage.md",
             "tools/ci-targets.txt",
+            "benchmarks/suites.txt",
             "benchmarks/tests.txt",
         ):
             violations = worker.check_policy([shared])
@@ -484,7 +485,16 @@ class ObservationReplayTests(unittest.TestCase):
         self.entry.write_text("import  AsIf.Part\n")
         self.build = root / ".lake/build/ir/AsIf"
         self.enterContext(patch.object(replay_shards, "ROOT", root))
-        self.enterContext(patch.dict(os.environ, ASIF_REPLAY_STAGE=""))
+        # The mocked runner never launches a checker. Test hosted resource
+        # decisions separately with explicit memory and affinity readings.
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                ASIF_REPLAY_STAGE="",
+                GITHUB_ACTIONS="false",
+                LEAN_NUM_THREADS="1",
+            )
+        )
         self.enterContext(
             patch.object(replay_shards, "checker_path", return_value="checker")
         )

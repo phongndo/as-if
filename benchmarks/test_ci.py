@@ -338,6 +338,9 @@ assembly:
 
     def test_translation_and_defect_reports(self):
         for target, expected in {
+            "oracle-lean-source": 1,
+            "oracle-lean-source64": 2,
+            "oracle-lean-defined64": 2,
             "oracle-lean-core": 2,
             "oracle-lean-core64": 1,
             "oracle-cbrt-shift": 3,
@@ -1016,6 +1019,38 @@ assembly:
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_standalone_inventory(self):
+        test = "test_lean_defined64.Planted.test_cbrt_zero"
+        row = "oracle." + test
+        self.assertEqual(unit.standalone([row]), {"lean_defined64": ("oracle", [test])})
+        for bad in (
+            [row, row],
+            ["tools." + test, row],
+            [row, "tools." + test],
+            ["oracle.bad.Planted.test_foo"],
+            [row + ".more"],
+        ):
+            with self.subTest(rows=bad), self.assertRaises(ValueError):
+                unit.standalone(bad)
+
+    def test_missing_translator_case(self):
+        folder, expected = unit.STANDALONE["lean_defined64"]
+        module = "test_lean_defined64"
+        path = ROOT / "tests" / folder
+        with patch.object(sys, "path", [str(path), *sys.path]):
+            tests = __import__(module)
+        loader = unittest.TestLoader()
+        actual = loader.loadTestsFromModule(tests)
+        self.assertEqual(sorted(unit.cases(actual)), expected)
+        for cls, method in (
+            (tests.Planted, "test_cbrt_zero"),
+            (tests.Evaluated, "test_no_index"),
+        ):
+            with patch.object(cls, method, None):
+                reduced = loader.loadTestsFromModule(tests)
+            with self.assertRaisesRegex(ValueError, method):
+                unit.verify(reduced, {module}, inventory=expected)
+
     def test_fail_closed(self):
         class Case(unittest.TestCase):
             def test_ok(self):

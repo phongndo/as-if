@@ -27,6 +27,7 @@ PROTECTED_PATHS = frozenset(
         "Makefile",
         "ROADMAP.md",
         "benchmarks/archives.sha256",
+        "benchmarks/suites.txt",
         "benchmarks/tests.txt",
         "docs/claim-coverage.md",
         "docs/claim-register.md",
