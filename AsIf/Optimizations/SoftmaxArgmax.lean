@@ -93,80 +93,85 @@ theorem exp_near_zero_rounds_to_one_counterexample :
 
 /-! ### A sufficient gap -/
 
-/-- At a normal index the grid spacing is at most the value over `2^23`. -/
-theorem binary32_spacing_le_val (k : Nat) (hnorm : Format.binary32.n ≤ k) :
-    Format.binary32.n * Grid.spacing Format.binary32.n k ≤ Grid.value Format.binary32.n k := by
-  have he : 1 ≤ k / Format.binary32.n := by
-    rw [Nat.le_div_iff_mul_le (by decide)]; omega
-  have hne : k / Format.binary32.n ≠ 0 := by omega
-  unfold Grid.value Grid.spacing
-  simp only [hne, ↓reduceIte]
+/-- At a normal index the spacing is at most one part in n. -/
+theorem normal_spacing {n k : Nat} (hn : 0 < n) (hk : n ≤ k) :
+    n * spacing n k ≤ value n k := by
+  have he : 1 ≤ k / n := by rw [Nat.le_div_iff_mul_le hn, Nat.one_mul]; exact hk
+  have hne : k / n ≠ 0 := by omega
+  unfold value
+  rw [ite_eq_right hne]
   exact Nat.mul_le_mul_right _ (Nat.le_add_right ..)
 
-/-- If `b / d` rounds to a normal finite value and `b - a` exceeds `2^-22 * b`,
-then `a / d` rounds strictly below `b / d`. -/
-theorem fdiv_strict_of_gap {d a b : Nat} (hd : 0 < d)
-    (hnorm : Format.binary32.n ≤ Grid.round .binary32 d b)
-    (hfin : Grid.round .binary32 d b < Format.binary32.inf)
-    (hgap : 2 ^ 22 * a + b < 2 ^ 22 * b) :
-    Grid.round .binary32 d a < Grid.round .binary32 d b := by
-  let k := Grid.round .binary32 d b
-  change Grid.round .binary32 d a < k
-  have hk_pos : 0 < k := by
-    have : Format.binary32.n = 2 ^ 23 := rfl
-    change Format.binary32.n ≤ k at hnorm
-    omega
-  have hcut_a := (Grid.round_correct .binary32 (d := d) (z := a) hd).2
-  have hcut_b := (Grid.round_correct .binary32 (d := d) (z := b) hd).2
-  suffices h : ¬(k - 1 < Grid.round .binary32 d a) by omega
-  rw [hcut_a (k - 1) (by omega), Nat.sub_add_cancel hk_pos]
-  have hle_b : ¬(k < Grid.round .binary32 d b) := Nat.lt_irrefl k
-  rw [hcut_b k hfin] at hle_b
-  have hstep_k : Grid.value Format.binary32.n (k + 1) =
-      Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k :=
-    Grid.step Format.binary32.nt k
-  have hstep_km1 : Grid.value Format.binary32.n k =
-      Grid.value Format.binary32.n (k - 1) + Grid.spacing Format.binary32.n (k - 1) := by
-    have := Grid.step Format.binary32.nt (k - 1)
-    rwa [Nat.sub_add_cancel hk_pos] at this
-  have hsp_le : Grid.spacing Format.binary32.n (k - 1) ≤ Grid.spacing Format.binary32.n k := by
-    unfold Grid.spacing
-    have hdiv : (k - 1) / Format.binary32.n ≤ k / Format.binary32.n :=
-      Nat.div_le_div_right (Nat.sub_le k 1)
-    exact Nat.pow_le_pow_right (by decide) (Nat.sub_le_sub_right hdiv 1)
-  have hsp_val : 2 ^ 23 * Grid.spacing Format.binary32.n k ≤ Grid.value Format.binary32.n k :=
-    binary32_spacing_le_val k hnorm
-  have hb_upper : 2 * b ≤ d * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k) := by
-    unfold Grid.Above at hle_b
-    rw [hstep_k] at hle_b
-    have hmul : d * Grid.value Format.binary32.n k +
-        d * (Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k) =
-        d * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k) := by
-      rw [← Nat.mul_add]; congr 1; omega
-    omega
-  have hstrict : 2 * a < d * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k) := by
-    have h_v_gap : (2 ^ 22 - 1) * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k) ≤
-        2 ^ 22 * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k) := by
-      omega
-    have h1 : 2 ^ 22 * (2 * a) < (2 ^ 22 - 1) * (2 * b) := by omega
-    have h2 : (2 ^ 22 - 1) * (2 * b) ≤
-        (2 ^ 22 - 1) * (d * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k)) :=
-      Nat.mul_le_mul_left _ hb_upper
-    have h3 : (2 ^ 22 - 1) * (d * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k)) =
-        d * ((2 ^ 22 - 1) * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k)) := by
-      rw [← Nat.mul_assoc, Nat.mul_comm (2 ^ 22 - 1) d, Nat.mul_assoc]
-    have h4 : d * ((2 ^ 22 - 1) * (2 * Grid.value Format.binary32.n k + Grid.spacing Format.binary32.n k)) ≤
-        d * (2 ^ 22 * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k)) :=
-      Nat.mul_le_mul_left d h_v_gap
-    have h5 : d * (2 ^ 22 * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k)) =
-        2 ^ 22 * (d * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k)) := by
-      rw [← Nat.mul_assoc, Nat.mul_comm d (2 ^ 22), Nat.mul_assoc]
-    have hcomb : 2 ^ 22 * (2 * a) <
-        2 ^ 22 * (d * (Grid.value Format.binary32.n (k - 1) + Grid.value Format.binary32.n k)) := by omega
-    exact Nat.lt_of_mul_lt_mul_left hcomb
-  unfold Grid.Above
-  rw [← Nat.mul_add]
+theorem binary32_spacing_le_val (k : Nat) (hnorm : Format.binary32.n ≤ k) :
+    Format.binary32.n * spacing Format.binary32.n k ≤ value Format.binary32.n k :=
+  normal_spacing Format.binary32.nt hnorm
+
+/-- Below the first normal, the code itself counts full steps. -/
+private theorem resolution {n k m : Nat} (hn : 0 < n) (hm : m ≤ n) (hk : m ≤ k) :
+    m * spacing n k ≤ value n k := by
+  by_cases normal : n ≤ k
+  · exact Nat.le_trans (Nat.mul_le_mul_right _ hm) (normal_spacing hn normal)
+  have small := Nat.lt_of_not_ge normal
+  rw [value, Nat.mod_eq_of_lt small, Nat.div_eq_of_lt small]
+  exact Nat.mul_le_mul_right _ (by simp [hk])
+
+/-- The upper and lower midpoints are strictly closer in ratio than
+m to m-1, even at a change in spacing. -/
+private theorem cell {n k m : Nat} (hn : 0 < n) (hp : 0 < m) (hm : m ≤ n) (hk : m ≤ k) :
+    (m-1) * (value n k + value n (k+1)) < m * (value n (k-1) + value n k) := by
+  have order : spacing n (k-1) ≤ spacing n k :=
+    Nat.pow_le_pow_right (by decide)
+      (Nat.sub_le_sub_right (Nat.div_le_div_right (Nat.sub_le k 1)) 1)
+  have size := resolution hn hm hk
+  have bound := Nat.le_trans (Nat.mul_le_mul_left m order) size
+  have prev := congrArg (m * ·) (step hn (k-1))
+  have next := congrArg (m * ·) (step hn k)
+  rw [Nat.sub_add_cancel (show 1 ≤ k by omega), Nat.mul_add] at prev
+  rw [Nat.mul_add] at next
+  have lt : value n k < value n (k+1) := increasing hn (Nat.lt_succ_self k)
+  have pos : 0 < m * value n k :=
+    Nat.mul_pos hp (Nat.lt_of_le_of_lt (Nat.zero_le _) (increasing hn (show 0 < k by omega)))
+  rw [Nat.sub_mul, Nat.one_mul, Nat.mul_add, Nat.mul_add]
   omega
+
+/-- A relative gap of at least one part in m suffices if the larger
+quotient rounds to a finite word at least m steps above zero and the
+format has at least m fraction patterns. -/
+theorem quotient_strict (f : Format) {m d a b : Nat} (hd : 0 < d)
+    (hp : 0 < m) (hm : m ≤ f.n) (lo : m ≤ round f d b) (hi : round f d b < f.inf)
+    (gap : m*a + b ≤ m*b) :
+    round f d a < round f d b := by
+  let k := round f d b
+  have pos := Nat.lt_of_lt_of_le hp lo
+  change round f d a < k
+  have upper : 2*b ≤ d*(value f.n k + value f.n (k+1)) := by
+    have e := mt ((round_correct f hd b).2 k hi).mpr (Nat.lt_irrefl _)
+    unfold Above at e
+    rw [Nat.mul_add]
+    omega
+  have sep : m*(2*a) ≤ (m-1)*(2*b) := by
+    rw [Nat.sub_mul, Nat.one_mul, Nat.mul_left_comm m 2, Nat.mul_left_comm m 2]
+    omega
+  have strict : 2*a < d*(value f.n (k-1) + value f.n k) := by
+    apply Nat.lt_of_mul_lt_mul_left (a := m)
+    apply Nat.lt_of_le_of_lt (Nat.le_trans sep (Nat.mul_le_mul_left _ upper))
+    rw [Nat.mul_left_comm (m-1) d, Nat.mul_left_comm m d]
+    exact Nat.mul_lt_mul_of_pos_left (cell f.nt hp hm lo) hd
+  have exclude : ¬ (k-1 < round f d a) := by
+    rw [(round_correct f hd a).2 (k-1) (by omega), Nat.sub_add_cancel (show 1 ≤ k from pos)]
+    unfold Above
+    rw [← Nat.mul_add]
+    omega
+  omega
+
+/-- In binary32, at most the first predecessor of one can still tie
+with one after normalization to a finite normal peak. -/
+theorem fdiv_strict_of_gap {d a b : Nat} (hd : 0 < d)
+    (hnorm : binary32.n ≤ round binary32 d b)
+    (hfin : round binary32 d b < binary32.inf)
+    (hgap : 2 ^ 23 * a + b ≤ 2 ^ 23 * b) :
+    round binary32 d a < round binary32 d b :=
+  quotient_strict binary32 hd binary32.nt (Nat.le_refl _) hnorm hfin hgap
 
 /-! ### Two-class softmax -/
 
