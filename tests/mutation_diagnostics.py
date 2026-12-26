@@ -97,7 +97,7 @@ expect(
 expect(
     "observation-oracles",
     "line-right-edge",
-    r"ValueError: failed to recover embedded intervals",
+    r"ValueError: embedded interval at cell 6: got \[\] expected \[1\]",
 )
 expect(
     "observation-oracles",
@@ -172,7 +172,7 @@ expect(
 expect(
     "observation-oracles",
     "head-price-leak",
-    r"ValueError: wrong price-blind tree minimum",
+    r"ValueError: wrong price-blind tree minimum 0 vs 1",
 )
 expect(
     "observation-oracles",

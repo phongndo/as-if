@@ -281,8 +281,17 @@ def realize(n, probes, table):
             src[reader[k]] = (min(span) - 1) * width + k
     layout = Layout(tuple(batched(src, width)), tuple(batched(range(cells), width)))
     recovered = {i: span for i, span in enumerate(layout.probes()) if span}
-    if recovered != {i: probes[k] for k, i in reader.items()}:
-        raise ValueError("failed to recover embedded intervals")
+    expected = {i: probes[k] for k, i in reader.items()}
+    if recovered != expected:
+        first = min(
+            i
+            for i in recovered.keys() | expected.keys()
+            if recovered.get(i) != expected.get(i)
+        )
+        raise ValueError(
+            f"embedded interval at cell {first}: got {sorted(recovered.get(first, ()))} "
+            f"expected {sorted(expected.get(first, ()))}"
+        )
     for cuts, yes in table.items():
         seen = layout.trace(counts(n, cuts))
         if {i for i, b in enumerate(seen) if b} != {reader[k] for k in yes}:
