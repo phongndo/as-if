@@ -883,7 +883,12 @@ def check_ranking(doc: dict[str, str], p: dict[str, Panel]) -> None:
         span((c.ratio for c in p["projection/16"]), 0) == "9",
         "batch-16 factor",
     )
+    # The two linked studies have their own interval decisions and table
+    # readers in study_tables.py. Keep those outcomes distinct from the
+    # comparisons whose numeric ranges we reconstruct here.
     captions = {
+        "ndimage-linked.md": "Beat stock and lost to the earlier patch on every main scene",
+        "bf16-masked.md": "Beat every exact alternative only on the raw-word workload",
         COMPARE: (
             f"Against LLVM at 2,048 elements, literal {both('root-literal/f32-2048-clt-stock-vs-opt')}× "
             f"over two sessions and quotient {ratio(p['quotient-power/f32-2048-one-stock-vs-wide'])}×"
@@ -906,6 +911,8 @@ def check_ranking(doc: dict[str, str], p: dict[str, Panel]) -> None:
     # Check the application column separately, with the correct pair of
     # implementations for each number. The index study has its own reader.
     impact = {
+        "ndimage-linked.md": "Complete SSIM on both images and thresholding with labeling beat all stock builds",
+        "bf16-masked.md": "Checked row dispatch, no model measured",
         COMPARE: f"Literal root falls to {ratio(p['retime-root-stream/f32-8388608-clt-stock-vs-opt'])}× on the repeated stream",
         MEAN: "Captured calls replayed outside the model",
         DOT: "Hot weights, no model invocation",

@@ -147,9 +147,13 @@ The inventory detects edits to the register rows, classifications, challenges,
 directly linked evidence files and assigned readers, including their arguments
 and expected outputs. A separate `POLICY` entry covers the
 register and index outside individual rows, [shared method](docs/methodology.md),
-this review procedure, the [benchmark protocol](benchmarks/README.md) and
-[trial runner](benchmarks/trial.py). When that entry changes, check which
-claims rely on the changed convention. A digest cannot check the truth of prose, infer
+this review procedure, the [benchmark protocol](benchmarks/README.md),
+[trial runner](benchmarks/trial.py) and the [shared archive check](benchmarks/archives.py)
+with its inventory, command and expected output. Adding an unrelated
+archive changes that shared entry. A change to a cited file or assigned
+reader also marks each dependent finding. Both checks must pass before
+replay. When the shared entry changes, check which claims rely on the
+changed convention. A digest cannot check the truth of prose, infer
 a call graph or grant independent approval. The study checks still have to
 cover transitive dependencies. A new classification that claims a proved
 timed path needs a check of the actual artifacts above before the index can

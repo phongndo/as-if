@@ -74,6 +74,20 @@ def minimax(images, pulses):
     return solve
 
 
+def independent(state):
+    """All combinations of the varying boundary flags occur."""
+    if not state:
+        return False
+    first = (state & -state).bit_length() - 1
+    left = state
+    vary = 0
+    while left:
+        bit = left & -left
+        vary |= first ^ (bit.bit_length() - 1)
+        left -= bit
+    return state.bit_count() == 1 << vary.bit_count()
+
+
 def queries(n, m):
     # Every subset of the n-1 internal edges describes one positive partition.
     schedules = range(1 << (n - 1))
@@ -81,6 +95,8 @@ def queries(n, m):
         blocks(shifted(x, s) for s in schedules) for x in product(range(m), repeat=n)
     }
     pulses = [blocks(s & (1 << j) for s in schedules) for j in range(n - 1)]
+    if not all(independent(group) for q in (*images, *pulses) for group in q):
+        raise ValueError(f"dependent flags after a single query for {n=} {m=}")
     return schedules, images, pulses
 
 
@@ -167,6 +183,10 @@ def controls():
     solve = minimax(images, pulses)
     if any(max(solve(child, 1, 0) for child in q) == 1 for q in pulses):
         raise ValueError("a predetermined pulse matched adaptive probing")
+    if minimax(images, pulses[:2])(root, 1, 1) != 2:
+        raise ValueError("one pulse was allowed to read a two-position menu")
+    if independent((1 << 0) | (1 << 3)):
+        raise ValueError("parity was mistaken for independent decisions")
 
     # A known answer can change the cost of identifying all remaining
     # decisions. A cut before row two joins the two unknowns into

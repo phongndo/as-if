@@ -203,7 +203,11 @@ def load(root=ROOT):
         if review.timing == "Measured" and not readers:
             raise ValueError(f"{key}: assign an offline reader to the measurement")
         files = direct.union(artifacts(root, key, (*row[:3], row.checked, *review)))
-        files.update(reader.script for reader in readers)
+        # The archive check always runs first. Its script and result apply
+        # to the whole evidence tree and are pinned once in POLICY.
+        files.update(
+            r.script for r in readers if r.command != evidence_readers.ARCHIVES
+        )
         findings[key] = Finding(row, review, tuple(sorted(files)), readers)
         owned.update(files)
 
@@ -220,6 +224,8 @@ def load(root=ROOT):
 def policy_digest(root):
     """Bind shared assumptions once, without coupling unrelated claim edits."""
     digest = hashlib.sha256()
+    shared = evidence_readers.read(root)[evidence_readers.ARCHIVES]
+    digest.update(shared.identity())
     for name in POLICY:
         data = (root / name).read_bytes()
         if name in (REGISTER, COVERAGE):
@@ -241,9 +247,8 @@ def inventory(root=ROOT):
         cells = (*finding.statement, *finding.review)
         digest = hashlib.sha256("\0".join(cells).encode())
         for reader in finding.readers:
-            digest.update(
-                b"\0" + reader.command.encode() + b"\0" + reader.digest.encode()
-            )
+            if reader.command != evidence_readers.ARCHIVES:
+                digest.update(reader.identity())
         for path in finding.files:
             if path not in contents:
                 with (root / path).open("rb") as source:
@@ -305,7 +310,10 @@ def affected(findings, path, root=ROOT):
         if (finding.readers and target == Path(evidence_readers.MANIFEST))
         or any(f == target or target in f.parents for f in finding.files)
     ]
-    if any(Path(name) == target or target in Path(name).parents for name in POLICY):
+    if any(
+        Path(name) == target or target in Path(name).parents
+        for name in (*POLICY, evidence_readers.MANIFEST)
+    ):
         hits.insert(0, "POLICY")
     return hits
 

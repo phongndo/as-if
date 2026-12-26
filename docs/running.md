@@ -21,6 +21,28 @@ need jj.
 
 ## Matching timed code
 
+Three checks can be run offline from the pinned shell, without the
+measurement machine.
+
+```sh
+python3 -BO tools/claims.py --replay 133d
+python3 -BO tools/claims.py --replay 132f
+python3 -BO tools/claims.py --replay 132e
+```
+
+The first two validate the paired [BF16](bf16-masked.md) and
+[filter](ndimage-linked.md) experiments and check their displayed
+tables. The third verifies why the first filter series failed the
+clock check. It supplies no timings. Verify the [recorded partitions](line-queries.md)
+separately with `python3 -BO tools/claims.py --replay 131m`.
+
+The two earlier RMSNorm studies and the vector exponential use a
+[common historical reader](../benchmarks/driver_history.py). It restores the pre-amendment calls to the UTC clock in memory before
+checking the complete source against each historical manifest.
+[Tests](../benchmarks/test_mean_evidence.py) require an exact match and
+detect changes outside the four known edits. The new ending timestamp
+cannot be reconstructed for the older recordings.
+
 From the pinned shell, run `python3 -B benchmarks/timed_code.py` for the
 offline checks on [BF16](bf16.md#which-routine-was-timed) and
 [ordered sums](ordered-llvm.md). These check archive identities and symbol
@@ -120,14 +142,22 @@ On a hosted runner a fixture can take [several minutes](verification-tiers.md#wh
 ## Planted defects
 
 [`tests/mutations.py`](../tests/mutations.py) plants one known defect at a time in
-a private copy and requires the named check to fail. It is not in CI. The full
-set needs native AVX-512 BF16 and VNNI.
+a private copy. It first runs a clean control for each target. A mutant counts
+as caught only if that control passes and the output matches the specific
+[diagnostic](../tests/mutation_diagnostics.py). A failed prerequisite or
+unrelated error is inconclusive. CI checks the edit sites and classification
+logic. The full run needs native AVX-512 BF16 and VNNI.
 
 ```sh
 python3 -B tests/mutations.py --list
-python3 -B tests/mutations.py bf16-tie-run
-python3 -B tests/mutations.py
+python3 -BO tests/mutations.py --self-test
+python3 -B tests/mutations.py bf16-tie-run line-anchor
+python3 -B tests/mutations.py --logs .local/mutation-review
 ```
+
+Use a new or empty log directory. Inspect `index.jsonl` alongside the
+merged output of the named control and mutant. To recheck one target,
+pass its defect names and a new directory.
 
 ## Cross-CPU probes
 

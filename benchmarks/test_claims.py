@@ -368,10 +368,41 @@ class Review(unittest.TestCase):
             "archives\n$ python3 -BO benchmarks/check.py --offline\n--offline\n",
             out.getvalue(),
         )
-        for path in (reader, self.manifest):
-            self.assertEqual(
-                claims.affected(claims.load(self.root), path, self.root), ["CLM-001"]
-            )
+        findings = claims.load(self.root)
+        self.assertEqual(claims.affected(findings, reader, self.root), ["CLM-001"])
+        self.assertEqual(
+            claims.affected(findings, self.manifest, self.root), ["POLICY", "CLM-001"]
+        )
+
+    def test_archive_check_has_one_owner(self):
+        self.add_reader()
+        self.save_review()
+        before = claims.inventory(self.root)
+        # An unrelated addition changes the archive receipt, but leaves
+        # the replay command, code and evidence for CLM-001 intact.
+        for path in (
+            self.root / "benchmarks/archives.py",
+            self.root / "benchmarks/archives.sha256",
+            self.manifest,
+            self.record,
+        ):
+            original = path.read_text()
+            if path == self.manifest:
+                changed = "0" * 64 + original[64:]
+            else:
+                changed = original + "\n"
+            path.write_text(changed)
+            with self.subTest(path=path):
+                keys = {"CLM-001" if path == self.record else "POLICY"}
+                after = claims.inventory(self.root)
+                self.assertEqual({k for k in before if before[k] != after[k]}, keys)
+                with (
+                    patch("subprocess.run") as run,
+                    self.assertRaisesRegex(ValueError, next(iter(keys))),
+                ):
+                    claims.replay("CLM-001", self.root)
+                run.assert_not_called()
+            path.write_text(original)
 
     def test_replay_checks_before_running(self):
         reader = self.add_reader()

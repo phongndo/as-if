@@ -462,7 +462,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "bench-test": (
         "Passed 104 synthetic diagnostic controls.",
-        "Verified one edit site for each of 162 defects in memory.",
+        "Verified one edit site for each of 168 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),

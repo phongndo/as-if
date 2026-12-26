@@ -26,6 +26,10 @@ class Reader:
     def script(self) -> Path:
         return Path(self.command.split()[2])
 
+    def identity(self) -> bytes:
+        """Pin every argument and the expected output for review."""
+        return b"\0" + self.command.encode() + b"\0" + self.digest.encode()
+
     def run(self, root: Path) -> bytes:
         result = subprocess.run(
             self.command.split(), cwd=root, stdout=subprocess.PIPE, check=False

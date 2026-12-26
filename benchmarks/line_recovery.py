@@ -89,6 +89,53 @@ def review(width, planes):
     return len(count), maximum, union.bit_count()
 
 
+def ambiguity(masks, width):
+    """Derive free positions from a complete response class, ignoring the probe code."""
+    first = masks[0]
+    holes = 0
+    for mask in masks:
+        holes |= first ^ mask
+    # Classes partition the complete mask set, so there are no duplicate masks.
+    require(len(masks) == 1 << holes.bit_count(), "missing combination of choices")
+    segments = [0]
+    for j in range(width - 1):
+        if holes & (1 << j):
+            segments[-1] += 1
+        elif not first & (1 << j):
+            segments.append(0)
+    return segments
+
+
+def continuations(planes):
+    """For every prefix and budget check the largest surviving reply class.
+
+    Compute segments from the masks in a group. Compute actual child sizes
+    independently, by grouping raw output words of the remaining planes.
+    """
+    outputs = tuple(zip(*planes, strict=True))
+    require(outputs and len(outputs).bit_count() == 1, "expected a power of two masks")
+    width = len(outputs).bit_length()
+    histogram = []
+    tests = 0
+    for d in range(len(planes) + 1):
+        groups = {}
+        for mask, answer in enumerate(outputs):
+            groups.setdefault(answer[:d], []).append(mask)
+        resolved = 0
+        for masks in groups.values():
+            segments = ambiguity(masks, width)
+            resolved += len(masks) == 1
+            for extra in range(1, len(planes) - d + 1):
+                children = Counter(outputs[m][d : d + extra] for m in masks)
+                predicted = sum(t // (1 << extra) for t in segments)
+                require(
+                    max(children.values()) == 1 << predicted, "wrong continuation cost"
+                )
+                tests += 1
+        histogram.append(resolved)
+    return histogram, tests
+
+
 def main():
     data = json.loads(line_codes.ARCHIVE.read_bytes(), object_pairs_hook=unique_fields)
     line_codes.verify(data)
@@ -109,6 +156,9 @@ def main():
     print("images,distinct_replies,max_pulses_or_parity_bits,fixed_positions")
     for depth in range(len(planes) + 1):
         print(depth, *review(line_codes.N, planes[:depth]), sep=",")
+    resolved, checks = continuations(planes)
+    print("Singleton masks at each depth", *resolved)
+    print("Worst remaining class size matched for", checks, "prefix and depth pairs")
 
 
 if __name__ == "__main__":

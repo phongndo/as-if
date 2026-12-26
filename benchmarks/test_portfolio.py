@@ -26,6 +26,12 @@ class Portfolio(unittest.TestCase):
     def test_bad_statements(self):
         # Several substituted numbers are genuine results from a different arm.
         for old, new, reason in (
+            (
+                "lost to the earlier patch",
+                "beat the earlier patch",
+                "ndimage-linked.md ranking",
+            ),
+            ("no model measured", "model speedup", "whole-call evidence"),
             ("77.1–84.2", "77.4–84.8", "ordered/d0-tile8-vs-optimized expected"),
             (
                 "0.883–0.891",

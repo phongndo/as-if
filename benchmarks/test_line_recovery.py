@@ -24,6 +24,18 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(recovery.recover(1, 2, [6], [0]), 1)
         self.assertEqual(recovery.recover(1, 2, [6], [1]), 3)
 
+    def test_high_digit_first_needs_more_information(self):
+        low = (10, 8, 14, 8, 2, 0, 14, 0)
+        high = (12, 12, 8, 8, 12, 12, 0, 0)
+        self.assertEqual(recovery.continuations([low, high]), ([0, 2, 8], 7))
+        # Both orders identify all eight profiles in two images. Only one
+        # reaches the optimum after a single image.
+        self.assertEqual(len(set(zip(high, low, strict=True))), 8)
+        with self.assertRaisesRegex(ValueError, "wrong continuation"):
+            recovery.continuations([high, low])
+        with self.assertRaisesRegex(ValueError, "missing combination"):
+            recovery.ambiguity([1, 2], 4)
+
     def test_invalid_replies(self):
         with self.assertRaisesRegex(ValueError, "first row"):
             recovery.partial([1, 1], 2)

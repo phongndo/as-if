@@ -6,6 +6,11 @@ assistance. Start with the uniform helper from the
 [experimental patch](../../benchmarks/scipy_ndimage/lines.patch). The patch
 currently changes several filters, so a smaller diff needs its own measurements.
 
+[Later measurements](../ndimage-linked.md) apply to a narrower caller.
+Before submission, retain the original buffering for views whose storage
+independence is unknown. [Two mappings of one file](../line-visibility.md)
+demonstrate why comparing virtual address ranges alone is insufficient.
+
 ## Proposed discussion
 
 Would ndimage accept a change that runs the existing uniform-filter recurrence

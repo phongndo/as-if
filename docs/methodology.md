@@ -115,6 +115,8 @@ than all the output words in their original positions.
 | What the implementation can do | Sufficient evidence | What defeats a cheaper rule | Cost being counted |
 | --- | --- | --- | --- |
 | [Save part of a BF16 addend](bfone-message.md) | Decode a single-rounded result from a wide result and a message | Equal wide results with **different required BF16 words** force distinct messages | Number of possible messages, including joint encodings |
+| [Repair a packed conversion](bf16-masked.md) | Derive the source lanes to read again from the hardware result alone | Change one omitted input without changing the initial conversion | Additional active word reads |
+| [Identify a buffer schedule](line-queries.md) | Label rows cyclically and test unresolved positions or save parities | Leave an entire family of partitions with identical replies even to adaptive queries | Whole images, individual boundaries and terminal bits |
 | [Compile a predicate on an ordered mean](observed-mean.md) | Pull each threshold back through rounding and keep the answer changes | Adjacent inputs on opposite sides of each change must be distinguished | Static threshold occurrences on the ordered domain |
 | [Split a choice across uses](choice-sharing.md) | Share a state among positions whose values cannot be exchanged independently | An unattainable joint trace, or a missing interior rank that fresh reads can simulate | Required sharing, test sites and comparisons per fixed choice |
 | [Find the first winner after softmax](softmax-index.md) | Use the peak, then the earliest gaps that can tie, then the denominator if needed | The same peak and rounded subtotal admit different winners under a common suffix | Prefix messages with a free subtotal, or cases decidable from the peak alone |
@@ -127,7 +129,7 @@ A minimum expression can have a long evaluation path. A minimum certificate
 for a particular input can be impossible to find without extra probes.
 Stating **when** the information is available makes the distinction precise.
 
-The proofs actually share lower bounds. A side message must give different
+Several studies share the same lower bound. A side message must give different
 symbols to inputs that can have the same main result and require different
 answers. This is the [graph coloring criterion](../AsIf/Semantics/Observation.lean)
 from [function computation with side information](bfone-message.md).
@@ -138,13 +140,25 @@ condition](choice-sharing.md#exactly-which-environments-must-be-checked)
 one encoder must still work on its own. [The same argument](../AsIf/Optimizations/IndependentMessages.lean)
 transfers the lower bounds for both problems.
 
-The [softmax experiment](softmax-index.md) ties these questions together.
+The [buffering experiment](line-visibility.md) has no arithmetic rounding
+in its lower bound. A single image can distinguish many partitions.
+Yet after **any** sequence of images and boundary queries, an adversary
+can sometimes leave a list of decisions that are free to vary
+independently. How many terminal bits can encode those decisions?
+The [proof](../AsIf/Semantics/RowLower.lean) invokes the
+[same product bound](../AsIf/Semantics/Block.lean) as the BF16 proof.
+In this case a [fixed parity code](line-queries.md#why-two-rounds-suffice)
+achieves the limit. Let the sender influence an earlier test and
+[even one bit](line-queries.md#giving-the-bit-earlier-changes-the-answer)
+can break the bound.
+
+The [softmax experiment](softmax-index.md) connects several of these questions.
 First ask whether a known logit peak forces an index. A rejection comes
 with actual rows realizing every possible earlier winner. Then ask which
 thresholds could change that answer. Finally deny the decoder access to a
 prefix. Two possible continuations turn the threshold positions into a
 lower bound on the amount of state that must survive. A bound on storage
-alone gives no bound on elapsed time. Finally, change one operation in the
+alone gives no bound on elapsed time. Change one operation in the
 contract. Dividing by a sum and multiplying by its rounded reciprocal
 require different information. The [Metal study](softmax-metal.md)
 tests exactly that distinction against a device implementation.
@@ -179,6 +193,14 @@ caller can tell. Include exceptions, flags, aliasing and concurrent
 schedules whenever the interface exposes them.
 
 ## Carry the result to code
+
+Two studies test different ways this connection can fail. In [masked
+repair](bf16-masked.md), verified code can read the fewest additional
+words and still lose to a simple fallback. In the [uniform
+filter](ndimage-linked.md), a program can contain a matching copy of
+the proved instructions and never call it on a required input. Preserving
+the right output, minimizing an operation count, executing the intended
+code and saving time each require their own evidence.
 
 For each [claim](claim-register.md), read its [review](claim-coverage.md)
 and follow the evidence to the first unproved step.

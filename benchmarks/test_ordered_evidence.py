@@ -61,6 +61,7 @@ class CompilerTrial(unittest.TestCase):
             "llvm/HardwareFP.h",
             "llvm/OrderedTarget.h",
             "tests/llvm/ordered_mean.c",
+            "benchmarks/trial.py",
         ):
 
             def mutate(path, name=name):

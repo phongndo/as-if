@@ -6,8 +6,11 @@ evidence stops. Each row gives one observable and one way to challenge it.
 The challenge describes a test or counterexample. Only the linked evidence can
 tell you whether a test ran.
 
-**No timing in this index carries a verified link from the theorem to the path
-executed during measurement.** A speedup and a proof in the same row can concern
+**No proof covers a complete timed application.** The
+[BF16 row](bf16-masked.md) and [uniform filter](ndimage-linked.md)
+check mapped code and dispatch in the timed process. Those checks rely on
+the harness and the machine. They do not prove the surrounding caller or
+the clock. Elsewhere a speedup and a proof in the same row can concern
 different code. For example, the RMSNorm guard has a proof about sums. Timing the
 optimizing pass also exercises code generation, memory accesses and fallback
 decisions. The [comparison with eight rows in parallel](ordered-llvm.md) includes
@@ -100,6 +103,46 @@ observation invalidates a result.
 | 130b | None | Exhaustive | None | Weight class, maximizing mask and first winner in each 16-way row | Use the cutoff 33000000 from correct rounding. In the strided layout it misses 11,629,079 masks even though every first winner agrees. |
 | 130c | None | Sample | None | First winner under the two normalizations with reduction order fixed by the positions | Keep the tail b5900000 and change only its position. Check for both denominators 403ffffb and 403ffffc. Shift the offline cutoff one step in each direction. |
 | 130d | None | Census | None | Number of incorrect first winners for each specified view | Group the rows by the visible fields and count minority labels before testing an attaining rule. Accidentally exposing the denominator makes the game easier. |
+
+### What can an image reveal about a buffer?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 131a | Model | Sample | None | Final storage as a function of initial storage | Repeat a destination so the same visibility bit can refer to two different writers. Then repeat a source to hide a changed read. |
+| 131b | Model | Sample | None | Number of cuts in a replacement, or Boolean tests to verify a given function | Remove a necessary negative interval and add a forbidden cut. For an unforced positive, take all allowed points outside it. |
+| 131c | Model | Sample | None | Equality of the target final-memory function | Change the boundary at a row absent from the accepting path. Give the whole-image tester only a final checksum. |
+| 131d | Model | Sample | None | Complete sequence of fresh and propagated rows, ignoring the first decision | At an unexposed step flip just the choice. Both recurrences will have the same state thereafter. |
+| 131e | Model | Sample | None | Decisions before rows 1 through n−1 | Keep an ordered subset of possible fresh rows with one common color after each query. Allowing arbitrary two-pixel binary templates would already give four labels. |
+| 131f | Model | None | None | Visible effect of one marked input and output of the two fixed templates | Try the least positive float32 mark at size three. For integer output compare a one-pixel row with a three-pixel row. |
+| 131g | None | Mixed | None | All binary output rows and decoded partitions | Compare with a missed final cut and with any extra cut. Swapping digit responses must change a recovered row index. |
+| 131h | History | Sample | None | Final output words for two virtual views of shared file storage | Use one mapping as the control and then split the mappings without changing the underlying file or the offset. |
+| 131i | Model | Sample | None | All fresh or copy decisions on rows 1 through n−1 | Choose the initial positions in the interior. Give them all copy answers. Compare a message at the leaf with a bit that can change a query. |
+| 131j | Model | Sample | None | The selected bit and all seven ternary replies | Exhaust all 64 cut masks. Require disjoint observations within each branch. In the late case take the largest reply class of the best single query. |
+| 131k | None | Exhaustive | None | Recorded row labels and simulated extra replies | Group the masks without seeing their boundaries. Within each group, independently check that the hidden choices are exactly a Boolean cube and the reconstruction matches the original masks. |
+| 131l | None | Sample | None | Number of profiles giving the same observed path | Use four rows with the decision at row two known. Compare a copy to a fresh row. Allow later actions to depend on replies from all segments. |
+| 131m | None | Exhaustive | None | Largest child class inside each fixed prefix reply | Reverse the two binary digits on four rows. Equal final coverage can conceal a suboptimal first observation. |
+
+### A uniform filter in its caller
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 132a | Model | Sample | None | Final image, frame and required scratch space | Place a tile across an outer slice. Leave one scalar tail line after a group of 16. |
+| 132b | Model | None | None | Words copied back after one visit and the cursor where scalar processing resumes | Let the output buffer clobber an unprocessed input tail. Checking disjointness for complete groups alone is insufficient. |
+| 132c | None | Sample | None | Mapped helper, visit sequence including short blocks, output and bindings | Skip the helper for a short visit. Change the ownership check, reflection or a slice offset without touching the callee. |
+| 132d | History | Sample | None | Computed quotient before conversion to float32 | End with five copies of the largest finite word and introduce a large rounded difference earlier in the scan. |
+| 132e | None | Sample | None | End seconds, monotonic elapsed time and exclusion history | Preserve the mixed clock sources. Check the original acceptance condition on every part, including the failure. |
+| 132f | None | Sample | Measured | Complete structural similarity score or component labels and count, then elapsed time | Compare each photograph with all three stock builds separately. Count native helper visits, including short groups. Add labeling to the same disk filter and check whether the gain survives. |
+| 132g | None | Sample | Measured | Elapsed time on the shared test domain, split by compiler and build | Remove the visit checks. Compare with the previous patch under both compilers. Substitute identical code and include an operation that cannot reach the helper. |
+
+### Least active reads after a BF16 conversion
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 133a | Model | Sample | None | Number of possible correction symbols per word | Use positive magnitudes 65,535 times k for k from 0 through 128. They share a hardware result and require different gradual answers. |
+| 133b | Bytes | Sample | None | Active post-probe dword reads before either store | Omit a genuine zero from the mask. The output may remain correct until a change to that one input preserves the probe and changes the required answer. |
+| 133c | Bytes | Mixed | None | Final memory, return and register contract | Probe every four-group pattern of success and failure with an extra tail word. Start the output three bytes before the source. |
+| 133d | None | Sample | Measured | Elapsed time per checked conversion and exact output words | Include the full suffix fallback as well as probe64, the pinned ggml CPU conversion and alternative schedules. Retain inconclusive cells and losses. |
+| 133e | None | Sample | Measured | Difference of baseline-to-masked time ratios in matched configurations | Move the single ambiguous lane from the first group to the last. Cluster or disperse the same 64 ambiguous words. Check each input identity before accepting its time. |
 
 ### Narrow formats
 

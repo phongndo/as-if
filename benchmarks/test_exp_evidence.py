@@ -18,6 +18,14 @@ class ExponentialTrial(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, why):
             trial.checks(self.plan, self.files)
 
+    def test_utc_change_restores_pinned_source(self):
+        trial.current(self.m)
+        self.m["artifacts"]["benchmarks/trial.py"] = "0" * 64
+        with self.assertRaisesRegex(
+            ValueError, "changed exponential source benchmarks/trial"
+        ):
+            trial.current(self.m)
+
     def test_false_match(self):
         # Both CSV arms give the same hash, but for the relaxed contract.
         key = "xp-clang-compact-wide8-vs-rn8x8-s11"

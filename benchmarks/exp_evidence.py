@@ -11,6 +11,7 @@ from pathlib import Path
 
 import paired_evidence
 import record
+from driver_history import before_utc_change
 from record import digest, require
 
 ROOT = Path(__file__).parent
@@ -129,7 +130,7 @@ def current(manifest, objects=False):
     for name, h in pins.items():
         if name.startswith(("benchmarks/", "tests/", "kernels/")):
             require(
-                digest(Path(name).read_bytes()) == h,
+                digest(before_utc_change(name, Path(name).read_bytes())) == h,
                 f"changed exponential source {name}",
             )
     info = json.loads(NATIVE.read_bytes(), object_pairs_hook=record.unique_fields)

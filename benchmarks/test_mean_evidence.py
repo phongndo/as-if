@@ -75,6 +75,26 @@ class OrderedMean(unittest.TestCase):
             record.digest(mean_evidence.measured_header(path, wrong)), sha
         )
 
+    def test_archived_clock_source(self):
+        name = "benchmarks/trial.py"
+        data = Path(name).read_bytes()
+        expected = self.m["artifacts"][name]
+        restored = mean_evidence.measured_source(name, data)
+        self.assertEqual(record.digest(restored), expected)
+        for word in (
+            b"ns // 10**9",
+            b'"utc_start": utc_second',
+            b"record_end_ns=False",
+            b"end = time.time_ns()",
+        ):
+            with self.subTest(word=word), self.assertRaisesRegex(ValueError, "UTC"):
+                mean_evidence.measured_source(name, data.replace(word, b"?"))
+        # An unrelated edit must still change the archived digest.
+        altered = data.replace(b"competing CPU activity", b"ignored CPU activity")
+        self.assertNotEqual(
+            record.digest(mean_evidence.measured_source(name, altered)), expected
+        )
+
     def test_changed_object(self):
         for name in ("build/mean-timer.o", "build/mean-guarded.o", "ggml.h"):
             changed = self.m["artifacts"] | {name: "1" * 64}

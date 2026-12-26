@@ -17,7 +17,7 @@ distinguishes the code in a theorem from the code in a measurement.
 | [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
 | [Can a proof reach the linked library?](#from-linked-instructions-to-correct-rounding) | A call from entry to return on each CPU model | The instruction models and external calls are trusted |
 | [Can parallel addition preserve an ordered result?](#recovering-a-serial-result-after-parallel-addition) | A three-term counterexample and a bound in representable steps | Rejected rows can erase the entire gain |
-| [Can a proof explain a real library optimization?](#filtering-adjacent-lines-in-scipy) | One compiled loop, its caller and two timing sessions on one machine | The proved compiler and timed compiler differ |
+| [Can a proof explain a real library optimization?](#filtering-adjacent-lines-in-scipy) | The original patch and a linked uniform filter | Which helper ran, and what else did the caller do? |
 
 ## Check both directions of an information bound
 
@@ -249,6 +249,29 @@ The helper proof covers Clang.
 different low bits for long filters. Restrict a first proposal to the
 [uniform filter](upstream/ndimage-lines.md) and validate the actual
 compiler used by the recipient.
+
+**Challenge the caller.** In the [follow-up](ndimage-linked.md), the
+checked extension has a body matching the decoded image, and the timing
+harness records visits to that body. First try breaking the caller while
+leaving those bytes alone. The [compiled controls](../benchmarks/scipy_ndimage/mutants.py)
+include omitting the call on a short visit and copying from the wrong
+offset. Next try using two views into a shared file. An
+[archive of shifted images](line-visibility.md) shows why distinct
+virtual addresses cannot establish independence. Finally compare complete
+SSIM and labeling calls with the release wheel and both stock builds.
+
+```sh
+python3 -BO benchmarks/line_codes.py
+python3 -BO benchmarks/line_recovery.py
+python3 -BO benchmarks/ndimage_refusal.py
+python3 -BO benchmarks/ndimage_linked_evidence.py
+```
+
+Keep the first [refusal](../benchmarks/ndimage-linked-plan.md) separate.
+For the later series inspect the comparator in every row of the
+[report](ndimage-linked.md#what-reaches-the-application).
+A result against a stock source build answers a different question from
+a result against the existing patch or the wheel.
 
 **Closest comparisons.** [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.uniform_filter.html)
 already composes one-dimensional filters. [OpenCV](https://codebrowser.dev/opencv/opencv/modules/imgproc/src/box_filter.simd.hpp.html)

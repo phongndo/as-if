@@ -17,8 +17,8 @@ e67c3e0debb3a5ebf0096205a19c58f31603a7c50697437789199eda32a492d4  python3 -B ben
 209558e6cda61f912ca58f0f5c2891778b73a97a9b467a1444a257bf4258d79d  python3 -BO benchmarks/direct.py --current  CLM-018a CLM-052a CLM-052b
 0ead6eb247f7fe2bd86e13d79487f504d87c1bd39bfb7f0461e3b53e900dd316  python3 -BO benchmarks/direct_x86_evidence.py  CLM-056 CLM-057
 f8232e85156dad3966969a5db882d6885f1c0bb4a848ca4a08b3134393fea89b  python3 -BO benchmarks/nv_q8_evidence.py  CLM-086 CLM-088 CLM-089
-e88f41eaa2dc105d12f6bab0161b0d2f9261b6e1847a9d359db61301fa896a1e  python3 -BO benchmarks/mean_evidence.py  CLM-065
-7d6c35d4a28676f168fddaba912b76c63eeeec410c39575808916f71c4af5678  python3 -BO benchmarks/ordered_evidence.py  CLM-067 CLM-068
+a4ec5580c12a61a5e74856f093627089b2e15083592ed4ea0f852baefa86db5f  python3 -BO benchmarks/mean_evidence.py  CLM-065
+d02c440ddf2ebd22fa776b1572579ccf9110084adebc575e7a1c2ffe1f3aa22a  python3 -BO benchmarks/ordered_evidence.py  CLM-067 CLM-068
 e2466f77af122e6a4f121942058108d9f26630471974e17c15c492d32c3f8464  python3 -BO tests/oracle/math64_record.py
 cf069a53ce6d0356f01ad9fea4d254b8151870dfd13570658e2cd414673a1988  python3 -BO tests/oracle/rsqrt_record.py  CLM-018b
 87f33acae3db9c81a69dcfe13377a7fe36b30319b5fa44ba81afbbd7c36e305d  python3 -BO benchmarks/exp_evidence.py  CLM-081
@@ -69,8 +69,8 @@ b77a328e68c88e8d9e25fcbdcd6c219311d5b850328e675e5000fcc9370981d2  python3 -BO te
 46ce4e6c4511e12aace5613a2fbd0afb72b82926e3d70b346d59c5ddfed1f6dd  python3 -BO tests/inference/head_query_records.py  CLM-124e
 aceb5bc2c6543314a2b2f33af0155dfcfd65f686d3284b3149b4c7c50da53acb  python3 -BO tests/inference/softmax_records.py  CLM-128f
 c93384b384cff2749f948f01cf20cb341a56852592da22916c01e19675026095  python3 -BO benchmarks/portfolio.py
-e04b2d2e2d6a3dbe1566e3af91e2ad0d1486530014786351b1cdf98e4014c49f  python3 -BO benchmarks/row_evidence.py  CLM-133d CLM-133e
+4a853e2cc3fda95b537a6775b9c8ef55c72ce676ea1d49a7608d0d8416183ebf  python3 -BO benchmarks/study_tables.py bf16  CLM-133d CLM-133e
 4a083c8ab2d46c460f4f44fd8571567119fd93936ab22c273286c83194e3bff9  python3 -BO benchmarks/line_codes.py  CLM-131g CLM-131h
-3e03b9107e419ab7d0c2f3d22d0874e3b567bd87edad4ccf9d609c287b016dec  python3 -BO benchmarks/line_recovery.py  CLM-131k
+ee6d91f5011ec0d932e604625a01054d301476c59d100e17a5e2c28eea793f55  python3 -BO benchmarks/line_recovery.py  CLM-131k CLM-131m
 624b85365090be3ed273b7b2d75663062f42533c66143ea6e2e33f7f0108b839  python3 -BO benchmarks/ndimage_refusal.py  CLM-132e
-0bbc5f10d4a19cc8193180ff4683091dd506edf40d05b9c819a7563cf868362c  python3 -BO benchmarks/ndimage_linked_evidence.py  CLM-132f CLM-132g
+1bfc9fb8dbb4cf1970a960b1a6107007f6c97be716b5bfa416949511948f2a5f  python3 -BO benchmarks/study_tables.py filters  CLM-132f CLM-132g

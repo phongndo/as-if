@@ -342,26 +342,41 @@ and 407.45 ms upload, all outside the [timed region](../benchmarks/projection.py
 
 ## Ranked candidates
 
-One candidate has a direct [SciPy wrapper comparison](research.md#filtering-adjacent-lines-in-scipy).
-The size-five uniform filter on binary32 arrays gave 2.68–2.86× at
-1080 × 1920 and 1.53–1.58× at 2000 × 2000. Those measurements used GCC.
-The machine proof covers a Clang helper. This is a useful next place
-to check whether the proof covers the actual hot path.
+**A library call with a checked implementation.** The [earlier SciPy
+measurements](ndimage-lines.md) used GCC and the helper proof covered
+Clang. The [linked comparison](ndimage-linked.md) checks the Clang
+helper during complete structural similarity and labeling calls. It
+beats stock builds. The earlier, faster patch also has an
+[overlap counterexample](line-visibility.md). The next step is to
+retain the original read order where storage independence is unknown
+and recover the earlier throughput where it is established.
 
+**A minimum that did not select the fastest implementation.** The
+[masked BF16 loop](bf16-masked.md) has a precise lower bound on active
+reads after the hardware probe. The simpler fallback wins on several
+workloads, even when masking cuts the number of active lanes. The
+result supports keeping both as experiments.
+
+For these entries the [paired study readers](../benchmarks/study_tables.py)
+check the complete comparison tables linked from the studies.
+`python3 -BO benchmarks/study_tables.py filters` checks the library
+results and `python3 -BO benchmarks/study_tables.py bf16` the conversion.
 
 This judgement weighs proof scope, performance against realistic alternatives,
 regressions and distance to an upstream patch.
 
 | | Technique | Transfer target | Correctness evidence | Measured comparison | Blocker | Whole-call evidence |
 |---:|---|---|---|---|---| --- |
-| 1 | [Fold `sqrt(x) < c`, `x/y > 1`](#comparisons-of-a-square-root-or-a-quotient) | LLVM, GCC | Boolean results | Against LLVM at 2,048 elements, literal 3.000–3.416× over two sessions and quotient 2.260–2.291× | Short quotient samples, BF16 freeze, cost rule | Literal root falls to 0.983–0.994× on the repeated stream |
-| 2 | [Correct BF16 FMA lowering](#correct-bf16-fused-multiply-add) | LLVM | All triples in the model | Packed pass loses to handwritten two-FMA code in both sessions | Existing proposal, one-lane loads, other targets | No caller measured |
-| 3 | [Parallel RMSNorm, serial result](#rmsnorm-with-the-serial-result) | llama.cpp, LLVM | Guarded nonnegative sums | 4.705–5.088× over tiles on captured calls, parity with handwritten guard | Short rows and frequent replay lose | Captured calls replayed outside the model |
-| 4 | [NVFP4 packed and grouped dots](#nvfp4-expert-dots) | llama.cpp, SGLang | Scale arithmetic | 1.878–1.901× over first raw VNNI kernel on reused weights | No packed vs grouped pairing, packing cost | Hot weights, no model invocation |
-| 5 | [Reciprocal of a rounded root](#reciprocal-of-a-rounded-square-root) | LLVM, GCC, XLA | Bounded estimate correction | Hot pass 1.232–1.384× against Clang over two sessions | Force and short rows lose | No caller measured |
-| 6 | [Q4 column layout](#q4-weights-interleaved-for-16-dot-products) | llama.cpp, SGLang | Fusion guard and standalone tiles | Prefill 1.339–1.343× over own rows, decode near parity | No llama.cpp comparison | Loading and packing excluded. At fixed layout, fusion gives 1.024–1.036× prefill and 0.992–0.998× decode |
-| 7 | [Directly rounded reciprocal root](#reciprocal-square-root-rounded-once) | Math libraries, Triton | Widening and conditional corrections | 0.939–0.952× at 16 lanes and 1.153–1.159× at eight against reduced kernel | Seed qualification, unmatched CUDA domains | No caller measured |
-| 8 | [Vector exponential](#vector-exponential-with-correct-rounding) | Math libraries, XLA | All words tested | 1.701–1.862× over narrowed glibc, parity with alternative table | Library contract and comparisons | No caller measured |
-| 9 | [NMS threshold arithmetic](#non-maximum-suppression) | torchvision | Ordered list under scan premises | 1.328–1.354× for floor and guarded FMA with the same scan and sort shortcut | No practical detector gain | Detector ratio 1.00007–1.00079× |
-| 10 | [Masked shuffle to one permute](byte-lookup.md) | LLVM | Defined bytes | 1.038–1.052× over Clang, parity with intrinsics | Unresolved drift | No caller measured |
-| 11 | [Greedy output bounds](#selective-recomputation-in-a-greedy-output-layer) | SGLang | Discard rule | DP4A faster for one query, takes about nine times as long as integer cuBLAS for 16 | Both arms prune, primary batch loses | Projection comparison only. A [different index study](index-search.md#what-the-saved-runs-tell-us) got 62/62 winners with 0/62 vectors enclosed |
+| 1 | [Uniform filtering of independent lines](ndimage-linked.md) | SciPy | Buffer model, decoded Clang helper, sampled caller | Beat stock and lost to the earlier patch on every main scene | Short lines, copy cost, hidden overlap | Complete SSIM on both images and thresholding with labeling beat all stock builds |
+| 2 | [Fold `sqrt(x) < c`, `x/y > 1`](#comparisons-of-a-square-root-or-a-quotient) | LLVM, GCC | Boolean results | Against LLVM at 2,048 elements, literal 3.000–3.416× over two sessions and quotient 2.260–2.291× | Short quotient samples, BF16 freeze, cost rule | Literal root falls to 0.983–0.994× on the repeated stream |
+| 3 | [Correct BF16 FMA lowering](#correct-bf16-fused-multiply-add) | LLVM | All triples in the model | Packed pass loses to handwritten two-FMA code in both sessions | Existing proposal, one-lane loads, other targets | No caller measured |
+| 4 | [Parallel RMSNorm, serial result](#rmsnorm-with-the-serial-result) | llama.cpp, LLVM | Guarded nonnegative sums | 4.705–5.088× over tiles on captured calls, parity with handwritten guard | Short rows and frequent replay lose | Captured calls replayed outside the model |
+| 5 | [NVFP4 packed and grouped dots](#nvfp4-expert-dots) | llama.cpp, SGLang | Scale arithmetic | 1.878–1.901× over first raw VNNI kernel on reused weights | No packed vs grouped pairing, packing cost | Hot weights, no model invocation |
+| 6 | [Reciprocal of a rounded root](#reciprocal-of-a-rounded-square-root) | LLVM, GCC, XLA | Bounded estimate correction | Hot pass 1.232–1.384× against Clang over two sessions | Force and short rows lose | No caller measured |
+| 7 | [Q4 column layout](#q4-weights-interleaved-for-16-dot-products) | llama.cpp, SGLang | Fusion guard and standalone tiles | Prefill 1.339–1.343× over own rows, decode near parity | No llama.cpp comparison | Loading and packing excluded. At fixed layout, fusion gives 1.024–1.036× prefill and 0.992–0.998× decode |
+| 8 | [Directly rounded reciprocal root](#reciprocal-square-root-rounded-once) | Math libraries, Triton | Widening and conditional corrections | 0.939–0.952× at 16 lanes and 1.153–1.159× at eight against reduced kernel | Seed qualification, unmatched CUDA domains | No caller measured |
+| 9 | [Vector exponential](#vector-exponential-with-correct-rounding) | Math libraries, XLA | All words tested | 1.701–1.862× over narrowed glibc, parity with alternative table | Library contract and comparisons | No caller measured |
+| 10 | [NMS threshold arithmetic](#non-maximum-suppression) | torchvision | Ordered list under scan premises | 1.328–1.354× for floor and guarded FMA with the same scan and sort shortcut | No practical detector gain | Detector ratio 1.00007–1.00079× |
+| 11 | [Masked shuffle to one permute](byte-lookup.md) | LLVM | Defined bytes | 1.038–1.052× over Clang, parity with intrinsics | Unresolved drift | No caller measured |
+| 12 | [Greedy output bounds](#selective-recomputation-in-a-greedy-output-layer) | SGLang | Discard rule | DP4A faster for one query, takes about nine times as long as integer cuBLAS for 16 | Both arms prune, primary batch loses | Projection comparison only. A [different index study](index-search.md#what-the-saved-runs-tell-us) got 62/62 winners with 0/62 vectors enclosed |
+| 13 | [Selective repair of BF16 conversion](bf16-masked.md) | ggml, CPU runtimes | Decoded function and post-probe read bound | Beat every exact alternative only on the raw-word workload | Loses to the original on spread and all-ambiguous inputs | Checked row dispatch, no model measured |

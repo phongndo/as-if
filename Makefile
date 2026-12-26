@@ -116,11 +116,11 @@ evidence-vision:
 	python3 -BO benchmarks/line_codes.py
 	python3 -BO benchmarks/line_recovery.py
 	python3 -BO benchmarks/ndimage_refusal.py
-	python3 -BO benchmarks/ndimage_linked_evidence.py
+	python3 -BO benchmarks/study_tables.py filters
 
 evidence-bf16:
 	python3 -B benchmarks/bfone_evidence.py
-	python3 -BO benchmarks/row_evidence.py
+	python3 -BO benchmarks/study_tables.py bf16
 
 evidence-inference:
 	python3 -BO tests/inference/head_query_records.py

@@ -5,6 +5,14 @@
 [Tests](../tests/ndimage_lines.py) ·
 [Plan](../benchmarks/ndimage-lines-plan.md)
 
+**Scope of this earlier patch.** [Two mappings of a file](line-visibility.md)
+give a counterexample to preserving the release wheel's output on every
+overlapping input. The addresses are disjoint but the writes can change
+later reads. The [follow-up study](ndimage-linked.md) checks a narrower
+uniform-filter caller and tests its use in complete application calls.
+The [identification experiment](line-queries.md) asks how many tests can
+distinguish changes in buffering.
+
 `gaussian_filter`, `uniform_filter` and `spline_filter` of SciPy can filter 16 neighbouring lines of an image at once and return the same bits, except which of two
 different NaNs is kept. That holds in the [tests](#tests) on x86-64
 with SciPy's `c17` compiler mode. Switching GCC to `gnu17` on x86-64-v3

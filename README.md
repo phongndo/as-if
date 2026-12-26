@@ -11,14 +11,16 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 
 [Method](docs/methodology.md) · [Studies](docs/README.md) · [Worked reviews](docs/research.md) · [Claim register](docs/claim-register.md) · [Run guide](docs/running.md)
 
-## One question across five studies
+## One question across seven studies
 
 | What the caller observes | What might be unnecessary | Where to start |
 | --- | --- | --- |
 | A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |
+| The BF16 words left in memory | Reading the source again after conversion | [Which lanes must be read twice?](docs/bf16-masked.md) |
 | A decision about a serial sum | Replaying the additions in order | [When can parallel work settle a threshold?](docs/observed-mean.md) |
 | The result of two loop iterations | Keeping a choice fixed across uses | [When can a compiler split one choice?](docs/choice-sharing.md) |
 | The first maximum of rounded probabilities | Computing a whole softmax | [Can normalization change the winner?](docs/softmax-index.md) |
+| The pixels left by an overlapping image filter | Preserving the original buffering schedule | [Which changes can a test detect?](docs/line-visibility.md) |
 | The winning vocabulary index | Computing every score | [Which rows must an exact decoder read?](docs/index-search.md) |
 
 The [Lean definitions](AsIf/Semantics/Observation.lean) express what it
@@ -42,7 +44,7 @@ checkers themselves.
 
 To follow a result into a real system, trace a [linked executable](docs/machine-code.md),
 inspect a [compiler rewrite](docs/ordered-llvm.md) or examine a
-[library optimization](docs/ndimage-lines.md). The
+[library optimization](docs/ndimage-linked.md). The
 [verification guide](VERIFICATION.md) separates proofs about a model
 from evidence about the path a benchmark executed. The
 [optimization portfolio](docs/optimization-portfolio.md) compares candidates

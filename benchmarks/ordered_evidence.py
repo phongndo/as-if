@@ -134,7 +134,7 @@ def current(files, objects):
             and path != "llvm/targets.mk"
         ):
             require(
-                digest(ref.measured_header(path, Path(path).read_bytes())) == sha,
+                digest(ref.measured_source(path, Path(path).read_bytes())) == sha,
                 f"historical source differs {path}",
             )
     if objects:
@@ -204,7 +204,7 @@ def main():
         return
     regenerate(args.full)
     print(
-        "Ordered compiler timings checked against archived inputs and replay compiler sources in both link orders"
+        "Ordered compiler timings checked against archived inputs, restored UTC driver and replay compiler sources in both link orders"
     )
     if args.full:
         print("Compiler trial CPU captures matched the integer oracle")

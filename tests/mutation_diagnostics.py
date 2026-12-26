@@ -96,6 +96,36 @@ expect(
 )
 expect(
     "observation-oracles",
+    "line-right-edge",
+    r"ValueError: failed to recover embedded intervals",
+)
+expect(
+    "observation-oracles",
+    "line-target",
+    r"ValueError: ambiguous target probe",
+)
+expect(
+    "observation-oracles",
+    "line-optimist",
+    r"ValueError: adaptive n=3 m=2 d=1 p=0 b=0 left=1",
+)
+expect(
+    "observation-oracles",
+    "line-anchor",
+    r"ValueError: residual n=4 m=2 d=1 mask=2 answer=2 p=0 left=2",
+)
+expect(
+    "observation-oracles",
+    "line-early",
+    r"ValueError: collision with early advice",
+)
+expect(
+    "evidence-vision",
+    "line-continuation",
+    r"ValueError: wrong continuation cost",
+)
+expect(
+    "observation-oracles",
     "choice-pairs",
     r"ValueError: wrong split \(.*\) \(0, 0, 1\)",
 )

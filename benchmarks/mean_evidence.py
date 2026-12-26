@@ -7,6 +7,7 @@ from pathlib import Path
 
 import paired_evidence
 import record
+from driver_history import before_utc_change
 from record import digest, require
 
 ROOT = Path(__file__).with_name("evidence")
@@ -118,6 +119,10 @@ def measured_header(path, data):
     return data
 
 
+def measured_source(path, data):
+    return measured_header(path, before_utc_change(path, data))
+
+
 def measured_bytes(path, data):
     # The benchmark revision staged the checked header with cp. Recreate
     # exactly that line for the archive digest after the read-only fix.
@@ -128,7 +133,7 @@ def measured_bytes(path, data):
             b'\tcp "$(GGML_INCLUDE)/ggml.h" build/mean-abi/ggml.h\n',
             1,
         )
-    return measured_header(path, data)
+    return measured_source(path, data)
 
 
 def verify_objects(manifest, rebuilt):
@@ -221,7 +226,7 @@ def main():
         return
     regenerate(args.full, pins())
     print(
-        "RMSNorm timings matched sources modulo staging and the x87 exclusion, schedules, synthetic replay and both link orders"
+        "RMSNorm timings matched sources after restoring staging, UTC reads and pre-x87-check header, schedules, synthetic replay and both link orders"
     )
     if args.objects:
         print("RMSNorm rebuilt objects and linked timers matched the recorded bytes")

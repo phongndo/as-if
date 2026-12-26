@@ -176,7 +176,10 @@ def invented(world):
     gmtime = trial.time.gmtime
     clock = SimpleNamespace(
         monotonic_ns=lambda: world.now,
-        gmtime=lambda: gmtime(world.now // 10**9),
+        time_ns=lambda: world.now,
+        gmtime=lambda seconds=None: gmtime(
+            world.now // 10**9 if seconds is None else seconds
+        ),
         strftime=trial.time.strftime,
     )
     own = SimpleNamespace(
