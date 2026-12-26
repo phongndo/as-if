@@ -25,9 +25,8 @@ FILES = (
     "kernels/aarch64/math_core_neon.h",
     "kernels/metal/asif_math_core_cr.metal",
 )
-FLAGS = (
-    "clang -O2 -std=c11 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-lto"
-)
+DRIVER = "xcrun --sdk macosx clang"
+FLAGS = f"{DRIVER} -O2 -std=c11 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-lto"
 COMPILE = (
     f"{FLAGS} -c tests/oracle/candidate.c -o scalar.o",
     (
@@ -74,8 +73,8 @@ def capture(directory, revision):
         "revision": revision,
         "commands": [*COMPILE, *RUN],
         "sources": files,
-        "compiler": info("clang", "--version"),
-        "sdk": info("xcrun", "--show-sdk-version"),
+        "compiler": info(*DRIVER.split(), "--version"),
+        "sdk": info("xcrun", "--sdk", "macosx", "--show-sdk-version"),
         "os": info("sw_vers", "-productVersion"),
         "build": info("sw_vers", "-buildVersion"),
         "cpu": info("sysctl", "-n", "machdep.cpu.brand_string"),
