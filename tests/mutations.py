@@ -844,11 +844,18 @@ DEFECTS = [
         "0x3b429d37u, 0x3f804385u",
         "0x3b429d37u, 0x3f804386u",
     ),
-    # Wrong on 4 of 2^32 inputs, so the sampled test passes. The record check
-    # rejects any change until the exhaustive sweep, which finds them, is rerun.
+    # The fixed sample misses all four inputs. The first check detects a
+    # stale archive. The second must actually produce the four wrong words.
     Defect(
         "vector-coefficient",
         "oracle-coverage",
+        "kernels/x86_64/math_core_avx512.h",
+        "0x3d690c3du",
+        "0x3d6d0c3du",
+    ),
+    Defect(
+        "atanh-packets",
+        "oracle-vector-regression",
         "kernels/x86_64/math_core_avx512.h",
         "0x3d690c3du",
         "0x3d6d0c3du",

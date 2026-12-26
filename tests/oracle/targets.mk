@@ -128,6 +128,7 @@ oracle-scalar-regression: build/oracle-exp2-row build/oracle-scalar
 
 oracle-vector-regression: build/oracle-avx512
 	python3 -BO $(ORACLE)/regression.py build/oracle-avx512 --lanes 16
+	python3 -BO $(ORACLE)/vector_fault.py --check-driver build/oracle-avx512
 
 oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors
@@ -197,6 +198,8 @@ oracle-coverage:
 	python3 -BO $(ORACLE)/crosscheck.py --archived
 	python3 -B $(ORACLE)/vector_record.py
 	python3 -B $(ORACLE)/ports_record.py
+	python3 -BO benchmarks/unit.py --suite vector_fault
+	python3 -BO $(ORACLE)/vector_fault.py
 	python3 -BO benchmarks/unit.py --suite second_record
 	python3 -BO $(ORACLE)/second_record.py
 	python3 -BO benchmarks/unit.py --suite norm_record

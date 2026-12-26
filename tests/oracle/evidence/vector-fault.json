@@ -1,0 +1,244 @@
+{
+ "host": {
+  "platform": "Linux x86_64",
+  "threads": 6,
+  "revision": "a78eeb4b5c47a723ada2982be94ece627fdc6fde",
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "compiler": "clang version 23.1.5",
+  "flint": "3.6.0",
+  "flint_flags": [
+   "-I/nix/store/51yyms3bvv3flxcj2fl19y9lq6jm0yv2-flint-3.6.0/include",
+   "-I/nix/store/sm1kd9fm3i78kml51vylmnd084gxa274-mpfr-4.2.2-dev/include",
+   "-I/nix/store/haw1m5w02mq8kfk0x0fxwl9jmr511ws0-gmp-with-cxx-6.3.0-dev/include",
+   "-L/nix/store/51yyms3bvv3flxcj2fl19y9lq6jm0yv2-flint-3.6.0/lib",
+   "-L/nix/store/n6h9k471zk6vg5vspm9m1lvn7vpxkx63-mpfr-4.2.2/lib",
+   "-L/nix/store/kyjdiyq25c7qpahmc4iz8j92vxm3920m-gmp-with-cxx-6.3.0/lib",
+   "-lflint",
+   "-lgmp",
+   "-lmpfr",
+   "-lgmp"
+  ],
+  "date": "2026-12-26"
+ },
+ "binaries": {
+  "candidate.o": "c451b5fbf8b1944c8b70fccdcb3dde745e31fe2269a7e2142562668718d1f525",
+  "oracle": "d4012bb6cf239b4e5ad2679ababb0768b8be63022e86e774556561d225a26a6c",
+  "clean/build/oracle-avx512": "1b7c7813372e990b19d7c5a3b396cbad2e0da9110799878568b50031b3a04230",
+  "clean/vector-sweep": "7780384b4d6bad49d7b3d2a7212c1ed6e3e8ce6458200dff7ac7dbe7b159e5c8",
+  "edited/build/oracle-avx512": "4c3a27081db7a3946187c2aa7cf6e880d41ad8e7a7b1f7c5566bab528621b084",
+  "edited/vector-sweep": "7f602d5f986a46d1ef64d65fe64d439d6dfa0fb635f4dba4c70ca864ba80d61a"
+ },
+ "commands": {
+  "candidate": [
+   "clang",
+   "-std=c11",
+   "-O2",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-fno-fast-math",
+   "-ffp-contract=off",
+   "-fno-lto",
+   "-mfma",
+   "-c",
+   "tests/oracle/candidate.c",
+   "-o",
+   "candidate.o"
+  ],
+  "oracle": [
+   "clang++",
+   "-std=c++20",
+   "-O2",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-fno-fast-math",
+   "-ffp-contract=off",
+   "-fno-lto",
+   "tests/oracle/check.cpp",
+   "candidate.o",
+   "-I/nix/store/51yyms3bvv3flxcj2fl19y9lq6jm0yv2-flint-3.6.0/include",
+   "-I/nix/store/sm1kd9fm3i78kml51vylmnd084gxa274-mpfr-4.2.2-dev/include",
+   "-I/nix/store/haw1m5w02mq8kfk0x0fxwl9jmr511ws0-gmp-with-cxx-6.3.0-dev/include",
+   "-L/nix/store/51yyms3bvv3flxcj2fl19y9lq6jm0yv2-flint-3.6.0/lib",
+   "-L/nix/store/n6h9k471zk6vg5vspm9m1lvn7vpxkx63-mpfr-4.2.2/lib",
+   "-L/nix/store/kyjdiyq25c7qpahmc4iz8j92vxm3920m-gmp-with-cxx-6.3.0/lib",
+   "-lflint",
+   "-lgmp",
+   "-lmpfr",
+   "-lgmp",
+   "-lm",
+   "-o",
+   "oracle"
+  ],
+  "cases": [
+   "python3",
+   "-B",
+   "tests/oracle/cases.py"
+  ],
+  "vectors": [
+   "./oracle",
+   "--vectors"
+  ],
+  "scalar": [
+   "./oracle",
+   "--dump"
+  ],
+  "simd": [
+   "clang",
+   "-std=c11",
+   "-O2",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-fno-fast-math",
+   "-ffp-contract=off",
+   "-fno-lto",
+   "-march=x86-64-v4",
+   "tests/oracle/simd.c",
+   "-lm",
+   "-o",
+   "build/oracle-avx512"
+  ],
+  "driver": [
+   "clang",
+   "-std=c11",
+   "-O2",
+   "-Wall",
+   "-Wextra",
+   "-Werror",
+   "-fno-fast-math",
+   "-ffp-contract=off",
+   "-fno-lto",
+   "-march=x86-64-v4",
+   "-pthread",
+   "tests/oracle/vector_sweep.c",
+   "candidate.o",
+   "-lm",
+   "-o",
+   "vector-sweep"
+  ],
+  "sample": [
+   "build/oracle-avx512"
+  ],
+  "historical": [
+   "python3",
+   "-BO",
+   "tests/oracle/regression.py",
+   "build/oracle-avx512",
+   "--lanes",
+   "16"
+  ],
+  "check": [
+   "python3",
+   "-BO",
+   "tests/oracle/vector_fault.py",
+   "--check-driver",
+   "build/oracle-avx512"
+  ],
+  "sweep": [
+   "./vector-sweep",
+   "6",
+   "atanhf"
+  ]
+ },
+ "sources": {
+  "kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c",
+  "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe",
+  "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719",
+  "tests/sweep_threads.h": "0cb912af64119a9da40704dccfa647e929caeaf806253fa19817708576b50bc9",
+  "tests/oracle/sweep_record.py": "420485c1ef31b166be1cb2fd28e213b56a52b3e4db3ee02afac130062779a570",
+  "kernels/x86_64/math_core_avx512.h": "bb0dd57909ca458a8aa9cf53030235864e8fa03357e51907e9922a1b4f8c3c6a",
+  "tests/oracle/vector_sweep.c": "875e876a51cfbb76d155476fa778c643a28a2352d6c9ae618ee7eeb82a490b8d",
+  "tests/oracle/vector_record.py": "50f2e80e95d170858403dc04528a516cb6d63a35175c0aec836ed1175cc72ea0",
+  "tests/oracle/evidence/ports-full.json": "1573b6b25f4fc054816a598eb9495ac152508a1d4f5c2da0c487ba941f7f87e1",
+  "tests/oracle/vector_fault.py": "b665dd8031b82c12868eb014894f0400e35f3059977b45d3531a871ecd8a7370",
+  "tests/oracle/simd.c": "bd2f5063ceb116b3041a422fbacc02e23e8ef624a52a083caa0895b7d7c242d7",
+  "tests/oracle/vectors.h": "82ee294b11cf704a492d72649cf03df3c12a68788b71049fbde2d0e7dda335b8",
+  "tests/oracle/cases.py": "716551c7447f728981de79a44783700002add35924090e6bd3a62a25b7847980",
+  "tests/oracle/ports_run.py": "ad1362ed3e3214d34498abfe7e9951a2bc6ea2c2e300087fb61617b7f13da3cc",
+  "tests/oracle/check.cpp": "2bd5d4126410d1368a0e0e3389cab6a8b754b7361b12d30cff2aa6e4d3a21508",
+  "tests/oracle/domain.h": "ff2196fa13b9d796178fa93ff8829872d5b62eccca3a94f2f707200d7f2dde1f",
+  "tests/oracle/reference.h": "b20c78769ccbe8e1e82a6bfd0d8fe2a5a6b135cba8f50502d6defff44047f0d7",
+  "tests/oracle/ball.h": "5ee8a6670c71773092eb4550b0890fe5915d42a14263addb929f5d7f4913136a",
+  "tests/oracle/regression.py": "b7fec0883deaf15ab7236d3de55d65abd33fd5bdd5bbc4f65714b01dba8cf3ce",
+  "tests/oracle/regression.vectors": "4ddb90c4930d229f5ca16451bec15c651e04915248672f44aeb97c193c63a0c5",
+  "tests/oracle/evidence/75a79f76.txt": "fcda210e891a565c288b35e57f015b781ee6e4ff960a23cb7ea25c5e25a46395",
+  "tests/oracle/evidence/tails-7804b6f1.txt": "ee6f4fbb3b3e3d5dda22557b1f24fbff7da1cd69b49a6d671c6479defc1b7c3b",
+  "tests/oracle/evidence/atanf-c0cf3c0f.txt.gz": "51628f76e8e27496489815dbc8e48c8e8f6bbe8a94326f1666e9a039b263624f",
+  "tests/oracle/evidence/cosf-4b93645a.txt.gz": "3c33415baff108480212957c5b23eecd1f281f0498cfaed0be33ed4396d9d8ad",
+  "tests/oracle/evidence/erfcinvf-958441d8.txt.gz": "b028d6bde1f77bd8c63246ede7a1861ebf1a1554dd271156b1ef6cd2182ace4b",
+  "tests/oracle/evidence/exp2f-961119af.txt.gz": "80e9c013819fe58af76d929d673068747c25f0ec327bb2418cc0de3327d1a623",
+  "tests/oracle/evidence/logf-b9a4ae7f.txt.gz": "3fb7183778eb2dd0d20fb066612d4594406014a8451bcff190e0964607213cbf",
+  "tests/oracle/evidence/sinf-4b93645a.txt.gz": "707a0b5d8785a58e67d4ee0110ae98dcbc974edd010f7a78750ecd6c58f7ca75"
+ },
+ "inputs": "f2f0998eb672fa03501a5bbacff0edaf2b9c8910f84c385523cfd5a26539440e",
+ "sample_atanhf": 1686,
+ "vectors": "bf321cd7e7ea18ffc2dc7462f8f9f35ee05bef6825825c184d50716ac7bf4a79",
+ "scalar": {
+  "status": 0,
+  "stdout": "atanhf 3e68ae50 got=3e6cd079 want=3e6cd079 precision=96 match\natanhf 3e6f8d79 got=3e74126d want=3e74126d precision=96 match\natanhf be68ae50 got=be6cd079 want=be6cd079 precision=96 match\natanhf be6f8d79 got=be74126d want=be74126d precision=96 match\nchecked=4 wrong=0 unresolved=0 refined=0 signaling_outputs=0\n",
+  "stderr": ""
+ },
+ "packets": "fb2a3e1508616eb45409265c5d066db63b4b2ae6466b97acfa4a0d2aa2ee0119",
+ "clean": {
+  "sample": {
+   "status": 0,
+   "stdout": "binary32 lanes=16\nchecked=182140 wrong=0 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "historical": {
+   "status": 0,
+   "stdout": "binary32 lanes=16\nchecked=188 wrong=0 signaling_outputs=0\nHistorical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "packets": {
+   "status": 0,
+   "stdout": "binary32 lanes=16\nchecked=252 wrong=0 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "check": {
+   "status": 0,
+   "stdout": "AVX-512 atanhf packets=4 words=64 wrong=0 planted=1\n",
+   "stderr": ""
+  },
+  "sweep": {
+   "status": 0,
+   "stdout": "atanhf avx512 all threads=6 lanes=16 inputs=4294967296 wrong=0\n",
+   "stderr": ""
+  }
+ },
+ "edit": [
+  "kernels/x86_64/math_core_avx512.h",
+  "0x3d690c3du",
+  "0x3d6d0c3du",
+  "e93bab71241270f8c040f92389491f1296ee247bc4241b7215af63735f802f67"
+ ],
+ "edited": {
+  "sample": {
+   "status": 0,
+   "stdout": "binary32 lanes=16\nchecked=182140 wrong=0 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "historical": {
+   "status": 0,
+   "stdout": "binary32 lanes=16\nchecked=188 wrong=0 signaling_outputs=0\nHistorical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "packets": {
+   "status": 1,
+   "stdout": "binary32 lanes=16\natanhf 3e68ae50 got=3e6cd07a want=3e6cd079\natanhf 3e6f8d79 got=3e74126e want=3e74126d\natanhf be68ae50 got=be6cd07a want=be6cd079\natanhf be6f8d79 got=be74126e want=be74126d\natanhf wrong=4\nchecked=252 wrong=4 signaling_outputs=0\n",
+   "stderr": ""
+  },
+  "check": {
+   "status": 1,
+   "stdout": "",
+   "stderr": "AVX-512 atanhf coefficient fault\nbinary32 lanes=16\natanhf 3e68ae50 got=3e6cd07a want=3e6cd079\natanhf 3e6f8d79 got=3e74126e want=3e74126d\natanhf be68ae50 got=be6cd07a want=be6cd079\natanhf be6f8d79 got=be74126e want=be74126d\natanhf wrong=4\nchecked=252 wrong=4 signaling_outputs=0\n"
+  },
+  "sweep": {
+   "status": 1,
+   "stdout": "atanhf avx512 all threads=6 lanes=16 inputs=4294967296 wrong=4\n",
+   "stderr": "atanhf x=3e6f8d79 vector=3e74126e scalar=3e74126d\natanhf x=3e68ae50 vector=3e6cd07a scalar=3e6cd079\natanhf x=be68ae50 vector=be6cd07a scalar=be6cd079\natanhf x=be6f8d79 vector=be74126e scalar=be74126d\n"
+  }
+ }
+}

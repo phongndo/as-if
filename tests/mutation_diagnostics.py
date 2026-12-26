@@ -359,6 +359,11 @@ expect(
     r"ValueError: rerun the exhaustive AVX-512 sweep for \['kernels/x86_64/math_core_avx512\.h'\] with --sweep THREADS",
 )
 expect(
+    "oracle-vector-regression",
+    "atanh-packets",
+    r"AVX-512 atanhf coefficient fault",
+)
+expect(
     "llvm-lowering",
     "bf16-freeze",
     r"ValueError: as-if(?:-cuts|-divide)? changed a BF16 load",

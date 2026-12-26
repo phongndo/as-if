@@ -849,3 +849,55 @@ The original 188-row invocation still reports zero errors. The expanded
 one fails, for example `3b429d37` returned `3f804384` instead of
 `3f804385`. The digest protects this particular placement. SIMD entry
 points may dispatch some lanes to the scalar algorithm.
+
+## Four errors missed by two test suites
+
+What does a clean sample tell us about the polynomial inside `atanhf`?
+Change the AVX-512 coefficient `3d690c3d` to `3d6d0c3d` once in a private
+copy of [the header](../kernels/x86_64/math_core_avx512.h). The [capture](../tests/oracle/evidence/vector-fault.json)
+uses the same scalar object and the same driver sources for clean and edited
+builds. The full sweep fed groups of 16 consecutive words to the entry
+point on a Ryzen 9 9950X. These are faults planted in this project.
+
+| [Input set](../tests/oracle/vector_fault.py) | Clean mismatches | Edited mismatches |
+| --- | ---: | ---: |
+| 188 historical cases and 99,264 panel elements across functions | 0 | 0 |
+| 182,140 generated cases across functions, including 1,686 for `atanhf` | 0 | 0 |
+| All $2^{32}$ words for `atanhf` | 0 | 4 |
+| The historical cases with four extra packets of 16 words each | 0 | 4 |
+
+Here are all the mismatches from the [AVX-512 run](../tests/oracle/evidence/vector-fault.json).
+The [NEON control](../tests/oracle/evidence/ports-full.json) produced the
+same triples. Both vector kernels implement closely related formulas.
+Agreement between them cannot decide which answer is right.
+
+| Input | Edited result | Reference |
+| --- | --- | --- |
+| `3e68ae50` | `3e6cd07a` | `3e6cd079` |
+| `3e6f8d79` | `3e74126e` | `3e74126d` |
+| `be68ae50` | `be6cd07a` | `be6cd079` |
+| `be6f8d79` | `be74126e` | `be74126d` |
+
+The [sweep](../tests/oracle/vector_sweep.c) checks each finite word
+against [the scalar object](../tests/oracle/candidate.c). Quiet NaNs may
+differ in sign and payload. It counts every error but prints just the first
+one per worker. The four failing 65,536-word chunks have different indices
+modulo six. Using six workers therefore lets us compare the complete set
+of diagnostics. The clean comparison and [FLINT reference](../tests/oracle/check.cpp)
+agree at the four inputs.
+
+We can check the expected words independently. For $x$ the magnitude
+of an input in these packets, sum $x^k/k$ for odd $k$ through 23. The
+omitted positive tail is at most $x^{25}/(25(1-x^2))$. Both rational
+endpoints round to the same binary32 word on all 64 inputs. Restore the
+sign by odd symmetry. This [calculation](../tests/oracle/vector_fault.py)
+uses the spacing in the single binade containing these answers. Its
+range checks rule out applying that shortcut across a binade boundary.
+
+The packet test retains each witness in the same lane with the same
+neighboring words. It also changes one expected answer and requires
+that exact mismatch. The [reader tests](../tests/oracle/test_vector_fault.py)
+try missing, duplicated and misreported errors. The [two source
+mutations](../tests/mutations.py) ask different questions. `vector-coefficient`
+requires the archive checker to flag stale evidence. `atanh-packets` must
+observe the four wrong results in a new binary. See the [run guide](running.md#independent-math-reference).
