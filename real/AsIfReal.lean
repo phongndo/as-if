@@ -16,6 +16,8 @@ import AsIfReal.GuardPositive
 import AsIfReal.ShiftQuestions
 import AsIfReal.ShiftLayer
 import AsIfReal.ShiftMean
+import AsIfReal.VectorPolicy
+import AsIfReal.VectorPolicyCount
 import AsIfReal.Checked32
 import AsIfReal.ProbeTransfer
 import AsIfReal.FloorSum
@@ -33,6 +35,8 @@ import AsIfReal.WindowPrecision
 import AsIfReal.TrigClass
 import AsIfReal.TrigProbes
 import AsIfReal.ReductionProbes
+import AsIfReal.ReductionEncoding
+import AsIfReal.FixedPadding
 import AsIfReal.CbrtSource
 import AsIfReal.CbrtDefined
 import AsIfReal.BesselGuard

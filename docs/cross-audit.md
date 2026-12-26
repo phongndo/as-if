@@ -44,7 +44,7 @@ and `0`. Traps and sticky flags were not compared.
 
 ## Which lanes exist?
 
-The [RVV specification §30.1.6.3](https://docs.riscv.org/reference/isa/v20260120/unpriv/v-st-ext.html)
+The [RVV specification §30.1.6.3](https://docs.riscv.org/reference/isa/v20260120/unpriv/v-st-ext.html#constraints-on-setting-vl)
 permits any deterministic choice from `ceil(n/2)` through `m` for
 `m < n < 2m`, where `m` is VLMAX. Below or at `m` the answer is `n`.
 At or above `2m` it is `m`. The [Lean step](../AsIf/RISCV/ISA.lean)
@@ -60,7 +60,9 @@ valid lengths with `rvv_vl_half_avl` off and on.
 | 512 | 16 | 17 | 16 | 9 |
 
 A single-step leaf that returns nothing does not tell its caller how many
-elements it processed. The caller must keep the request at or below VLMAX.
+elements it processed. A caller can keep the request at or below VLMAX or
+independently obtain the length for the same request and VLMAX on the same
+implementation.
 The norm comparison returns the processed length. Its caller must advance by
 that value and ignore padding bits in the last mask byte.
 
@@ -96,8 +98,11 @@ theorems for [TwoSum](../AsIf/Optimizations/TwoSumExecution.lean) and
 [TwoProd](../AsIf/Optimizations/TwoProdExecution.lean) use it to cover
 every legal length. Neither function reports the length it selected.
 
-Do not infer this extension for other leaves from the emulator. The QEMU
-suite runs the original code under both policies. Its [norm probe](../tests/cross/leaves.c)
-checks the masks up to the returned length. A different positive length
-with internally consistent masks could pass that comparison. The separate
-`vl.c` experiment checks lengths and stores for the first RMSNorm pass.
+The QEMU runs do not extend those theorems to other leaves. We reproduced
+[a false pass](multi-arch.md#four-changes-the-old-driver-missed) by
+returning one after computing all active masks. The current
+[norm probe](../tests/cross/leaves.c) reports the lengths for comparison
+with a [host prediction](../tests/cross/vl_policy.py). The separate
+[`vl.c` experiment](../tests/cross/vl.c) checks lengths and stores for
+the first RMSNorm pass. The [policy study](vector-policy.md) asks how
+many length responses suffice if the configuration is hidden.
