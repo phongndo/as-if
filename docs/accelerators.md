@@ -8,6 +8,13 @@ the [inference](inference-audit.md), [training](training-audit.md) and
 [XLA](xla-sorts.md) and [cuDF](cudf-sorts.md). Their builds, workloads
 and baselines are specific to those studies.
 
+The [raw NaN experiment](nan-messages.md#tesla-t4-and-its-x86-host)
+has a separate [T4 record](../tests/oracle/evidence/nan-words-t4.txt)
+and [offline reader](../tests/oracle/cuda_words.py). It compares host
+and device return words, including payload and sign. Its full input
+coverage applies only to `logf` and `sinf`. See the [run guide](running.md#independent-math-reference)
+for the distinction between direct comparisons and normalized digests.
+
 ## What is in the local archive
 
 Four older reports are kept in the ignored `.local/evidence/` directory and are

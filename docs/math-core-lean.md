@@ -31,9 +31,21 @@ The translation is trusted, so three checks guard it:
   with ties rounded down and `<` replaced by `<=` both passed.
   [`mutations.py`](../tests/mutations.py) keeps these two defects.
 
-Limits of the model: a NaN result is `0x7fc00000`, while C may keep a payload.
-Signed overflow wraps, while C leaves it undefined. A `while` loop is cut after 64
-steps.
+The model returns a fixed NaN word, `0x7fc00000`. The
+[GPU comparisons](nan-messages.md) show how much information is lost
+when all quiet NaNs count as equal. The model also wraps signed overflow
+and limits a `while` loop to 64 steps. Each difference needs its own check.
+
+For example, the [cube-root shift](math-core-cr.md#the-cube-root-shift)
+translated to a modular shift even when the C left operand was negative.
+The theorem below still held. The correction moves the unsigned
+conversion before the shift. It leaves the generated definition unchanged.
+The [translation tests](../tests/oracle/lean_core_run.py) now check the
+operation and function inventories and exercise `clzll` with a zero high
+half and nonzero low half. The [x86 experiment](scalar-words.md)
+compared an instrumented build with the candidate and with the
+mapped image on every input. Those comparisons exercise the actual
+builds. They cannot establish the translator's general soundness.
 
 ## What is proved for `cbrtf`
 

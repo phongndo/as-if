@@ -7,6 +7,9 @@ contract says which changes the caller can detect.
 | Question | Study | How to challenge the claim |
 | --- | --- | --- |
 | What must a producer retain? | [BF16 side information](bfone-message.md) | Merge two messages and demand the right word for both inputs |
+| What can the GPU word tell us? | [Exact NaN reconstruction](nan-messages.md) | Require the same encoder for sine and logarithm, then try positive infinity |
+| What if only a few words are NaNs? | [One message for a packet](nan-packets.md) | Remove one of the two zero-payload tags and compare the host answers |
+| What if public fields must be written early? | [Output deadlines](public-fields.md) | Keep the alphabet sizes and change when the first field is due |
 | Can a cheap conversion tell us what to reread? | [Masked BF16 repair](bf16-masked.md) | Preserve the output and move the single ambiguous word to another group |
 | Can a filter change its buffering? | [Observable read order](line-visibility.md) | Use two distinct views of one file with a one-row shift |
 | When should we decide what to test? | [Adaptive boundary queries](line-queries.md) | Make the extra information available only after choosing the tests |
@@ -81,6 +84,7 @@ include the remaining tests for each recipient.
 | [Staged inverse root](staged-root.md) | How to keep both roundings in `1/√x` without a division |
 | [Direct inverse root](direct-root.md) | How to round `1/√x` once |
 | [Staged against direct](rsqrt-cr.md) | How often the two differ |
+| [Raw scalar words](scalar-words.md) | Compare an oracle object, a diagnostic build and the loaded x86 image |
 | [Math functions](math-core-cr.md) | The 100 binary32 functions and their devices |
 | [Math proofs](math-core-lean.md) | What Lean proves about those functions, and how |
 | [Beyond 2³² inputs](math64-lean.md) | Which functions of two arguments or of a binary64 argument are proved correctly rounded |

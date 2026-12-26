@@ -11,11 +11,12 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 
 [Method](docs/methodology.md) · [Studies](docs/README.md) · [Worked reviews](docs/research.md) · [Claim register](docs/claim-register.md) · [Run guide](docs/running.md)
 
-## One question across seven studies
+## One question across eight studies
 
 | What the caller observes | What might be unnecessary | Where to start |
 | --- | --- | --- |
 | A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |
+| The exact word returned by a CPU call | Saving the input while a GPU runs | [How much of a NaN must survive?](docs/nan-messages.md) |
 | The BF16 words left in memory | Reading the source again after conversion | [Which lanes must be read twice?](docs/bf16-masked.md) |
 | A decision about a serial sum | Replaying the additions in order | [When can parallel work settle a threshold?](docs/observed-mean.md) |
 | The result of two loop iterations | Keeping a choice fixed across uses | [When can a compiler split one choice?](docs/choice-sharing.md) |
@@ -24,8 +25,8 @@ A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 | The winning vocabulary index | Computing every score | [Which rows must an exact decoder read?](docs/index-search.md) |
 
 The [Lean definitions](AsIf/Semantics/Observation.lean) express what it
-means for partial information to force an answer. The [worked proofs](AsIf/Observations.lean)
-and [independent checks](tests/observations) show how that question changes
+means for partial information to force an answer. The [worked proofs](AsIf/Observations.lean),
+[Mathlib studies](real/AsIfReal.lean) and [independent checks](tests/observations) show how that question changes
 when the scarce resource is storage, comparisons, shared choices or exact
 queries.
 

@@ -21,9 +21,11 @@ the C source, subject to the input conditions of each theorem.
   fast-math and with `-ffp-contract=off`.
 - **Environment.** Round-to-nearest-even and gradual underflow, on entry and
   throughout.
-- **Special values.** NaN input returns `x + x`, which is quiet. Tests compare
-  NaNs by class, so payloads are not specified. Values at infinities, poles and
-  signed zeros follow [the reference conventions](../tests/oracle/domain.h).
+- **Special values.** On a NaN input the required result is a quiet NaN.
+  Some paths propagate the argument. Others return a constant. The
+  [word experiment](nan-messages.md) measures sign and payload separately
+  under a stronger contract. Values at infinities, poles and signed zeros
+  follow [the reference conventions](../tests/oracle/domain.h).
 - **Not covered.** Exception flags, `errno`, traps, and every other rounding
   mode.
 
@@ -61,12 +63,41 @@ translated definitions. Changing a coefficient,
 an operation order or a compiler flag can create a hard input that no table
 contains.
 
+## The cube-root shift
+
+The [old scalar implementation](../tools/math32_history.py) converted
+to unsigned **after** shifting. For `cbrtf(0.5f)` the exponent calculation
+sets `q = 49`. The expression `(uint32_t)((q - 50) << 23)` first shifts
+signed −1. That is undefined under [C11 section 6.5.7 paragraph 4](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=113).
+The same issue arises at every nonzero magnitude below one. It covers
+$2(\texttt{0x3f800000}-1)=2{,}130{,}706{,}430$ input words. The
+[exponent count](../tests/oracle/cbrt_shift.py) checks the integer
+quotient for each possible exponent, including subnormals.
+
+The [corrected expression](../kernels/x86_64/math_core_cr.h) `((uint32_t)(q - 50) << 23)` does unsigned
+arithmetic. The [Metal implementation](../kernels/metal/asif_math_core_cr.metal)
+also converts first. The earlier [Lean translation](math-core-lean.md)
+already computed this modular result, which explains why a proof of
+the translated function missed the C defect.
+
+`make oracle-cbrt-shift` on Linux x86-64 reconstitutes the old header
+[from the exact edit](../tools/math32_history.py). It requires the
+old diagnostic at `0.5f` and no shift diagnostic on the corrected
+code. It checks both ends of exponent intervals, 1,108 words in all,
+by cubing exact rounding midpoints. A one-bit change to each answer
+must fail. The sanitizer probes use `-fno-wrapv` to keep the diagnostic
+visible. A separate build with the ledger flags reproduces the exact
+[old candidate object](../tests/oracle/evidence/revisions/builds.json).
+This transfers the measured outputs for that object while leaving other
+compiler versions and flags open.
+
 ## Evidence for the scalar code
 
 | Evidence | Covers | Limit |
 |---|---|---|
 | [Interval ledgers](../tests/oracle/evidence/full/index.tsv) | 100 functions, 2³² inputs each, zero wrong, zero unresolved | Clang 23.1.5, `-O2 -mfma -ffp-contract=off -fno-fast-math -fno-lto`, on z |
-| [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The header has not changed since |
+| [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The [shift correction](#the-cube-root-shift) reproduced that candidate object byte for byte |
+| [Direct word comparison](scalar-words.md) | The diagnostic build and mapped x86 image agreed with the scalar candidate on every word of all 100 unary functions and both `sincosf` outputs. Also tested coincident destinations. | The reader checks archived counts and sums. No conclusion about uninstrumented C hazards or other builds. |
 | [CORE-MATH comparison](../tests/oracle/core_math.py) | 36 shared functions, 2³² inputs each, zero mismatches | Nearest rounding only. Not run by CI |
 | [Second reference](../tests/oracle/evidence/second-full.json) | The other 64 functions, 2³² inputs each, zero mismatches, zero undecided | Written in this project. Margins are measured, not proved |
 | [Lean proofs](math-core-lean.md) | Definitions generated from the C source for all 100 functions | Input domains and exceptional cases depend on the theorem. Applying these proofs to C assumes the translation is faithful |
@@ -108,8 +139,8 @@ Matching source does not carry a result from one port to another.
 | Port | Contents | What checks it |
 |---|---|---|
 | [AVX-512](../kernels/x86_64/math_core_avx512.h) | 100 functions, 16 lanes. Difficult lanes call the scalar code | [A full sweep](../tests/oracle/evidence/avx512-full.json): all 100 functions equal the scalar code on all 2³² inputs, for one Clang 23.1.5 build on Zen 5. CI rejects a source change without a new sweep. It runs the fixed rows and 99,264 panel elements when the runner has AVX-512 |
-| [NEON](../kernels/aarch64/math_core_neon.h) | 100 functions, 4 lanes | [A full sweep](../tests/oracle/evidence/ports-full.json) on an Apple M4 Max: every lane equals the Arm scalar code, whose results have the digests of the x86-64 build |
-| [Metal](../kernels/metal/asif_math_core_cr.metal) | 100 functions | The same record: all 2³² results of each function have the x86-64 digest, on the M4 Max GPU in safe math mode |
+| [NEON](../kernels/aarch64/math_core_neon.h) | 100 functions, 4 lanes | [A full sweep](../tests/oracle/evidence/ports-full.json) on an M5 Pro checked consecutive groups against Arm scalar code. A [separate test](nan-messages.md#m5-pro) compared every word in every lane |
+| [Metal](../kernels/metal/asif_math_core_cr.metal) | 100 functions | All 2³² results per function match the normalized x86-64 digest on M5 Pro in safe math mode. [Raw comparisons](nan-messages.md#m5-pro) preserve the differences |
 | Scalar header [compiled for CUDA](../tests/colab/math_core.cu) | 100 functions | The same record, on a T4 with `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true` |
 | [CUDA kernels](../kernels/cuda/asif_math_sci_cuda.cu) | exp2, log2, sin, cos, tanh, erf, sincos, rsqrt | CI regenerates the source, checks its stored pairs and runs its scaling helper on the host. The current source has no recorded run on a GPU |
 | [SPIR-V](../kernels/vulkan/cbrtf_cr.spvasm) | cbrt | `make gpu-cbrt-soft` on a software Vulkan driver |
@@ -124,9 +155,16 @@ scalar build. The [controls](../tests/oracle/evidence/ports-full.json)
 include changed digests on each port and a NEON lane error with the
 scalar digest intact. The `atanhf` control records four NEON differences
 and changed digests on Metal and CUDA. The x86-64 control rows cover
-only `softsignf` and `eluf`. The reader checks for a detected error,
-without verifying which source edit caused it. CI does not repeat
-the device runs. `make oracle-coverage` fails when a swept source changes.
+`softsignf` and `eluf`, including a signaling NaN injected on both
+sides. The [reader](../tests/oracle/ports_record.py) predicts the
+single-word digest changes from the replaced summands. It checks
+the recorded coefficient fault separately. `make oracle-coverage`
+checks the recorded sources and results offline.
+
+The [word study](nan-messages.md) asks a stronger question. Reconstruct
+the exact CPU result from a GPU word and a fixed-width message. An
+input NaN and a domain error can give the same GPU word. Whether
+the CPU can tell them apart determines the cost.
 
 ## What Lean proves
 

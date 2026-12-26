@@ -14,7 +14,7 @@ where it was found.
 | 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch ([log](../tests/oracle/evidence/core-math.txt)). |
 | The other 64 also match a second reference on all 2³² inputs | [A sweep](../tests/oracle/evidence/second-full.json) against MPFR through [other formulas](../tests/oracle/second.h), written in this project. See [below](#a-second-reference-for-the-other-64-functions). |
 | AVX-512 lanes matched the scalar reference on all 2³² words in one layout | [One build on Zen 5](../tests/oracle/evidence/avx512-full.json) with Clang 23.1.5. |
-| The Arm scalar, Metal and CUDA digests matched the x86 scalar digests. Each NEON lane also matched its Arm scalar reference | [One build per target](../tests/oracle/evidence/ports-full.json) on an Apple M4 Max and a Tesla T4. The CUDA run compiled the scalar header. It excludes the older eight-function implementation. |
+| The Arm scalar, Metal and CUDA digests matched the x86 scalar digests. Each NEON lane also matched its Arm scalar reference | [One build per target](../tests/oracle/evidence/ports-full.json) on an Apple M5 Pro and a Tesla T4. The CUDA run compiled the scalar header. It excludes the older eight-function implementation. |
 
 These are nearest-even comparisons. The [source proofs](math-core-lean.md)
 and [linked-image proofs](machine-code.md#binary32-functions) have separate
@@ -30,22 +30,33 @@ The [AVX-512 driver](../tests/oracle/vector_sweep.c) groups consecutive
 encodings into vectors of 16. It requires identical non-NaN words or two
 quiet NaNs. The [controls](../tests/oracle/vector_controls.py) include
 two identical signaling NaNs. The [NEON driver](../tests/oracle/neon_sweep.c)
-uses groups of four. It accepts identical words or two quiet NaNs, so
-quietness there depends on the scalar check. Each input occupies one lane.
-Other lane placements, neighboring words and tails remain separate tests.
+uses groups of four. Both drivers now reject two identical signaling
+NaNs. Earlier versions accepted that pair by raw equality. The
+[control](../tests/oracle/neon_sweep.c) injects `7f800001` on both
+paths at the same input, and requires one reported error. Each input
+occupies one lane in these sweeps. Other placements need separate tests.
 
 The NEON driver hashes the **Arm scalar** results and compares each vector
 lane directly with those results. Across processors the check compares one
 64-bit sum per function over all 2³² input and output pairs, grouping quiet
-NaNs. Metal and CUDA supply only that sum. Compensating errors can preserve it.
+NaNs. In this series Metal and CUDA supply only that sum. Compensating
+errors can preserve it.
+
+The [word experiment](nan-messages.md) compares actual results on the
+device host. It places each input in every NEON lane, checks each Metal
+output directly and distinguishes two quiet NaNs by sign and payload.
+For CUDA its all-word comparisons cover `logf` and `sinf`. The other
+functions get all NaN inputs. The difference between an input NaN and
+a domain error changes the smallest message that can recover a CPU word.
 
 `python3 -B tests/oracle/ports_record.py` checks the four archived targets
 and their source identities without running a device. The [reader](../tests/oracle/ports_record.py)
-requires a planted error that changes each target's digest. NEON also needs
-a vector-only error that changes the mismatch count while keeping the scalar
-digest. Remove that control, drop a target or remove a CPU mismatch counter
-and the complete record must fail. `--write` permits a partial record while
-collecting runs, starting with the x86 reference.
+recomputes the contribution of each replaced word. It checks both
+vector-only controls against the unchanged scalar digest, and checks
+the recorded coefficient faults separately. The [run guide](running.md#independent-math-reference)
+explains how to build a new record, starting with x86. A changed command,
+missing comparison, altered source or omitted control invalidates the
+complete record.
 
 ### A second reference for the other 64 functions
 
@@ -428,6 +439,15 @@ A second read of the 6,400 shard files regenerated the archive.
 and archived verification. Ordinary CI checks the partition, reviewed
 digests and source chain. Corrupting an output sum and resealing its
 local checksum still fails the complete archive check.
+
+The [cube-root correction](math-core-cr.md#the-cube-root-shift) changed
+the source since `be97eb62`. The [historical reader](../tools/math32_history.py)
+recovers that earlier header and verifies its hash. A
+[separate test](../tests/oracle/cbrt_shift.py) compiles the corrected
+header with the original flags and requires the same object hash.
+It also reproduces the negative signed shift with a sanitizer on the old
+source. A perfect score for one compiled binary can coexist with a
+source defect.
 
 This differential transfers the earlier comparisons, including their
 reference limitations. It cannot establish a stronger NaN specification

@@ -174,8 +174,12 @@ construct that it does not know. The translation is trusted, and guarded as for 
   Deleting a translation and its proof together could escape that audit. Compare the
   [38 entry points](../tests/cross/ptx64_functions.inc) with `Total` and `TotalPairs`
   when checking coverage.
-- `make oracle-lean-core64` compares 27 operations and every function with the compiled C code. This
-  is a sample.
+- `make oracle-lean-core64` compares 27 operations and 38 functions
+  with compiled C on [4,570 triples](../tests/oracle/lean_core64_run.py).
+  The driver checks the names and signatures against the headers. The
+  sample includes binary32 rounding midpoints of both signs, their
+  binary64 neighbors and `-2147483648.5`, whose integer part still
+  fits in a signed 32-bit result.
 - The Lean form of a counted loop binds the name `k`. The translator refuses a C variable of that
   name inside a loop, which it once hid without an error.
 

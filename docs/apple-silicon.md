@@ -1,10 +1,17 @@
 # Apple M5 Pro: CPU and Metal checks
 
+The [raw word comparison](nan-messages.md#m5-pro) covers every input of
+the [binary32 math core](math-core-cr.md), first by disagreement counts
+and then by an explicit prediction of which NaN bits change. It tests
+four NEON placements per input and compares Metal directly with the
+Arm scalar build. The [offline reader](../tests/oracle/apple_direct.py)
+validates retained batches and control cases.
+
 For the separate [softmax study](softmax-metal.md), the repository keeps
 two sets of NEON and Metal traces, denominator digests and full-domain
 gap classifications. Those records include disagreements.
 
-These drivers run the NEON and Metal kernels on an Apple M5 Pro and fail on a
+The additional drivers below run the NEON and Metal kernels on an Apple M5 Pro and fail on a
 wrong word. The checkout keeps no run log for them, so the text below states
 what each driver checks. Confirming a result needs a rerun. The
 [compensated-dot words](../tests/cross/m5.words) from that machine are

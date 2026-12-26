@@ -152,6 +152,25 @@ achieves the limit. Let the sender influence an earlier test and
 [even one bit](line-queries.md#giving-the-bit-earlier-changes-the-answer)
 can break the bound.
 
+The [GPU word study](nan-messages.md) changes the information available
+to a receiver. The same encoder must cover either one function or two.
+A `logf` output can identify an input NaN on one build. On the same
+device `sinf` gives that word at both infinities too. Now the counts
+for a particular public byte demand another symbol. Changing which
+byte is public removes that cost. The lower bound must account for all
+inputs that give the same observation, even an input as rare as +∞.
+
+For a [packet of words](nan-packets.md), the sender can combine
+private messages across positions. A public observation that is
+independent at each word can still waste information. A second decision
+is **when the observation becomes fixed**. In the
+[deadline example](public-fields.md), six inputs fit into six records
+when all outputs can wait. An early commitment puts four histories
+behind one label with room for only three. [The schedule theorem](../real/AsIfReal/Causal.lean)
+computes the residual cost for any finite sequence of digit widths.
+The same prefix argument explains why making a bit available before
+an [adaptive test](line-queries.md) changes its power.
+
 The [softmax experiment](softmax-index.md) connects several of these questions.
 First ask whether a known logit peak forces an index. A rejection comes
 with actual rows realizing every possible earlier winner. Then ask which
@@ -170,6 +189,8 @@ named modules with the kernel, and compares [executable Lean
 definitions](../tests/observations/Run.lean) with [independent
 calculations](../tests/observations/check.py). The wider
 [proof and audit](../VERIFICATION.md) also cover the imported library.
+The NaN alphabet proofs use Mathlib and run with `make proof-real`.
+`make observations` includes their independent finite checks.
 The older studies below supply other instances of the question. Their
 proofs and experiments keep their original hypotheses.
 
@@ -179,6 +200,7 @@ proofs and experiments keep their original hypotheses.
 | --- | --- | --- |
 | [Staged sigmoid](actgate.md#exactly-two-comparisons) | Equality to one half | One comparison misses a boundary. Two independent choices can fabricate a true result |
 | [Binary32 softmax](actgate.md#softmax-does-not-preserve-argmax-in-binary32) | Winning index after the rounded normalization | Taking the largest logit ignores a new tie |
+| [CPU and GPU math](nan-messages.md) | The caller can inspect the raw CPU word | Merging quiet NaNs hides a difference between infinity and a NaN with the same sign |
 | [BF16 conversion](bf16.md) | Output words, including the agreed NaN policy | A hardware path can flush a subnormal |
 | [Compiler refinement](refinement.md) | Every behavior allowed to the transformed program must be permitted by the source | Equality on defined inputs alone misses poison and undefined choices |
 | [RNG batching](torch-rng.md) | Returned values, generator state and behavior on later calls | Matching one tensor can hide a state change or an error path |

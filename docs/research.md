@@ -14,6 +14,7 @@ distinguishes the code in a theorem from the code in a measurement.
 | Research question | Evidence to inspect first | Main open objection |
 |---|---|---|
 | [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
+| [What does a device result reveal?](#change-the-public-information) | Raw NaN words from independent sweeps on two GPUs | Agreement after normalizing NaNs could hide a collision |
 | [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
 | [Can a proof reach the linked library?](#from-linked-instructions-to-correct-rounding) | A call from entry to return on each CPU model | The instruction models and external calls are trusted |
 | [Can parallel addition preserve an ordered result?](#recovering-a-serial-result-after-parallel-addition) | A three-term counterexample and a bound in representable steps | Rejected rows can erase the entire gain |
@@ -54,6 +55,58 @@ realized scores. The executable checks expose the first ambiguous rank
 and complete probe paths, so the reviewer can test the claimed reason
 for a decision as well as the final bit. None of these counts measures
 elapsed time.
+
+## Change the public information
+
+Read the [three sine inputs](nan-messages.md#cuda) first. They distinguish
+three questions. Does one particular message work? Is there any message
+of that width? Can both the public and private bits be parities of the
+input? The first pair refutes a specific encoder. Check the
+[lower bound](../real/AsIfReal/NaNJoint.lean) before drawing either
+of the other conclusions.
+
+```sh
+make oracle-coverage oracle-port-controls
+python3 -BO tests/observations/nan_message.py --rows 1 2 4 8 10 20 40 80
+python3 -BO tests/observations/nan_message.py --rows 400001
+```
+
+**Change one assumption.** Give the decoder the low byte instead of
+the batch byte. A single exception at positive infinity saves one bit
+on the T4. On Apple, removing the exception does not address the larger
+set of inputs that share the same `logf` device word. Compare the
+[Apple bound](../real/AsIfReal/NaNMessage.lean) with the two outputs
+of the [parity calculator](../tests/observations/nan_message.py).
+The second view mixes the quiet bit with a payload bit. Check it against
+signaling inputs before counting the possible labels.
+
+**Try to break the measurements.** In the
+[Apple driver](../tests/oracle/apple_direct.m) change all returns
+together at a negative ordinary input. Look for a detector independent
+of host and device agreement. In the [T4 log](../tests/oracle/evidence/nan-words-t4.txt)
+check the input count of a third function. It has a narrower scope than
+the first two. The [study](nan-messages.md#what-the-devices-did)
+separates the two hardware runs from the conditions of both proofs.
+Reading a transcript does not repeat a device run.
+
+**Try a different packet contract.** In the
+[five-packet check](nan-packets.md#one-message-two-possible-calls), count
+the host answer vectors of each operation separately. Then count pairs
+of answer vectors. The real sender does not know which operation will run.
+Check that the [M5 Pro](../tests/oracle/evidence/packet-metal.json) and
+[T4](../tests/oracle/evidence/nan-words-t4.txt) trials fail on opposite
+signs when the decoder loses a canonical tag.
+
+```sh
+python3 -BO tests/observations/nan_packet.py --packet 10 2 3 --explain
+python3 -BO tests/observations/nan_packet.py --marked 32
+```
+
+For the first calculation remove the interval with one forced exception.
+The endpoints of the remaining intervals say nothing about its interior.
+For the second, trace the [first public field](public-fields.md) from
+input to deadline. The allowed encoders change even though the decoder
+gets the same number of public bits.
 
 ## Try to change the winner
 

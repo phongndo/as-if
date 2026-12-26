@@ -397,6 +397,13 @@ Different outputs can have the same digest. `sincosf` is checked directly agains
 building a library. Add `--arch x86` on Linux or `--arch arm64` on a Mac to
 check the hash of that host's rebuilt library too.
 
+The [x86 word comparison](scalar-words.md) adds live checks against
+a separately built scalar candidate and an instrumented translation unit.
+It includes the payloads of quiet NaNs, the final cosine when both
+destinations coincide and the locations of the exported functions in
+the mapped image. Its retained sums alone would be insufficient for
+that claim.
+
 To test whether a proof depends on a decoded branch, use
 [`bytes32.py`](../tests/machine/bytes32.py) on `as_if_eluf_cr`.
 

@@ -30,7 +30,12 @@ with 52 of the 100 [math core proofs](math-core-lean.md), eight parts built 1,17
 modules in 310 thread minutes, each counted once, and seven parts were cancelled at 60
 minutes. Six of the eight had built one module at a time. The current
 [workflow](../.github/workflows/check.yml) distributes the work over 30 parts
-and gives each three Lean build threads. The job `real` was added after that run.
+and caps each job at three Lean threads. On a hosted runner the
+[resource check](../tools/ci.py) reduces that cap to fit the available
+CPUs and memory. It budgets four GiB per simultaneous worker, reserves
+one GiB for the rest of the system and refuses a build below eight
+available GiB. The machine-code tests share that limit across their
+independent Lean processes. A build can still exhaust a runner.
 
 The [combined proof job](https://github.com/phongndo/as-if/actions/runs/51768577089/job/160423943768)
 spent about 38 minutes assembling and auditing the build, 37 on portable
@@ -44,10 +49,20 @@ Each numbered job [stages](../tools/lean_artifacts.py) only the outputs
 it owns. It records the modules actually replayed and the hashes of all
 project objects they imported, including imports built by other jobs too.
 Assembly checks those hashes for agreement before installing any file.
-Lake then builds the remaining modules. Each consumer checks the resulting
-inventory before and after its suite. The [handoff tests](../benchmarks/test_lean_artifacts.py)
-include two different objects for the same import. These checks still
-trust the builders and the Lean toolchain.
+Lake builds the remaining modules. The assembler sends a SHA-256 digest of
+the final inventory as a job output, separately from the archived files.
+Each consumer checks that digest and the object inventory before and after
+its suite. The [handoff tests](../benchmarks/test_lean_artifacts.py)
+cover disagreement about a common import and replacing an object together
+with its entry in the archive. The [workflow tests](../benchmarks/test_workflow.py)
+check where the digest came from and which jobs require it. These checks
+trust the builders, workflow service and Lean toolchain.
+
+The [expected machine reports](../tools/machine_reports.py) name the
+required observations, including outcomes where a changed program
+should still pass. The [runner](../tools/ci.py) checks each report
+against its own Make target. A clean process exit with the last case
+missing, or a matching report from an unrelated target, fails.
 
 The workflow retains both build handoffs for one day. If a download
 expires, rerun the workflow from its producers. Retrying a consumer alone
@@ -71,6 +86,9 @@ Local `make check` and `make portable-kernels` both still include
 its checks to exactly one of the three required `math64` jobs. The
 [plan checks](../benchmarks/test_ci.py) compare the union of the hosted
 targets with the Make dependencies and reject missing or duplicate work.
+These three jobs require AVX and FMA on every listed CPU. The drivers
+use `-mfma`. Missing support or incomplete CPU information fails the job
+before the first test.
 
 The [mode driver](../tests/kernels/math64/modes.h) checks the processor's
 rounding behavior and counts completed calls by function and environment.

@@ -144,6 +144,48 @@ observation invalidates a result.
 | 133d | None | Sample | Measured | Elapsed time per checked conversion and exact output words | Include the full suffix fallback as well as probe64, the pinned ggml CPU conversion and alternative schedules. Retain inconclusive cells and losses. |
 | 133e | None | Sample | Measured | Difference of baseline-to-masked time ratios in matched configurations | Move the single ambiguous lane from the first group to the last. Cluster or disperse the same 64 ambiguous words. Check each input identity before accepting its time. |
 
+### Which bits must survive a GPU call?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 134a | Model | Sample | None | Minimum message alphabet preserving the paired host return word | Use saturated quiet tags. Require negative nonzero arguments of exponents 1, 2 and 252 to share the canonical tag. At larger budgets try a missing XOR difference. |
+| 134b | Model | Sample | None | Minimum shared alphabet for a specified public byte | At positive infinity first try the ordinary tag. Then send the negative sign instead. Check whether the public label agrees with the required quiet representative. |
+| 134c | Model | Sample | None | Total bits needed to recover the two host answers under parity restrictions | Identify 7f800001 with 7fc00001 in any saturated code. With two linear parts this also merges positive infinity with 7fc00000. |
+| 134d | None | Census | None | Maximum number of distinct required answers for a fixed view and reply | Mix the quiet bit with a payload bit using mask 400001. Counting labels on quiet inputs alone predicts too few symbols. Also try repeated rows. |
+| 134e | None | Exhaustive | None | Exact host word by function and input, four NEON words and one Metal word | Change the sign of a canonical logarithm answer on all paths. Equality, normalized sums and the decoder can all miss it. Require the direct predictions to fail on both processors. |
+| 134f | None | Exhaustive | None | Raw input echoed by the device, output words and errors for three codes | Count the difference at each sine infinity. A change that treats every marker as an input NaN would misclassify both. Omit both writes at `sinf(+0)`. A zero-filled buffer would pass. Check the devices at both endpoints with the new initial values. |
+
+### Does the C expression have the meaning used in the proof?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 135 | History | Sample | None | Definedness of the exponent calculation before interpreting its bit pattern | At 0.5 the shifted operand is −1. Compile without signed wraparound assumptions and require a shift diagnostic on the historical header even if object bytes agree. |
+
+### Do different scalar builds agree on the raw words?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 136a | None | Exhaustive | None | Raw IEEE words returned by 100 unary entries, two disjoint outputs and the final shared output | Substitute positive zero at the negative zero input to `exp2f` on all paths. Verify that the argument check fails even though the answer is unchanged. Also replace the instrumented object with a plain build. |
+
+### One message for a packet of input words
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 137a | Model | Sample | None | Minimum private alphabet for all allowed vectors of host words | Try negative infinity and either zero-payload quiet NaN in two positions. Each call alone has three answer vectors. The same message for both needs five with constant public bytes. |
+| 137b | Model | Sample | None | The number of public-equivalent words requiring distinct host answers across positions | Hide a difference other than sign at width 31. Translate it to a collision that hides a NaN position and count every legal mask. |
+| 137c | Model | Sample | None | Private storage after accounting for the positions revealed by public labels | Size the private alphabet for a fully occupied nonzero label, then force every label to be ordinary. This can make the missing positions the bottleneck. |
+| 137d | Model | Sample | None | Least sufficient alphabet at each specified budget | Use five tags, one other label and one position. The endpoint maxima at zero and four conceal the interior optimum of three. Test a certificate that changes the forced count across endpoints. |
+| 137e | None | Sample | None | Raw logarithm words after recovery from messages saved before device execution | Suppress the positive canonical tag. This call cannot detect the loss. Try the other device. Also substitute a constant GPU marker and inspect the finite guards. |
+| 137f | None | Sample | None | Raw sine words after recovery from messages saved before device execution | Suppress the negative canonical tag. This call cannot detect the loss. Try the other device. Also substitute a constant GPU marker and inspect the finite guards. |
+| 137g | Model | Sample | None | Exact storage conditional on the positions of exceptions | Choose a largest class in each block simultaneously. Give each occupied block one zero or one unit tag so that the public records coincide. |
+
+### When must the producer commit a public field?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 138a | Model | Sample | None | Final message cost given all fields emitted by their deadlines | Combine a three-to-two stage with a two-to-three stage. Products of alphabet sizes agree. Force both continuations of two colliding first inputs. |
+| 138b | Model | Sample | None | Minimum private symbols under a change only in public write deadlines | Try five tags from an eight-symbol alphabet. Truncate the final state for the all-sevens input. Joint encoding still fits in one bit, but the header schedule requires three symbols. |
+
 ### Narrow formats
 
 | ID | Proof | Execution | Timing | Observable | Challenge |
@@ -218,7 +260,7 @@ observation invalidates a result.
 | --- | --- | --- | --- | --- | --- |
 | 025a | Translation | Exhaustive | None | Rounded binary32 results and exceptional classes for 100 unary functions | The inherited `j1f` gave `00000002` at `00000003`. Require the repaired result `00000001`. |
 | 025b | None | Exhaustive | None | Result words, NaN class and candidate quiet bit for 36 unary functions | Plant a one-bit change in a finite result and require the comparator to report exactly that input. |
-| 025c | None | Exhaustive | None | AVX-512 lane words relative to scalar results | Move the same input through all 16 lanes with a subnormal neighbor to test dependence on lane placement. |
+| 025c | None | Exhaustive | None | AVX-512 lane words relative to scalar results | Present identical signaling NaNs and require rejection. Move the same input through all 16 lanes with a subnormal neighbor to test dependence on lane placement. |
 | 025d | None | Exhaustive | None | Four NEON lane results and 64-bit output digests for 100 functions per build | Delete the NEON vector-only defect while retaining the scalar digest defects. The archive reader must reject this weaker control. |
 | 025f | None | Exhaustive | None | Binary32 result words and exceptional classes for the other 64 unary functions | Force the ambiguous midpoint of `hypot1f` and require a single altered output to be detected. |
 | 025g | Translation | None | None | Binary32 cube root, signed zeros and canonical model NaN | At `80000000`, a result of +0 would violate the signed-zero clause even though the real values agree. |

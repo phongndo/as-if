@@ -337,21 +337,98 @@ python3 -BO tests/oracle/vector_record.py --sweep 24
 make oracle-coverage
 ```
 
-The [second reference](math-audit.md#a-second-reference-for-the-other-64-functions) and
-the [other processors](math-core-cr.md#other-ports) have records of their own, which
-also become stale. `make oracle-second-sweep` takes about half an hour on 32 threads
-and writes its record. For the processors, run each driver twice: over everything, and
-with planted errors as the reader's `--help` describes.
+The [second reference](math-audit.md#a-second-reference-for-the-other-64-functions)
+and the [other processors](math-core-cr.md#other-ports) have separate
+records. `make oracle-second-sweep` writes the former. `make oracle-port-controls`
+runs the CPU comparison controls for the port and CUDA experiments on
+x86-64. `make oracle-cbrt-shift` exercises the historical signed shift,
+the corrected binary and the exact midpoint checks on Linux x86-64.
 
-| Processor | Command | Time |
-| --- | --- | --- |
-| x86-64, for the digests | `make -s oracle-port-sweep` | 8 minutes, 32 threads |
-| NEON, on Arm in `.#oracle` | build `candidate.c` and `neon_sweep.c` with the flags in [targets.mk](../tests/oracle/targets.mk) without `-mfma`, then `neon_sweep THREADS` | 20 minutes, M4 Max |
-| Metal | `clang -O2 -fobjc-arc -framework Foundation -framework Metal tests/oracle/metal_sweep.m -o build/metal-sweep`, then `build/metal-sweep` | 3 minutes, M4 Max |
-| CUDA | `python3 -BO tests/colab/bundle.py math-core > build/math-core.py`, then `colab exec -f build/math-core.py` in a [Colab session](#private-colab-runs) | 1 minute, T4 |
+### Port sweeps
 
-`python3 -B tests/oracle/ports_record.py --write PORT LOG CONTROLS COMPILER DEVICE`
-archives a run. It refuses a digest that differs from the x86-64 one.
+[ports_run.py](../tests/oracle/ports_run.py) builds private copies, runs
+the full domain and each fault and records the commands, statuses,
+timestamps and object hashes in `capture.json`. Use a clean checkout at
+the same revision on each host and fresh output directories. Run the
+first command on Linux x86-64 with FMA, and the other two on Apple
+silicon with Xcode. Adjust thread counts to the host.
+
+```sh
+revision=$(git rev-parse HEAD)
+python3 -BO tests/oracle/ports_run.py x86-64 build/x86 "$revision" --threads 22
+python3 -BO tests/oracle/ports_run.py neon build/neon "$revision" --threads 16
+python3 -BO tests/oracle/ports_run.py metal build/metal "$revision"
+```
+
+For CUDA, use an existing [private T4 session](#private-colab-runs).
+Keep the entire transcript, including the bundle manifest and controls.
+
+```sh
+python3 -BO tests/colab/bundle.py math-core > build/math-core.py
+colab exec -s "$session" -f build/math-core.py > build/ports-cuda.txt
+```
+
+Gather the three captures and the transcript in `build` on one host.
+Use a new record path. Supply the UTC day of the CUDA measurement as
+`cuda_date`. The reader compares the reported sums and the results of
+the planted faults.
+
+```sh
+for host in x86 neon metal; do
+    python3 -BO tests/oracle/ports_record.py --record build/ports-full.json \
+        --collect "build/$host/capture.json"
+done
+python3 -BO tests/oracle/ports_record.py --record build/ports-full.json \
+    --cuda "$cuda_date" "$revision"
+python3 -BO tests/oracle/ports_record.py --record build/ports-full.json
+```
+
+Review the commands, outputs and control failures before replacing
+`ports-full.json` and `ports-cuda.txt` together. The legacy `--write`
+option takes plain logs for local comparisons. The tracked record
+requires the capture metadata.
+
+### Raw CPU and GPU words
+
+The [NaN study](nan-messages.md) checks a stronger contract. Run
+`make oracle-coverage` to read all archives on Linux. Repeat the
+[parity calculation](../tests/observations/nan_message.py) with
+`python3 -BO tests/observations/nan_message.py --table`. For
+[packet bounds](nan-packets.md) and [field deadlines](public-fields.md)
+run the following. The first command checks the finite controls. The
+others expose an allocation certificate and compare writing schedules.
+
+```sh
+python3 -BO tests/observations/nan_packet.py
+python3 -BO tests/observations/nan_packet.py --packet 32 1 8 --explain
+python3 -BO tests/observations/nan_packet.py --marked 32
+make proof-real
+```
+
+For a new M-series measurement with Xcode, leave `build/apple-direct`
+absent. The recorder builds a private copy, checks exit codes, then
+compresses the control and sweep rows together.
+
+```sh
+python3 -BO tests/oracle/apple_capture.py build/apple-direct "$(git rev-parse HEAD)"
+python3 -BO tests/oracle/apple_direct.py build/apple-direct/apple-direct.gz
+python3 -BO tests/oracle/packet_capture.py build/apple-packet "$(git rev-parse HEAD)"
+python3 -BO tests/oracle/packet_record.py build/apple-packet/packet-metal.json
+```
+
+For a new T4 experiment use the existing session with a separate
+bundle. The CPU in this experiment is the VM's x86 host. Keep enough
+time for its serial `sinf` and `logf` comparisons.
+
+```sh
+python3 -BO tests/colab/bundle.py nan-words > build/nan-words.py
+colab exec -s "$session" --timeout 2400 -f build/nan-words.py > build/nan-words.txt
+python3 -BO tests/oracle/cuda_words.py build/nan-words.txt
+```
+
+An explicit path tests a new transcript against the predictions. Without
+a path the readers check the retained captures. Keep any refutation and
+the original predictions when testing a new device or compiler.
 
 ### Fixed math regressions
 
@@ -369,6 +446,19 @@ A fresh run rebuilds the historical programs from
 python3 -BO tests/oracle/revisions.py
 run=$(mktemp -d build/revisions.XXXXXXXX)
 python3 -BO tests/oracle/crosscheck.py "$run/shards" "$run/comparison.gz" --jobs 14
+```
+
+The [direct x86 comparison](scalar-words.md) additionally checks an
+instrumented translation unit and the mapped image. Use Linux x86-64
+with AVX, FMA, BMI1, BMI2 and LZCNT for the sample and acquisition.
+Run from a committed checkout. Pick an absent directory and set the
+worker count to fit the host. The reader alone needs no native run.
+
+```sh
+make oracle-scalar-sample
+python3 -BO tests/oracle/scalar_words.py --acquire build/scalar-audit \
+  --revision "$(git rev-parse HEAD)" --jobs 8
+python3 -BO tests/oracle/scalar_record.py build/scalar-audit/scalar-words.json.gz
 ```
 
 ### Loss rounding controls

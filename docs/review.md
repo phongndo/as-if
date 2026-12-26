@@ -90,6 +90,14 @@ The next two studies test an error bound and count how often a shortcut fails.
 
 | False statement | Counterexample | Study |
 |---|---|---|
+| A permutation check on the input counter proves the argument reached the call unchanged | Substitute `+0` for `−0` before all three `exp2f` calls. The output words, interval sums and input counters agree | [Argument check](scalar-words.md#a-correct-answer-to-the-wrong-question) |
+| A proof about modular exponent arithmetic covers the scalar C expression | At `cbrtf(0.5f)` the old code shifts −1 left before converting to unsigned. The compiled result can still agree with the proof | [Shift detector](math-core-cr.md#the-cube-root-shift) |
+| Equal result words satisfy the quiet-NaN contract | Flip bit zero of `eluf(+∞)` on the scalar path and read it back twice. Both copies of `7f800001` are signaling | [Scalar and vector controls](../tests/oracle/ports_run.py) |
+| A word comparison plus a normalized checksum identifies the host's NaN sign | Flip the sign of every path's quiet result at one negative finite `logf` input. The independent predictions reject the shared fault | [Apple controls](nan-messages.md#m5-pro) |
+| A zero-filled buffer always catches an omitted write | At `sinf(+0)` the unwritten input and result are both correct. Change the initial contents and omit the launch | [T4 controls](nan-messages.md#tesla-t4-and-its-x86-host) |
+| Checking the largest class at the ends excludes a cheaper allocation inside | With five tags and two labels the class attaining the maximum changes. The interior costs less than either endpoint | [Interval witnesses](nan-packets.md#checking-an-optimum-without-trusting-the-search) |
+| Counting all records settles the final message size | Three input values must fit behind two first labels, before the next input arrives | [Output deadlines](public-fields.md) |
+| The cheapest message for `logf` still works if a caller can choose `sinf` | The T4 batch byte and device answer coincide at `7f800000` and `7fc00000`. The paired host returns opposite signs | [Raw words](nan-messages.md#cuda) |
 | A function named `sechf` computes sech | An internal `sechf` that returns 2 changed the program's result | [Compiler audit](compiler-audit.md) |
 | Valid IR for a BF16 comparison gives the right answer after lowering | `sqrt(x) > 2⁻⁶⁵` for `x = 0009` loaded from memory | [Compiler audit](compiler-audit.md) |
 | A proved x86 leaf returns the proved word in any rounding mode | `3f800001` with MXCSR `5f80` | [x86 model](x86-isa.md) |
