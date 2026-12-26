@@ -6,18 +6,21 @@ time. A shard I/N builds and replays its part of them and of the light modules
 that import none, so no shard builds the whole library. `rest` replays the light
 modules that import heavy ones, after a complete build. The shards 1/N to N/N and
 `rest` together replay every declaration in AsIf.lean and AsIf/**/*.lean, and
-`all` does it in one run.
+`all` does it in one run. After building AsIf.Observations, use
+`--observations` to replay its full local import closure.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,20 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools import lean_build
-
-
-def discover_modules(root: Path = ROOT) -> list[str]:
-    """Return every Lean module name under AsIf/ plus the root AsIf module."""
-    root_file = root / "AsIf.lean"
-    asif_dir = root / "AsIf"
-    if not root_file.is_file() or not asif_dir.is_dir():
-        raise ValueError(f"missing AsIf.lean or AsIf/ under {root}")
-    modules = ["AsIf"]
-    for path in sorted(asif_dir.rglob("*.lean")):
-        rel = path.relative_to(root).with_suffix("")
-        modules.append(".".join(rel.parts))
-    return sorted(modules)
-
+from tools.lean_sources import discover_modules, read_closures
 
 # Only the balance of the shards depends on these. A heavy module costs as much as
 # forty light ones.
@@ -63,24 +53,11 @@ def unknown_series(modules: list[str], least: int = 4) -> list[str]:
     )
 
 
-def read_closures(modules: list[str], root: Path = ROOT) -> dict[str, set[str]]:
-    """Map each module to itself and all modules of AsIf that it imports."""
-    known = set(modules)
-    closures: dict[str, set[str]] = {}
-
-    def visit(module: str) -> set[str]:
-        if module not in closures:
-            path = root / (module.replace(".", "/") + ".lean")
-            text = path.read_text(encoding="utf-8")
-            closures[module] = {module}
-            for name in re.findall(r"^import (\S+)", text, re.MULTILINE):
-                if name in known:
-                    closures[module] |= visit(name)
-        return closures[module]
-
-    for module in modules:
-        visit(module)
-    return closures
+def require_root(closures: dict[str, set[str]], package: str):
+    """Catch a detached proof before spending a CI build on its shard."""
+    missing = sorted(closures.keys() - closures[package])
+    if missing:
+        raise ValueError(f"{package} does not import {', '.join(missing)}")
 
 
 def split(closures: dict[str, set[str]], total: int) -> tuple[list[str], ...]:
@@ -129,21 +106,33 @@ def drop_import_lists(
     `leanchecker AsIf` replays the whole library again. A file with such a name may
     hold only imports. Then it declares nothing, and nothing is left to replay.
     """
+    prefixes = set()
+    for module in modules:
+        while "." in module:
+            module = module.rsplit(".", 1)[0]
+            prefixes.add(module)
     alone = []
     for module in selected:
-        if not any(other.startswith(module + ".") for other in modules):
+        if module not in prefixes:
             alone.append(module)
             continue
         text = (root / (module.replace(".", "/") + ".lean")).read_text("utf-8")
-        if not re.fullmatch(r"(?:import AsIf(?:\.\w+)+\n)+", text):
+        package = re.escape(module.partition(".")[0])
+        if not re.fullmatch(rf"(?:import {package}(?:\.\w+)+\n)+", text):
             raise ValueError(f"{module} is a prefix and holds more than imports")
     return alone
 
 
-def _replay_one(checker: str, module: str, cwd: Path) -> tuple[str, int, str]:
-    env = dict(os.environ, LEAN_NUM_THREADS="1")
+def replay_batch(checker: str, modules, cwd: Path, env) -> tuple[int, str]:
+    """A zero exit alone says nothing about which modules ran.
+
+    leanchecker treats names as prefixes and can report modules in reverse
+    order. Ask for exact leaf names, then match the whole reported multiset.
+    """
+    if not modules or len(set(modules)) != len(modules):
+        raise ValueError("empty replay or duplicate requested module")
     proc = subprocess.run(
-        ["lake", "env", checker, module],
+        ["lake", "env", checker, "--verbose", *modules],
         cwd=cwd,
         env=env,
         stdout=subprocess.PIPE,
@@ -151,11 +140,104 @@ def _replay_one(checker: str, module: str, cwd: Path) -> tuple[str, int, str]:
         text=True,
         check=False,
     )
-    return module, proc.returncode, proc.stdout
+    # The pinned checker emits only these lines on success. Filtering by
+    # prefix would silently discard a conflicting diagnostic on stderr.
+    reported = Counter(proc.stdout.splitlines())
+    expected = Counter(f"replaying {name}" for name in modules)
+    if proc.returncode == 0 and reported != expected:
+        return (
+            1,
+            f"unexpected Lean replay, missing {expected - reported}, extra {reported - expected}",
+        )
+    return proc.returncode, proc.stdout
+
+
+def _replay_one(checker: str, module: str, cwd: Path) -> tuple[str, int, str]:
+    env = dict(os.environ, LEAN_NUM_THREADS="1")
+    return module, *replay_batch(checker, [module], cwd, env)
+
+
+def real_modules(root: Path = ROOT / "real") -> list[str]:
+    modules = discover_modules(root, "AsIfReal")
+    require_root(read_closures(modules, root), "AsIfReal")
+    return drop_import_lists(modules, modules, root)
+
+
+def real_receipt(checked: list[str]) -> str:
+    digest = hashlib.sha256("\n".join(checked).encode()).hexdigest()
+    return f"replayed {len(checked)} modules of AsIfReal sha256={digest}"
+
+
+def observation_plan(root: Path = ROOT, *, check_build=False) -> tuple[list[str], str]:
+    """Exact checker arguments and expected receipt for the tutorial.
+
+    Bind both the replayed names and any import-only prefixes. The source
+    plan is available before building, but replay must also match Lake.
+    """
+    modules = discover_modules(root)
+    closures = read_closures(modules, root)
+    entry = "AsIf.Observations"
+    selected = sorted(closures.get(entry, ()))
+    if len(selected) < 2:
+        raise ValueError(f"missing {entry} or empty project imports")
+    if check_build:
+        from tools import lean_artifacts
+
+        # The hosted proof job can reuse setup files from another runner.
+        lean_artifacts.check_imports(root / lean_artifacts.BUILD, selected, closures)
+    checked = drop_import_lists(selected, modules, root)
+    names = set(checked)
+    manifest = "".join(
+        f"{'replay' if name in names else 'imports'} {name}\n" for name in selected
+    )
+    digest = hashlib.sha256(manifest.encode()).hexdigest()
+    return (
+        checked,
+        f"replayed {len(checked)}/{len(selected)} modules of {entry} sha256={digest}",
+    )
+
+
+def checker_path(root: Path) -> str:
+    prefix = subprocess.check_output(
+        ["lean", "--print-prefix"], cwd=root, text=True
+    ).strip()
+    return str(Path(prefix) / "bin" / "leanchecker")
+
+
+def replay_real(root: Path) -> int:
+    """Amortize startup and check each batch before admitting the next."""
+    checker = checker_path(root)
+    modules = real_modules(root)
+    if not modules:
+        raise ValueError("no real-function modules")
+    checked = []
+    env = dict(os.environ)
+    env.setdefault("LEAN_NUM_THREADS", "2")
+    for group in batched(modules, 64):
+        code, output = replay_batch(checker, group, root, env)
+        if code:
+            print(
+                f"failed replay {group[0]} through {group[-1]}\n{output[-2400:]}",
+                file=sys.stderr,
+            )
+            return code
+        checked.extend(group)
+        print(
+            f"Real replay {len(checked)}/{len(modules)} through {group[-1]}", flush=True
+        )
+    print(real_receipt(checked))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--real", action="store_true", help="replay the Mathlib project")
+    mode.add_argument(
+        "--observations",
+        action="store_true",
+        help="replay AsIf.Observations and its local imports after a build",
+    )
     parser.add_argument(
         "--shard",
         default="all",
@@ -174,8 +256,34 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
+    if (args.real or args.observations) and (
+        args.shard != "all" or args.jobs is not None or os.getenv("ASIF_REPLAY_STAGE")
+    ):
+        option = "--real" if args.real else "--observations"
+        parser.error(f"{option} cannot be sharded or staged")
+
+    if args.real:
+        if args.list:
+            print(*real_modules(), sep="\n")
+            return 0
+        return replay_real(ROOT / "real")
+
+    if args.observations:
+        checked, receipt = observation_plan(ROOT, check_build=not args.list)
+        if args.list:
+            print(*checked, sep="\n")
+            return 0
+        code, output = replay_batch(checker_path(ROOT), checked, ROOT, os.environ)
+        if code:
+            print(f"failed replay AsIf.Observations\n{output}", file=sys.stderr)
+            return code
+        print(receipt)
+        return 0
+
     modules = discover_modules(ROOT)
-    selected = select_shard(read_closures(modules), args.shard)
+    closures = read_closures(modules)
+    require_root(closures, "AsIf")
+    selected = select_shard(closures, args.shard)
     replayed = drop_import_lists(selected, modules)
     if args.list:
         for mod in selected:
@@ -199,17 +307,29 @@ def main(argv: list[str] | None = None) -> int:
             override=lean_build.env_int("LEAN_BUILD_THREADS"),
         )
 
-    prefix = subprocess.check_output(
-        ["lean", "--print-prefix"], cwd=ROOT, text=True
-    ).strip()
-    checker = str(Path(prefix) / "bin" / "leanchecker")
+    checker = checker_path(ROOT)
 
+    # CI stages only the uniquely assigned subset of this shard's build.
+    # Capture the object identities before launching any kernel checker.
+    destination = os.environ.get("ASIF_REPLAY_STAGE")
+    if destination:
+        from tools import lean_artifacts
+
+        if "/" not in args.shard:
+            parser.error("ASIF_REPLAY_STAGE requires a numbered shard")
+        inputs = sorted(set().union(*(closures[name] for name in selected)))
+        build = ROOT / lean_artifacts.BUILD
+        lean_artifacts.check_imports(build, inputs, closures, local=True)
+        before = lean_artifacts.objects(build, inputs)
+    completed = []
     failures: list[tuple[str, int, str]] = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for mod, rc, out in pool.map(lambda m: _replay_one(checker, m, ROOT), replayed):
             if rc != 0:
                 failures.append((mod, rc, out))
                 print(f"FAIL replay {mod} (rc={rc}):\n{out[-1200:]}", flush=True)
+            else:
+                completed.append(mod)
 
     if failures:
         names = ", ".join(m for m, _, _ in failures[:10])
@@ -220,6 +340,11 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         return 1
+
+    if completed != replayed:
+        raise ValueError("missing, reordered or unexpected Lean checker result")
+    if destination:
+        lean_artifacts.stage(ROOT, args.shard, Path(destination), completed, before)
 
     print(
         f"replayed {len(replayed)}/{len(modules)} modules of AsIf "

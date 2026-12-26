@@ -38,6 +38,23 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
 
+  # The result mutants alone have consumed most of the old kernel job.
+  # Run the MPFR and sanitizer controls, result mutants and rounding-mode
+  # checks in independent jobs. Both local Make entry points still run all.
+  math64:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop --command bash tools/ci.sh math64 --shard "${{ matrix.shard }}/3"
+
   # Build and replay AsIf in parts. No job builds all of it, which takes too long.
   replay:
     strategy:
@@ -55,25 +72,31 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: df -h .
       - run: nix develop --command bash tools/ci.sh replay --shard "${{ matrix.shard }}/30"
+        env:
+          ASIF_REPLAY_STAGE: build/lean-stage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lean-${{ matrix.shard }}
-          path: .lake/build
+          path: build/lean-stage
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 1
           retention-days: 1
 
-  # Put the parts together, build and replay the modules that import them, and
-  # audit the whole library. Files that several parts hold are identical, and Lake
-  # builds a module again if its trace differs.
-  proofs:
+      - if: always()
+        run: df -h .
+
+  # Complete the imports shared between shards once. Lake checks the build
+  # traces, then every consumer reruns the audit on the assembled library.
+  assemble:
     needs: replay
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       LEAN_BUILD_THREADS: 3
+      LEAN_NUM_THREADS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,14 +105,31 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: lean-*
-          merge-multiple: true
+          merge-multiple: false
+          path: build/lean-shards
+      - run: df -h .
+      - run: python3 -BO tools/lean_artifacts.py install 30
+      - run: nix develop --command bash tools/ci.sh assemble
+      - run: python3 -BO tools/lean_artifacts.py seal 30
+      - if: always()
+        run: df -h .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audited-lean
           path: .lake/build
-      - run: nix develop --command bash tools/ci.sh proofs
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
 
-  # The theorems about real functions, on top of Mathlib. Its compiled modules are
-  # downloaded, not built, and the modules of AsIf come from the parts.
-  real:
-    needs: replay
+  # Rest replay, Mathlib, byte changes and native execution have independent
+  # budgets. Only the native suite depends on runner instruction support.
+  verify:
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [proofs, real, machine, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -102,10 +142,14 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: lean-*
-          merge-multiple: true
+          name: audited-lean
           path: .lake/build
-      - run: nix develop --command bash tools/ci.sh real
+      - run: python3 -BO tools/lean_artifacts.py check 30
+      - run: df -h .
+      - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
+      - run: python3 -BO tools/lean_artifacts.py check 30 --after-use
+      - if: always()
+        run: df -h .
 
   # Every binary32 input through each math-library fold. Needs no AVX-512.
   sweeps:
@@ -137,7 +181,7 @@ jobs:
   # Preserve the existing check name for branch protection.
   check:
     if: always()
-    needs: [unit, validate, replay, proofs, real, sweeps, cross]
+    needs: [unit, validate, math64, replay, assemble, verify, sweeps, cross]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -145,16 +189,18 @@ jobs:
         env:
           UNIT: ${{ needs.unit.result }}
           VALIDATION: ${{ needs.validate.result }}
+          MATH64: ${{ needs.math64.result }}
           REPLAY: ${{ needs.replay.result }}
-          PROOFS: ${{ needs.proofs.result }}
-          REAL: ${{ needs.real.result }}
+          ASSEMBLE: ${{ needs.assemble.result }}
+          VERIFY: ${{ needs.verify.result }}
           SWEEPS: ${{ needs.sweeps.result }}
           CROSS: ${{ needs.cross.result }}
         run: |
           test "$UNIT" = success
           test "$VALIDATION" = success
+          test "$MATH64" = success
           test "$REPLAY" = success
-          test "$PROOFS" = success
-          test "$REAL" = success
+          test "$ASSEMBLE" = success
+          test "$VERIFY" = success
           test "$SWEEPS" = success
           test "$CROSS" = success

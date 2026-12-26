@@ -28,10 +28,14 @@ PROTECTED_PATHS = frozenset(
         "ROADMAP.md",
         "benchmarks/archives.sha256",
         "benchmarks/tests.txt",
+        "docs/claim-coverage.md",
         "docs/claim-register.md",
         "tests/Audit.lean",
         "tools/ci-targets.txt",
         "tools/ci.py",
+        "tools/ci_receipts.py",
+        "tools/evidence_readers.py",
+        "tools/claims.sha256",
         "tools/evidence.sha256",
     }
 )

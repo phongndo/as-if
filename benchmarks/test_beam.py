@@ -214,7 +214,13 @@ class BeamTests(unittest.TestCase):
         self.assertEqual(order, ["forget", "build", "sessions may start"])
 
     def test_no_other_recipe_calls_lake_build(self):
-        # Such a call would accept what lean-beam saved. This finds the plain spellings.
+        # Such a call would accept what lean-beam saved. Do not match
+        # adjacent directory names (the hidden Lake cache and build).
+        command = re.compile(r"""(?<![\w.])lake["',\s]+build\b""")
+        exe = "lake"
+        self.assertRegex(f"/bin/{exe} build", command)
+        self.assertRegex(repr([exe, "build"]), command)
+        self.assertNotRegex(repr(["." + exe, "build"]), command)
         found = []
         for folder, below, names in Path(beam.ROOT).walk():
             below[:] = [
@@ -226,7 +232,7 @@ class BeamTests(unittest.TestCase):
                 path = folder / name
                 if name == "Makefile" or path.suffix in {".mk", ".py", ".sh", ".yml"}:
                     text = path.read_text(errors="replace")
-                    if re.search(r"""\blake["',\s]+build\b""", text):
+                    if command.search(text):
                         found.append(path.relative_to(beam.ROOT).as_posix())
         self.assertEqual(found, ["tools/lean_build.py"])
 

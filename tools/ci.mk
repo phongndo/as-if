@@ -1,8 +1,11 @@
 # Linux x86-64 with the pinned development shell. Cross-target object
 # checks never enter the vector functions. Use separate clean builds
 # for baseline-ISA binaries and native runs (see tools/ci.sh).
-.PHONY: portable portable-proof portable-objects portable-kernels
-portable: portable-proof portable-kernels
+.PHONY: portable portable-proof portable-objects portable-kernels portable-backends
+portable: portable-proof portable-kernels portable-images portable-backends
+
+# These machine models run even when the runner cannot execute AVX-512.
+portable-backends: machine-stops tpu-text tpu-text-proof ptx64-text ptx64-record ptx64-lean machine-ptx
 
 portable-objects: proof build/bf16-x86_64.o build/test-cpu
 	python3 -BO tools/test_text.py

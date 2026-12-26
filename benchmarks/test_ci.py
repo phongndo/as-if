@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import re
 import sys
 import unittest
@@ -13,7 +14,17 @@ import archives
 import unit
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+    from tests import check_audit
+    from tests.kernels.math64 import run as math64
     from tools import ci, portable_bytes
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def table_report(label, tree):
+    # Count the package root as well as its submodules, including import lists.
+    count = 1 + len(list((ROOT / tree).rglob("*.lean")))
+    return f"{label}: the compiler tables of {count} modules have only known entries"
 
 
 def cpu(n, flags):
@@ -28,11 +39,29 @@ class TierTests(unittest.TestCase):
 .SHELLFLAGS := -eu -o pipefail -c
 
 # Files
-.PHONY: check portable-kernels portable-proof replay evidence llvm-sweeps unit control probe assembly
+.PHONY: check portable-kernels portable-proof replay evidence llvm-sweeps unit control probe assembly portable-math64 math portable-images image proof portable-backends proof-real
 
-check: unit
+check: unit portable-math64 portable-images proof
 
-portable-kernels: control
+portable-images: image
+
+portable-backends: proof
+
+proof-real: proof
+\tcheck-real
+
+proof:
+\tcheck-proof
+
+image: proof
+\tcheck-image
+
+portable-kernels: control portable-math64
+
+portable-math64: math
+
+math:
+	./math
 
 portable-proof: probe
 
@@ -58,9 +87,27 @@ assembly:
 """
         with patch.object(ci, "PINS") as pins:
             pins.read_text.return_value = ci.inspect_plan(src)[1]
-            self.assertEqual(ci.graph(src)["portable-kernels"], {"control", "probe"})
+            tiers, goals = ci.graph(src)
+            self.assertEqual(tiers["portable-kernels"], {"control", "probe", "math"})
+            self.assertEqual(
+                goals, {"check": ["unit", "proof"], "portable-kernels": ["control"]}
+            )
             for old, new in (
                 ("check: unit", "check:"),
+                ("check: unit portable-math64", "check: unit"),
+                ("control: | probe", "control: math | probe"),
+                ("math:\n", "math: probe\n"),
+                ("image: proof", "image:"),
+                ("image: proof", "image: proof probe"),
+                ("images: image", "images: image image"),
+                ("portable-images proof", "portable-images"),
+                ("portable-images proof", "portable-images image proof"),
+                ("portable-backends: proof", "portable-backends: probe"),
+                ("check-real", "@:"),
+                (
+                    "portable-kernels: control",
+                    "portable-kernels: control portable-math64",
+                ),
                 ("portable-proof: probe", "portable-proof: assembly"),
                 ("replay: probe", "replay:"),
                 ("control: | probe", "control:"),
@@ -75,7 +122,7 @@ assembly:
 
     def test_driver_completions(self):
         unit = "Makefile:67: update target 'bench-test' due to: target is .PHONY\n"
-        cmd, done = ci.BY_TARGET["bench-test"]
+        *checks, cmd, done = ci.BY_TARGET["bench-test"]
         other = unit.replace("bench-test", "different")
         ignored = "make: [Makefile:67: bench-test] Error 1 (ignored)\n"
         args, required, marks = ci.plan("unit", {}, [])
@@ -83,7 +130,14 @@ assembly:
         with contextlib.redirect_stdout(io.StringIO()):
             noble = "Makefile:67: target 'bench-test' does not exist\n"
             for trace in (unit, noble):
-                ci.validate([trace, cmd, done], required, marks)
+                ci.validate([trace, *checks, cmd, done], required, marks)
+                for i in range(len(checks)):
+                    with self.assertRaises(ValueError):
+                        ci.validate(
+                            [trace, *checks[:i], *checks[i + 1 :], cmd, done],
+                            required,
+                            marks,
+                        )
                 for bad in (
                     [":"],
                     ["true"],
@@ -98,14 +152,14 @@ assembly:
                         self.subTest(trace=trace, bad=bad),
                         self.assertRaises(ValueError),
                     ):
-                        ci.validate([trace, *bad], required, marks)
+                        ci.validate([trace, *checks, *bad], required, marks)
             for malformed in (
                 noble.replace("does not exist", ""),
                 noble.replace("target", "update target"),
                 unit.replace("update ", ""),
             ):
                 with self.assertRaises(ValueError):
-                    ci.validate([malformed, cmd, done], required, marks)
+                    ci.validate([malformed, *checks, cmd, done], required, marks)
             # Count same-looking summaries under their own driver.
             a, b = "oracle-scalar-regression", "oracle-vector-regression"
             records = [
@@ -119,6 +173,25 @@ assembly:
             with self.assertRaises(ValueError):
                 ci.validate(records, {a, b}, set())
 
+    def test_contradictory_summary(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            for target, bogus in (
+                ("softmax-sweep", "softmax shifted=1 ties=1 second=0 prev=0"),
+                ("softmax-check", "Native softmax width=49152 unit_rows=0"),
+                ("apple-controls", "Metal gap recorder rejected 0 host faults"),
+                ("apple-controls", "RN denominators=1 direct_ties=0 scaled_ties=0"),
+                ("observations", "Lean matched 0 softmax rows"),
+            ):
+                trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
+                lines = [trace, *ci.BY_TARGET[target]]
+                ci.validate(lines, {target}, set())
+                for log in (lines + [bogus], [bogus] + lines, lines + [lines[1]]):
+                    with (
+                        self.subTest(target=target, extra=bogus),
+                        self.assertRaises(ValueError),
+                    ):
+                        ci.validate(log, {target}, set())
+
     def test_mixed(self):
         all_flags = cpu(0, ci.FEATURES)
         self.assertFalse(ci.missing_features(all_flags))
@@ -130,54 +203,395 @@ assembly:
 
     def test_invariant(self):
         tiers = {
-            "portable-proof": {"replay", "portable-objects"},
-            "portable-kernels": {"oracle-scalar-regression"},
-            "check": {"packed-isa"},
+            "portable-proof": {"proof", "portable-objects"},
+            "portable-math64": {"arithmetic"},
+            "portable-kernels": {"oracle-scalar-regression", "arithmetic"},
+            "portable-images": {"proof", "machine-bytes", "machine-bytes32"},
+            "portable-backends": {"proof", "machine-stops"},
+            "check": {
+                "doctor",
+                "proof",
+                "machine-bytes",
+                "machine-bytes32",
+                "machine-stops",
+                "packed-isa",
+                "arithmetic",
+            },
             "evidence": {"evidence-core"},
         }
+        goals = {
+            "check": ["doctor", "proof", "machine-stops", "packed-isa"],
+            "portable-kernels": ["oracle-scalar-regression"],
+        }
         for missing in ([], ["bmi2"]):
-            for name, target in (
-                ("proofs", "portable-proof"),
-                ("kernels", "portable-kernels"),
-                ("evidence", "evidence"),
+            expected = {
+                "assemble": {"doctor", "proof", "proof-coverage"},
+                "real": {"doctor", "proof", "proof-real"},
+                "proofs": tiers["portable-proof"] | {"doctor", "replay"},
+                "machine": tiers["portable-images"] | {"doctor"},
+                "native": {"doctor", "proof", "machine-stops"}
+                if missing
+                else set(goals["check"]),
+                "kernels": {"doctor", "oracle-scalar-regression"},
+                "evidence": tiers["evidence"],
+            }
+            for suite, targets in expected.items():
+                args, required, marks = ci.plan(suite, tiers, missing, goals=goals)
+                self.assertEqual(targets, required, suite)
+                self.assertNotIn("portable-math64", args)
+                self.assertNotIn("arithmetic", args)
+                self.assertEqual(
+                    "packed-isa" in args, suite == "native" and not missing
+                )
+                self.assertEqual("REPLAY_SHARD=rest" in args, suite == "proofs")
+                if "proof" in required:
+                    self.assertIn(
+                        ("proof", r"as-if: audited [1-9][0-9]* theorems"), marks
+                    )
+                    self.assertIn(
+                        ci.literal("proof", table_report("as-if", "AsIf")), marks
+                    )
+            self.assertIn(
+                "-march=x86-64",
+                " ".join(ci.plan("kernels", tiers, missing, goals=goals)[0]),
+            )
+
+    def test_machine_requires_each_outcome(self):
+        targets = {"machine-bytes", "machine-bytes32"}
+        args, required, marks = ci.plan(
+            "machine", {"portable-images": targets | {"proof"}}, ["avx512f"]
+        )
+        self.assertEqual(args, ["doctor", "portable-images"])
+        records = []
+        for target in sorted(required):
+            records.append(
+                f"Makefile:1: update target '{target}' due to: target is .PHONY\n"
+            )
+            if target == "proof":
+                records.append("as-if: audited 937 theorems\n")
+                records.append(table_report("as-if", "AsIf"))
+            if target in targets:
+                self.assertTrue(ci.BY_TARGET[target])
+                records.extend(ci.BY_TARGET[target])
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate(records, required, marks)
+            for i in range(len(records)):
+                with self.assertRaises(ValueError):
+                    ci.validate(records[:i] + records[i + 1 :], required, marks)
+
+    def test_math64_partition(self):
+        kinds = {
+            "oracle-math64": ["mpfr"],
+            "oracle-math64-defects": ["defect"],
+            "oracle-math64-sanitize": ["sanitized", "undefined"],
+            "oracle-math64-modes": ["environments", "modes"],
+        }
+        leaves = set(kinds)
+        panels = json.loads(ci.math64_record.ARCHIVE.read_bytes())["runs"]
+        for target, expected in kinds.items():
+            self.assertEqual([s.split()[1] for s in ci.BY_TARGET[target]], expected)
+        tiers = {"portable-math64": leaves}
+        with (
+            patch.dict(ci.BY_TARGET, {"oracle-math64-modes": ()}),
+            self.assertRaisesRegex(ValueError, "completion records"),
+        ):
+            ci.plan("math64", tiers, [], "1/3")
+        seen = []
+        for part in range(1, 4):
+            args, required, marks = ci.plan("math64", tiers, [], f"{part}/3")
+            self.assertEqual(set(args), required)
+            self.assertGreater(len(required), 1)
+            seen.extend(args[1:])
+            records = [
+                f"Makefile:1: update target '{a}' due to: target is .PHONY\n"
+                for a in args
+            ]
+            lines = []
+            essential = []
+            for trace, name in zip(records, args, strict=True):
+                essential.append(len(lines))
+                lines.append(trace)
+                for kind in kinds.get(name, []):
+                    essential.extend(
+                        (len(lines), len(lines) + 1, len(lines) + len(panels[kind]) - 1)
+                    )
+                    lines.extend(panels[kind])
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate(lines, required, marks)
+                for i in essential:
+                    with self.assertRaises((ValueError, SystemExit)):
+                        ci.validate(lines[:i] + lines[i + 1 :], required, marks)
+        self.assertCountEqual(seen, leaves)
+        for bad in ("0/3", "2/5", "3/1", "a/b"):
+            with self.assertRaises(ValueError):
+                ci.plan("math64", tiers, [], bad)
+
+    def test_math64_binds_worker_results(self):
+        log = ci.math64_record
+        panels = json.loads(log.ARCHIVE.read_bytes())["runs"]
+        for target, kinds in log.TARGETS.items():
+            trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
+            body = [s for k in kinds for s in panels[k]]
+            for bad in (
+                ci.BY_TARGET[target],
+                body + body[-1:],
+                [*body[:2], body[1], *body[3:]],
             ):
-                args, required, _ = ci.plan(name, tiers, missing)
-                self.assertIn(target, args)
-                self.assertLessEqual(tiers[target], required)
-                self.assertEqual("check" in args, name == "proofs" and not missing)
-                self.assertEqual("packed-isa" in required, "check" in args)
-                self.assertEqual("REPLAY_SHARD=rest" in args, name == "proofs")
-        self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
+                with (
+                    self.subTest(target=target),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    self.assertRaises((ValueError, SystemExit)),
+                ):
+                    ci.validate([trace, *bad], {target}, set())
+        # A duplicate result can keep the exact digest of the requested edits.
+        cmd, first, *other, receipt = panels["defect"]
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(ValueError, "edit"),
+        ):
+            ci.validate(
+                [
+                    "Makefile:1: update target 'oracle-math64-defects' due to: target is .PHONY",
+                    cmd,
+                    *([first] * (len(other) + 1)),
+                    receipt,
+                ],
+                {"oracle-math64-defects"},
+                set(),
+            )
+
+    def test_math64_exit_attribution(self):
+        log = ci.math64_record
+        panels = json.loads(log.ARCHIVE.read_bytes())["runs"]
+        body = [
+            s.replace(" / LeakSanitizer)", " / counter only)").replace(
+                "WARNING:", "==2342==WARNING:"
+            )
+            for s in panels["sanitized"] + panels["undefined"]
+        ]
+        target = "oracle-math64-sanitize"
+        counts = log.check_live(target, body)["undefined"]
+        self.assertEqual(counts["counter"], 3)
+        self.assertNotIn("leak", counts)
+        for old, new in (
+            ("counter only", ""),
+            ("764629 arrays", "764628 arrays"),
+            ("WARNING:", ""),
+        ):
+            with self.assertRaises(ValueError):
+                log.check_live(target, [s.replace(old, new) for s in body])
+
+    def test_backend_receipts(self):
+        for target in ("tpu-text", "ptx64-text", "ptx64-record"):
+            trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
+            lines = [trace, *ci.BY_TARGET[target]]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate(lines, {target}, set())
+                for i in range(1, len(lines)):
+                    with self.assertRaises(ValueError):
+                        ci.validate(lines[:i] + lines[i + 1 :], {target}, set())
+
+    def test_math64_ancillary_failures(self):
+        ok = "cbrt: 0 of 6053102 inputs differ\n"
+        rate = "cbrt: 1001 of 1980250 guesses missed, limit 1000\n"
+        leak = "cbrt: 17 arrays of limbs are not free\n"
+        for wanted, evidence in (("leak", leak), ("guesses", rate)):
+            self.assertTrue(math64.observed_failure("cbrt", 1, ok + evidence, wanted))
+            self.assertFalse(math64.observed_failure("cbrt", 1, ok + evidence))
+            for text in (
+                ok,
+                evidence,
+                ok + evidence * 2,
+                ok + evidence.replace("cbrt", "hypot"),
+                ok.replace("0 of", "1 of") + evidence,
+                ok + rate.replace("1001", "1000"),
+                ok + rate.replace("1001", "1980251"),
+                ok + rate.replace("1980250", "2000"),
+                ok + rate.replace("limit 1000", "limit 0"),
+                ok + leak.replace("17", "0"),
+                ok + leak.replace("17", "-1"),
+            ):
+                self.assertFalse(math64.observed_failure("cbrt", 1, text, wanted), text)
+            for status in (0, 2, -1):
+                self.assertFalse(
+                    math64.observed_failure("cbrt", status, ok + evidence, wanted)
+                )
+        clean = ok + rate.replace("1001", "154")
+        self.assertEqual(
+            math64.totals(["cbrt"], [(0, clean)], False), {"cbrt": (6053102, 0)}
+        )
+        for text in (
+            ok,
+            ok + rate,
+            ok + rate * 2,
+            clean + leak,
+            clean.replace("1980250", "154"),
+            ok + "cbrt: 0 of 1 guesses missed, limit 0\n",
+        ):
+            with self.assertRaises(ValueError):
+                math64.totals(["cbrt"], [(0, text)], False)
+
+    def test_math64_attribution(self):
+        where = "stopped at the input exp10(0), rounding downward\n"
+        wanted = "out of bounds"
+        ub = f"/tmp/kernels/math64/exp10.h:1:2: runtime error: index 3 {wanted}\n"
+        self.assertTrue(math64.diagnosis("exp10", 1, where, ub, wanted, True))
+        for code, text, report in (
+            (2, where, ub),
+            (1, where * 2, ub),
+            (1, where.replace("exp10", "exp"), ub),
+            (1, where.replace("exp10(0)", "nothing()"), ub),
+            (1, where.replace("downward", "to nearest"), ub),
+            (1, where.replace("downward", "unknown"), ub),
+            (1, where.replace("downward", "upward"), ub),
+            (1, where.replace("(0)", "(0, 0)"), ub),
+            (1, where.replace("(0)", "(00)"), ub),
+            (1, where.split(",")[0], ub),
+            (1, where, ub * 2),
+            (1, where, ub.replace("runtime error:", "warning:")),
+            (1, where, ub.replace("out of bounds", "overflow") + f"  #1 in {wanted}"),
+            (1, where, ub + "==1==ERROR: AddressSanitizer: unrelated"),
+        ):
+            self.assertIsNone(
+                math64.diagnosis("exp10", code, text, report, wanted, True)
+            )
+        self.assertIsNone(math64.diagnosis("exp10", 1, where, ub, wanted, False))
+        address = "==2==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+        self.assertTrue(
+            math64.diagnosis(
+                "ln_side",
+                1,
+                "stopped at the input ln_side(0, 0, 0, 200000000000000, 7f, 200000000000000, fffffbcd)",
+                address,
+                "heap-use-after-free",
+                False,
+            )
+        )
+        leak = (
+            "ln_side: 0 of 44 inputs differ\nln_side: 4 arrays of limbs are not free\n"
+        )
+        msg = "arrays of limbs are not free"
+        self.assertTrue(math64.diagnosis("ln_side", 1, leak, "", msg, False))
+        self.assertIsNone(math64.diagnosis("ln_side", 1, leak, ub, msg, False))
+        lsan = "==222==ERROR: LeakSanitizer: detected memory leaks\n"
+        self.assertEqual(
+            math64.diagnosis("ln_side", 1, leak, lsan, msg, False), "at exit"
+        )
+        for output, error in (
+            (leak + "stopped at the input ln_mantissa(1, 3)\n", lsan),
+            (leak, lsan + lsan),
+            (leak, lsan + ub),
+            (leak, "unrelated failure"),
+            (leak.replace("4 arrays", "0 arrays"), lsan),
+            (leak.replace("0 of", "1 of"), lsan),
+        ):
+            self.assertIsNone(math64.diagnosis("ln_side", 1, output, error, msg, False))
+
+    def test_math64_watchdog(self):
+        alert = math64.WATCHDOG
+        stall = f"{alert}\nstopped at the input atan2_slow(1, 800001, 4d10a43d)\n"
+        self.assertTrue(math64.diagnosis("atan2f", 1, stall, "", alert, True))
+        for text in (
+            stall.replace("atan2_slow", "atan2f"),
+            stall.replace("1, 800001, 4d10a43d", "1"),
+            stall.replace("4d10a43d", "ffffffff"),
+            alert,
+            stall.rstrip() + ", rounding upward\n",
+            stall * 2,
+        ):
+            self.assertIsNone(math64.diagnosis("atan2f", 1, text, "", alert, True))
+        self.assertIsNone(math64.diagnosis("atan2f", 1, stall, "aborted", alert, True))
+        self.assertIsNone(math64.diagnosis("atan2f", 1, stall, "", alert, False))
+
+    def test_math64_compiler(self):
+        diagnostic = (
+            "/tmp/kernels/math64/limbs.h:28:50: error: variable 'rest' may be "
+            "uninitialized when used here [-Werror,-Wconditional-uninitialized]\n"
+        )
+        self.assertTrue(math64.uninitialized("limbs.h", 1, diagnostic))
+        for text in (
+            diagnostic * 2,
+            diagnostic.replace("rest", "other"),
+            diagnostic.replace("limbs", "base"),
+            "error: uninitialized file",
+        ):
+            self.assertFalse(math64.uninitialized("limbs.h", 1, text))
+
+    def test_math64_reports(self):
+        ok = "acos: 0 of 5 inputs differ\n"
+        fail = "acos: 2 of 5 inputs differ\n"
+        self.assertTrue(math64.observed_failure("acos", 1, fail))
+        for report in (
+            ok + "acos: 1 arrays of limbs are not free\n",
+            "acos: the results differ from 20 of 40 guesses",
+            fail + fail,
+            fail.replace("acos", "asin"),
+            fail.replace("2 of", "6 of"),
+            fail + "acos: runtime error: invalid shift",
+            fail + "stopped at the input acos(0)",
+        ):
+            self.assertFalse(math64.observed_failure("acos", 1, report))
+        for status in (0, -1, 2):
+            self.assertFalse(math64.observed_failure("acos", status, fail))
+        modes = "acos: 3 inputs in each of 8 environments\n"
+        self.assertEqual(
+            math64.totals(["acos"], [(0, ok + modes)], True), {"acos": (5, 3)}
+        )
+        for report in (
+            ok,
+            modes,
+            ok + modes * 2,
+            ok + modes.replace("8", "7"),
+            ok + modes.replace("3", "6"),
+            fail + modes,
+        ):
+            with self.assertRaises(ValueError):
+                math64.totals(["acos"], [(0, report)], True)
 
     def test_sweeps(self):
-        names = {f"{c}-native" for c in "abcdefg"}
-        tiers = {"llvm-sweeps": names | {"proof"}}
+        names = set(ci.SWEEPS)
+        self.assertEqual((len(names), sum(ci.SWEEPS.values())), (31, 336))
+        tiers = {"llvm-sweeps": names}
+        for wrong in (names - {"rsqrt-native"}, names | {"proof"}):
+            with self.assertRaisesRegex(ValueError, "sweep inventory"):
+                ci.plan("sweeps", {"llvm-sweeps": wrong}, [])
         parts = [
-            ci.plan("sweeps", tiers, [], f"{i}/3")[1] - {"doctor"} for i in (1, 2, 3)
+            ci.plan("sweeps", tiers, [], f"{i}/6")[1] - {"doctor"} for i in range(1, 7)
         ]
         self.assertEqual(set().union(*parts), names)
         self.assertEqual(sum(map(len, parts)), len(names))
-        for bad in ("0/3", "4/3", "1/8", "1", "a/b"):
+        for bad in ("0/3", "4/3", "1/32", "1", "a/b"):
             with self.assertRaises(ValueError):
                 ci.plan("sweeps", tiers, [], bad)
-        trace = "llvm/targets.mk:1: update target 'a-native' due to: target is .PHONY\n"
-        good = (
-            "a-native: 0 / 42,949,672,960 diffs (10 kernels x all 2^32, 20.64 s) PASS\n"
-        )
+        for target in names:
+            trace = f"llvm/targets.mk:1: update target '{target}' due to: target is .PHONY\n"
+            good = [line + "\n" for line in ci.BY_TARGET[target]]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate([trace, *good], {target}, set())
+                for i in range(len(good)):
+                    with self.assertRaises(ValueError):
+                        ci.validate([trace, *good[:i], *good[i + 1 :]], {target}, set())
+
+    def test_sweep_substitutions(self):
+        trace = "llvm/targets.mk:1: update target 'exp10log10-native' due to: target is .PHONY\n"
+        transform = "LLVM sweep exp10log10-native transformed=9 constant=1 f64=0\n"
+        count = "LLVM sweep exp10log10-native inputs=4294967296 kernels=10 comparisons=42949672960\n"
 
         def check(*lines):
             with contextlib.redirect_stdout(io.StringIO()):
-                ci.validate([trace, *lines], {"a-native"}, set(), {"a-native"})
+                ci.validate([trace, *lines], {"exp10log10-native"}, set())
 
-        check(good)
-        check(
-            "as-if-acosh exhaustive 2^32 x 10 kernels (42.95B checks): errs=0 (13.93s)\n"
-        )
+        check(transform, count)
         for bad in (
-            [],
-            [good, good],
-            [good.replace(" 0 /", " 1 /")],
-            [good.replace("PASS", "FAIL")],
+            [transform, "a-native: 0 / 0 diffs (short) PASS\n"],
+            [transform, count, count],
+            [transform, count, count.replace("kernels=10", "kernels=11")],
+            [transform, count.replace("exp10log10", "acosh")],
+            [transform, count.replace("inputs=4294967296", "inputs=0")],
+            [transform, count.replace("comparisons=42949672960", "comparisons=1")],
+            [transform.replace("9 constant=1", "10 constant=0"), count],
+            [transform.replace("f64=0", "f64=1"), count],
+            [transform, trace.replace("exp10log10", "acosh"), count],
         ):
             with self.assertRaises(ValueError):
                 check(*bad)
@@ -194,53 +608,122 @@ assembly:
             "Makefile:1: update target 'doctor' due to: target is .PHONY\n",
             "Makefile:1: update target 'replay' due to: target is .PHONY\n",
         ]
-        good = "replayed 145/867 modules of AsIf (shard 2/6, 0 failed)\n"
+        good = ci.replay_receipt("2/6") + "\n"
         with contextlib.redirect_stdout(io.StringIO()):
-            ci.validate([*traces, good], required, marks)
-            for bad_line in (
-                "replayed 145/867 modules of AsIf (shard 1/6, 0 failed)\n",
-                "replayed 145/867 modules of AsIf (shard 2/6, 1 failed)\n",
-                "replayed 0/867 modules of AsIf (shard 2/6, 0 failed)\n",
+            run = [*traces, good]
+            ci.validate(run, required, marks)
+            for bad in (
+                [good, *traces],
+                [traces[0], good, traces[1]],
+                [*run, good],
+                [*run, "as-if: audited 1 theorems"],
+                [*run, "FAIL replay AsIf.Missing (rc=1):"],
             ):
                 with self.assertRaises(ValueError):
-                    ci.validate([*traces, bad_line], required, marks)
+                    ci.validate(bad, required, marks)
+            for bad_line in (
+                good.replace("shard 2/6", "shard 1/6"),
+                good.replace("0 failed", "1 failed"),
+                re.sub(r"replayed \d+/", "replayed 0/", good),
+                re.sub(r"replayed \d+/", "replayed 1/", good),
+                re.sub(r"/\d+ modules", "/2 modules", good),
+            ):
+                for bad in ([*traces, bad_line], [*run, bad_line], [bad_line, *run]):
+                    with self.assertRaises(ValueError):
+                        ci.validate(bad, required, marks)
 
     def test_real(self):
         args, required, marks = ci.plan("real", {}, [])
         self.assertEqual(args, ["doctor", "proof-real"])
+        doctor, proof, real = (
+            f"Makefile:1: target '{name}' does not exist\n"
+            for name in ("doctor", "proof", "proof-real")
+        )
+        audit = "as-if: audited 97961 theorems\n"
+        real_audit = "as-if-real: audited 11890 theorems\n"
+        root_tables = table_report("as-if", "AsIf")
+        tables = table_report("as-if-real", "real/AsIfReal")
+
+        # The real audit checks the public translations in Math64.Source.
+        # Require the generated definitions and public table to agree.
+        source = ROOT / "AsIf/Math64/Source"
+        functions = [
+            name
+            for path in source.glob("*.lean")
+            for name in re.findall(r"(?m)^def (as_if_\w+_cr)\b", path.read_text())
+        ]
+        entries = re.findall(
+            r'\("(as_if_\w+_cr)",', (source / "Table.lean").read_text()
+        )
+        self.assertCountEqual(functions, entries)
+        self.assertEqual(len(set(entries)), len(entries))
+        defined = f"as-if-real: C defines every operation of {len(functions)} functions"
+        defects = sum(marker is not None for _, marker in check_audit.OTHER)
+        controls = [
+            "proof coverage rejected a missing root, missing imports on disk and an orphan",
+            f"the audit found other code for a definition in {defects} modules",
+        ]
+        self.assertEqual(ci.BY_TARGET["proof-coverage"], tuple(controls))
+        wrong = "the audit found a proof of defined C with a hypothesis and one that is missing"
+        replay = ci.replay_shards.real_receipt(ci.replay_shards.real_modules()) + "\n"
         lines = [
-            *(
-                f"Makefile:1: update target '{name}' due to: target is .PHONY\n"
-                for name in sorted(required)
-            ),
-            "as-if: audited 97961 theorems\n",
-            "as-if-real: audited 11890 theorems\n",
+            doctor,
+            proof,
+            audit,
+            root_tables,
+            real,
+            real_audit,
+            tables,
+            defined,
+            *controls,
+            wrong,
+            replay,
         ]
         with contextlib.redirect_stdout(io.StringIO()):
             ci.validate(lines, required, marks)
             for i in range(len(lines)):
                 with self.assertRaises(ValueError):
                     ci.validate(lines[:i] + lines[i + 1 :], required, marks)
-            with self.assertRaises(ValueError):
-                ci.validate(
-                    [*lines[:-1], "as-if-real: audited 0 theorems\n"], required, marks
-                )
-
-    def test_workflow_runs_every_part(self):
-        root = Path(__file__).resolve().parents[1]
-        text = (root / ".github/workflows/check.yml").read_text(encoding="utf-8")
-        found = {}
-        for job in re.split(r"(?m)^  (?=\w+:$)", text):
-            if match := re.search(
-                r"(\w+) --shard \"\$\{\{ matrix\.shard \}\}/(\d+)\"", job
+            for record in (
+                audit,
+                root_tables,
+                real_audit,
+                tables,
+                defined,
+                *controls,
+                wrong,
+                replay,
             ):
-                parts = re.search(r"(?m)^        shard: \[([\d, ]+)\]$", job)
-                self.assertIsNotNone(parts, match[1])
-                found[match[1]] = (parts[1], int(match[2]))
-        self.assertEqual(set(found), {"replay", "sweeps"})
-        for suite, (parts, total) in found.items():
-            every = ", ".join(str(i) for i in range(1, total + 1))
-            self.assertEqual(parts, every, suite)
+                moved = lines.copy()
+                moved.remove(record)
+                # Both targets run Lean. A line under the other audit
+                # cannot stand in for the missing report.
+                other = real if record in (audit, root_tables) else proof
+                moved.insert(moved.index(other) + 1, record)
+                with self.assertRaises(ValueError):
+                    ci.validate(moved, required, marks)
+            for record in (root_tables, tables, defined, controls[-1]):
+                for replacement in ("0", "1"):
+                    changed = re.sub(r"\d+", replacement, record)
+                    for bad in (
+                        [*lines, changed],
+                        [changed if s == record else s for s in lines],
+                    ):
+                        with (
+                            self.subTest(receipt=changed),
+                            self.assertRaises(ValueError),
+                        ):
+                            ci.validate(bad, required, marks)
+            for bad in (
+                [*lines, "as-if-real: audited 0 theorems\n"],
+                [*lines, real_audit],
+                [*lines, replay],
+                [*lines, "failed replay AsIfReal.A through AsIfReal.B"],
+                [*lines, replay.replace("sha256=", "sha256=0")],
+                [*lines, "replayed 1/1 modules of AsIf (shard rest, 0 failed)"],
+            ):
+                with self.assertRaises(ValueError):
+                    ci.validate(bad, required, marks)
 
     def test_archive_receipt(self):
         # Cheap enough for the unit tier. A new measurement may pass its
@@ -268,6 +751,9 @@ assembly:
         )
         with self.assertRaises(ValueError):
             portable_bytes.bindings(swapped)
+        for change in ("$(BINS)", "build/packed-isa", "../arbitrary"):
+            with self.assertRaises(ValueError):
+                portable_bytes.collect(recipes.replace("build/test-schedules", change))
 
     def test_deleted_reader(self):
         targets = [
@@ -309,7 +795,7 @@ assembly:
         trace = "Makefile:1: update target 'test' due to: target is .PHONY\n"
         for label in ("make", "make[1]"):
             err = label + ": *** [Makefile:2: child] Error 1\n"
-            for marks in ({"complete"}, {"python3 -BO child": "0" * 64}):
+            for marks in ({("test", "complete")}, {"python3 -BO child": "0" * 64}):
                 with (
                     self.subTest(label=label, marks=marks),
                     contextlib.redirect_stdout(io.StringIO()),
@@ -321,11 +807,13 @@ assembly:
         good = [
             "Makefile:1: update target 'proof' due to: target is .PHONY\n",
             "as-if: audited 40 theorems\n",
+            table_report("as-if", "AsIf"),
         ]
+        audit = ci.audit_receipts()
         with contextlib.redirect_stdout(io.StringIO()):
 
             def verify(lines):
-                ci.validate(lines, {"proof"}, {r"as-if: audited [1-9][0-9]* theorems"})
+                ci.validate(lines, {"proof"}, audit)
 
             verify(good)
             for bad in (
@@ -333,12 +821,97 @@ assembly:
                 good[1:],
                 good[:-1],
                 good * 2,
-                [good[0], "as-if: audited 0 theorems\n"],
+                [good[0], "as-if: audited 0 theorems\n", good[2]],
+                [good[1], good[0], good[2]],
+                [*good, good[1]],
+                [*good, "as-if: audited 0 theorems\n"],
+                [*good, "as-if: audited 5 theorems\n"],
+                [*good, "as-if-real: audited 7 theorems\n"],
+                [*good, "replaying CheckBFOne with --fresh\n"],
                 good + ["fixed: skipped (requires AVX-512 F/DQ/BF16)"],
                 good + ["skipping hardware residuals (FMA unavailable)"],
+                good + ["SKIP"],
+                good + ["SKIP: backend unavailable"],
             ):
                 with self.assertRaises(ValueError):
                     verify(bad)
+
+            # The rest replay and fresh certificate checks run under
+            # different Make targets in the same portable proof suite.
+            tiers = {
+                "portable-proof": {
+                    "proof",
+                    "portable-objects",
+                    "bfone-cross-replay",
+                    "observation-replay",
+                }
+            }
+            _, targets, marks = ci.plan("proofs", tiers, [])
+            replay = ci.replay_receipt("rest")
+            _, observations = ci.replay_shards.observation_plan()
+            fresh = [
+                f"replaying CheckBF{name} with --fresh"
+                for name in ("One", "OneRow", "Pack", "PackRow")
+            ]
+            source = Path(__file__).resolve().parents[1] / "kernels/targets.mk"
+            bindings = portable_bytes.bindings(source.read_text())
+            counts = {
+                arch: sum(name == arch for name, *_ in bindings)
+                for arch in portable_bytes.ARCH_ELF
+            }
+            objects = f"Lean vs ELF objects {counts}, single-bit control rejected (no execution)"
+            launch = "python3 -BO tools/portable_bytes.py"
+            child = "kernels/targets.mk:1: target 'build/adamw_moments-x86_64.o' does not exist"
+            records = [
+                "Makefile:1: target 'doctor' does not exist",
+                *good,
+                "tools/ci.mk:1: target 'portable-objects' does not exist",
+                *ci.BY_TARGET["portable-objects"],
+                launch,
+                child,
+                objects,
+                "experiments/odd/bfone.mk:1: target 'bfone-cross-replay' does not exist",
+                *ci.BY_TARGET["bfone-cross-replay"],
+                *fresh,
+                "tests/observations/targets.mk:1: target 'observation-replay' does not exist",
+                observations,
+                "Makefile:1: target 'replay' does not exist",
+                replay,
+            ]
+            ci.validate(records, targets, marks)
+            ci.validate([line for line in records if line != child], targets, marks)
+            for bad in (
+                [*records, replay.replace("0 failed", "1 failed")],
+                [line for line in records if line != observations],
+                [line.replace("sha256=", "sha256=0") for line in records],
+                [*records, fresh[0]],
+                [*records, fresh[0].removesuffix(" with --fresh")],
+                [*records, "CheckBFOne: audited 0 certificates and 0 helpers"],
+                [*records, "Lean vs ELF objects {}, no control"],
+                [line for line in records if line != launch],
+                [line.replace("adamw_moments", "unexpected") for line in records],
+                [re.sub(r"'X86': \d+", "'X86': 0", line) for line in records],
+                [
+                    line.replace(fresh[-1], fresh[-1] + " with unexpected suffix")
+                    for line in records
+                ],
+                [*records[:-4], "replaying Wrong with --fresh", *records[-4:]],
+                [*records[:-2], "replaying Wrong", *records[-2:]],
+            ):
+                with self.assertRaises(ValueError):
+                    ci.validate(bad, targets, marks)
+            for report in (
+                objects,
+                replay,
+                observations,
+                *fresh,
+                *ci.BY_TARGET["bfone-cross-replay"],
+            ):
+                moved = records.copy()
+                moved.remove(report)
+                moved.insert(1, report)
+                with self.assertRaises(ValueError):
+                    ci.validate(moved, targets, marks)
 
 
 class DiscoveryTests(unittest.TestCase):

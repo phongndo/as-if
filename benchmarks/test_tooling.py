@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
+import json
 import os
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -161,6 +165,9 @@ class WorkerPolicyTests(unittest.TestCase):
             "AsIf.lean",
             "docs/claim-register.md",
             "tools/ci.py",
+            "tools/ci_receipts.py",
+            "tools/claims.sha256",
+            "docs/claim-coverage.md",
             "tools/ci-targets.txt",
             "benchmarks/tests.txt",
         ):
@@ -288,6 +295,7 @@ class ReplayShardsTests(unittest.TestCase):
         mods = replay_shards.discover_modules()
         self.assertGreater(len(mods), 1000)
         self.assertEqual(replay_shards.unknown_series(mods), [])
+        replay_shards.require_root(replay_shards.read_closures(mods), "AsIf")
 
     def test_a_name_above_other_modules_holds_only_imports(self):
         # leanchecker takes such a name for all modules below it.
@@ -332,6 +340,48 @@ class ReplayShardsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     drop({**good, name: ""})
 
+    def test_checker_must_report_exact_names(self):
+        names = ["AsIf.A", "AsIf.B"]
+        good = "replaying AsIf.B\nreplaying AsIf.A\n"
+        with patch.object(replay_shards.subprocess, "run") as runner:
+            runner.return_value.returncode = 0
+            for text in (
+                good,
+                "",
+                good.splitlines()[0],
+                good + "replaying AsIf.A\n",
+                good.replace("AsIf.A", "AsIf.A.Sub"),
+                good.replace("AsIf.B", "AsIf.A"),
+            ):
+                runner.return_value.stdout = text
+                code, _ = replay_shards.replay_batch("checker", names, Path.cwd(), {})
+                self.assertEqual(code == 0, text == good)
+                self.assertIn("--verbose", runner.call_args.args[0])
+            runner.return_value.returncode = 1
+            runner.return_value.stdout = good
+            code, _ = replay_shards.replay_batch("checker", names, Path.cwd(), {})
+            self.assertEqual(code, 1)
+
+    def test_real_replay_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AsIfReal/Sub").mkdir(parents=True)
+            (root / "AsIfReal.lean").write_text("import AsIfReal.Sub\n")
+            group = root / "AsIfReal/Sub.lean"
+            group.write_text("import AsIfReal.Sub.A\n")
+            (root / "AsIfReal/Sub/A.lean").write_text("def a := 1\n")
+            self.assertEqual(replay_shards.real_modules(root), ["AsIfReal.Sub.A"])
+            (root / "AsIfReal/Sub/B.lean").write_text("def b := 2\n")
+            with self.assertRaisesRegex(ValueError, "does not import AsIfReal.Sub.B"):
+                replay_shards.real_modules(root)
+            group.write_text("import AsIfReal.Sub.A\nimport AsIfReal.Sub.B\n")
+            self.assertEqual(
+                replay_shards.real_modules(root), ["AsIfReal.Sub.A", "AsIfReal.Sub.B"]
+            )
+            group.write_text(group.read_text() + "def c := 3\n")
+            with self.assertRaisesRegex(ValueError, "is a prefix"):
+                replay_shards.real_modules(root)
+
     def test_build_and_replay_use_the_same_override(self):
         def threads(env):
             with (
@@ -340,7 +390,11 @@ class ReplayShardsTests(unittest.TestCase):
                 patch.object(lean_build.os, "cpu_count", return_value=4),
                 patch.object(lean_build.subprocess, "run") as build,
                 patch.object(replay_shards.subprocess, "check_output", return_value=""),
-                patch.object(replay_shards, "_replay_one", return_value=("", 0, "")),
+                patch.object(
+                    replay_shards,
+                    "_replay_one",
+                    side_effect=lambda checker, module, cwd: (module, 0, ""),
+                ),
                 patch.object(
                     replay_shards,
                     "ThreadPoolExecutor",
@@ -368,6 +422,95 @@ class ReplayShardsTests(unittest.TestCase):
         for bad in ("0/3", "4/3", "1/4", "1", "a/b", "", "Rest"):
             with self.assertRaises(ValueError):
                 replay_shards.select_shard(closures, bad)
+
+
+class ObservationReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.names = ["AsIf.Base", "AsIf.Observations", "AsIf.Part.Leaf"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "AsIf/Part").mkdir(parents=True)
+        (root / "AsIf.lean").write_text("import AsIf.Observations\nimport AsIf.Other\n")
+        (root / "AsIf/Other.lean").write_text("def y := 2\n")
+        (root / "AsIf/Base.lean").write_text("def x := 1\n")
+        (root / "AsIf/Part/Leaf.lean").write_text("import AsIf.Base\ndef z := x\n")
+        (root / "AsIf/Part.lean").write_text("import AsIf.Part.Leaf\n")
+        self.entry = root / "AsIf/Observations.lean"
+        self.entry.write_text("import  AsIf.Part\n")
+        self.build = root / ".lake/build/ir/AsIf"
+        self.enterContext(patch.object(replay_shards, "ROOT", root))
+        self.enterContext(patch.dict(os.environ, ASIF_REPLAY_STAGE=""))
+        self.enterContext(
+            patch.object(replay_shards, "checker_path", return_value="checker")
+        )
+        self.runner = self.enterContext(patch.object(replay_shards.subprocess, "run"))
+
+    def setup_file(self, module, *imports):
+        # An assembled build keeps the producing runner's absolute paths.
+        base = "/builder/.lake/build/lib/lean/AsIf"
+        arts = {
+            f"AsIf.{dep}": [[f"{base}/{dep.replace('.', '/')}.olean"]]
+            for dep in imports
+        }
+        setup = {"name": f"AsIf.{module}", "isModule": False, "importArts": arts}
+        path = self.build / (module.replace(".", "/") + ".setup.json")
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(json.dumps(setup))
+
+    def setup_closure(self):
+        self.setup_file("Base")
+        self.setup_file("Part.Leaf", "Base")
+        self.setup_file("Part", "Part.Leaf", "Base")
+        self.setup_file("Observations", "Part", "Part.Leaf", "Base")
+
+    def test_source_plan_excludes_unrelated_modules_and_import_lists(self):
+        with redirect_stdout(io.StringIO()) as listing:
+            self.assertEqual(replay_shards.main(["--observations", "--list"]), 0)
+        self.assertEqual(listing.getvalue().splitlines(), self.names)
+        self.entry.write_text("")
+        with self.assertRaisesRegex(ValueError, "empty project imports"):
+            replay_shards.main(["--observations", "--list"])
+        self.runner.assert_not_called()
+
+    def test_missing_lake_import_stops_before_replay(self):
+        self.setup_closure()
+        self.setup_file("Observations", "Part", "Part.Leaf")
+        with self.assertRaisesRegex(ValueError, "Lake imports differ.*AsIf.Base"):
+            replay_shards.main(["--observations"])
+        self.runner.assert_not_called()
+
+    def test_only_exact_verbose_replay_earns_the_receipt(self):
+        self.setup_closure()
+        manifest = (
+            b"replay AsIf.Base\nreplay AsIf.Observations\n"
+            b"imports AsIf.Part\nreplay AsIf.Part.Leaf\n"
+        )
+        receipt = (
+            "replayed 3/4 modules of AsIf.Observations sha256="
+            + hashlib.sha256(manifest).hexdigest()
+        )
+        self.runner.return_value.returncode = 0
+        good = "".join(f"replaying {name}\n" for name in reversed(self.names))
+        for text in (
+            good,
+            "",
+            good.removesuffix("replaying AsIf.Base\n"),
+            good.replace("Base", "Other"),
+        ):
+            with (
+                self.subTest(output=text),
+                redirect_stdout(io.StringIO()) as out,
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                self.runner.return_value.stdout = text
+                code = replay_shards.main(["--observations"])
+                self.assertEqual(
+                    self.runner.call_args.args[0],
+                    ["lake", "env", "checker", "--verbose", *self.names],
+                )
+                self.assertEqual(code == 0, text == good)
+                self.assertEqual(out.getvalue(), receipt + "\n" if text == good else "")
+                if text != good:
+                    self.assertIn("unexpected Lean replay, missing", err.getvalue())
 
 
 if __name__ == "__main__":
