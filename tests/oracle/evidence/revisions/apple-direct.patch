@@ -1,0 +1,82 @@
+--- tests/oracle/apple_direct.m
++++ tests/oracle/apple_direct.m
+@@ -53,5 +53 @@
+-  Lane3,
+-  Tag,
+-  NoSign,
+-  NoLow,
+-  WrongFunction
++  Lane3
+@@ -60,3 +56,2 @@
+-    "clean", "zero",   "hole",    "scalar", "signal",        "payload",
+-    "omit",  "repeat", "input",   "lane0",  "lane1",         "lane2",
+-    "lane3", "tag",    "no-sign", "no-low", "wrong-function"};
++    "clean",  "zero",  "hole",  "scalar", "signal", "payload", "omit",
++    "repeat", "input", "lane0", "lane1",  "lane2",  "lane3"};
+@@ -70 +64,0 @@
+-  uint32_t inputNaNs, canonical, reconstructed, different;
+@@ -123,24 +116,0 @@
+-// The message can be formed without knowing which function will run.
+-// The decoder sees only this message, the function and the device result.
+-static uint32_t message(uint32_t x) {
+-  if ((x & 0x7fffffffu) <= 0x7f800000u)
+-    return 0;
+-  return (x & 0x003fffffu) | ((x >> 9) & 0x00400000u);
+-}
+-
+-static int preserves(const char *name) {
+-  static const char *const fixed[] = {
+-      "erfinvf", "normcdfinvf", "rcbrtf", "erfcinvf", "tgammaf",
+-      "lgammaf", "j0f",         "j1f",    "y0f",      "y1f"};
+-  for (unsigned i = 0; i < sizeof fixed / sizeof *fixed; i++)
+-    if (!strcmp(name, fixed[i]))
+-      return 0;
+-  return 1;
+-}
+-
+-static uint32_t decode(int keep, uint32_t tag, uint32_t result) {
+-  if (!keep)
+-    return result;
+-  return result | (tag & 0x003fffffu) | ((tag & 0x00400000u) << 9);
+-}
+-
+@@ -153 +122,0 @@
+-  int keep = preserves(functions[f].name);
+@@ -176,18 +144,0 @@
+-    if ((x & 0x7fffffffu) > 0x7f800000u) {
+-      r.inputNaNs++;
+-      r.canonical += device[i] == 0x7fc00000u;
+-    }
+-    uint32_t tag = message(x);
+-    if (fault == NoSign && !i)
+-      tag &= 0x003fffffu;
+-    if (fault == NoLow && i == 1)
+-      tag &= ~1u;
+-    int use = keep || (fault == WrongFunction && i == 1);
+-    uint32_t restored = decode(use, tag, device[i]);
+-    r.reconstructed++;
+-    if (restored != w) {
+-      if (!r.different && fault == Clean)
+-        fprintf(stderr, "%s x=%08x tag=%06x gpu=%08x restored=%08x want=%08x\n",
+-                functions[f].name, x, tag, device[i], restored, w);
+-      r.different++;
+-    }
+@@ -310,4 +260,0 @@
+-    r.inputNaNs += t->inputNaNs;
+-    r.canonical += t->canonical;
+-    r.reconstructed += t->reconstructed;
+-    r.different += t->different;
+@@ -330,3 +276,0 @@
+-  printf(" %u/%u %u/%u", r.inputNaNs, r.canonical, r.reconstructed,
+-         r.different);
+-  failed |= r.inputNaNs != r.canonical || r.reconstructed != n || r.different;
+@@ -343 +287 @@
+-      for (unsigned i = 0; i < Tag; i++)
++      for (unsigned i = 0; i < sizeof controls / sizeof *controls; i++)
+@@ -345,6 +288,0 @@
+-      require(!strcmp(functions[0].name, "exp2f") &&
+-                  !strcmp(functions[42].name, "erfinvf"),
+-              "NaN controls");
+-      for (unsigned i = Tag; i <= WrongFunction; i++)
+-        failed |= block(i == WrongFunction ? 42 : 0, 0xffc00000u, Tile,
+-                        (enum Fault)i);

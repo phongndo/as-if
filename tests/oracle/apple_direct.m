@@ -50,11 +50,16 @@ enum Fault {
   Lane0,
   Lane1,
   Lane2,
-  Lane3
+  Lane3,
+  Tag,
+  NoSign,
+  NoLow,
+  WrongFunction
 };
 static const char *const controls[] = {
-    "clean",  "zero",  "hole",  "scalar", "signal", "payload", "omit",
-    "repeat", "input", "lane0", "lane1",  "lane2",  "lane3"};
+    "clean", "zero",   "hole",    "scalar", "signal",        "payload",
+    "omit",  "repeat", "input",   "lane0",  "lane1",         "lane2",
+    "lane3", "tag",    "no-sign", "no-low", "wrong-function"};
 
 typedef struct {
   uint32_t compared, wrong, payload;
@@ -62,6 +67,7 @@ typedef struct {
 
 typedef struct {
   uint32_t scalar, misplaced, uncovered, quiet;
+  uint32_t inputNaNs, canonical, reconstructed, different;
   uint64_t sum;
   Check check[Channels];
 } Report;
@@ -114,12 +120,37 @@ static unsigned offset(unsigned group, unsigned pass, unsigned lane) {
   return (group ^ (lane * stride[pass])) + ((lane + pass) & 3);
 }
 
+// The message can be formed without knowing which function will run.
+// The decoder sees only this message, the function and the device result.
+static uint32_t message(uint32_t x) {
+  if ((x & 0x7fffffffu) <= 0x7f800000u)
+    return 0;
+  return (x & 0x003fffffu) | ((x >> 9) & 0x00400000u);
+}
+
+static int preserves(const char *name) {
+  static const char *const fixed[] = {
+      "erfinvf", "normcdfinvf", "rcbrtf", "erfcinvf", "tgammaf",
+      "lgammaf", "j0f",         "j1f",    "y0f",      "y1f"};
+  for (unsigned i = 0; i < sizeof fixed / sizeof *fixed; i++)
+    if (!strcmp(name, fixed[i]))
+      return 0;
+  return 1;
+}
+
+static uint32_t decode(int keep, uint32_t tag, uint32_t result) {
+  if (!keep)
+    return result;
+  return result | (tag & 0x003fffffu) | ((tag & 0x00400000u) << 9);
+}
+
 static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
                        const uint32_t *device, enum Fault fault) {
   environment();
   Report r = {0};
   uint32_t reference[Tile];
   uint8_t seen[Tile] = {0};
+  int keep = preserves(functions[f].name);
   for (unsigned i = 0; i < Tile; i++) {
     uint32_t x = in[i];
     r.misplaced += word(x) != base + i;
@@ -142,6 +173,24 @@ static Report evaluate(unsigned f, uint32_t base, const uint32_t *in,
     if (fault != Omit || i + 1 != Tile)
       compare(&r.check[Metal], device[i], w, x, Metal, &seen[i],
               fault == Clean);
+    if ((x & 0x7fffffffu) > 0x7f800000u) {
+      r.inputNaNs++;
+      r.canonical += device[i] == 0x7fc00000u;
+    }
+    uint32_t tag = message(x);
+    if (fault == NoSign && !i)
+      tag &= 0x003fffffu;
+    if (fault == NoLow && i == 1)
+      tag &= ~1u;
+    int use = keep || (fault == WrongFunction && i == 1);
+    uint32_t restored = decode(use, tag, device[i]);
+    r.reconstructed++;
+    if (restored != w) {
+      if (!r.different && fault == Clean)
+        fprintf(stderr, "%s x=%08x tag=%06x gpu=%08x restored=%08x want=%08x\n",
+                functions[f].name, x, tag, device[i], restored, w);
+      r.different++;
+    }
   }
   for (unsigned pass = 0; pass < 4; pass++) {
     for (unsigned group = 0; group < Tile; group += 4) {
@@ -258,6 +307,10 @@ static int block(unsigned f, uint32_t base, unsigned n, enum Fault fault) {
     r.misplaced += t->misplaced;
     r.uncovered += t->uncovered;
     r.quiet += t->quiet;
+    r.inputNaNs += t->inputNaNs;
+    r.canonical += t->canonical;
+    r.reconstructed += t->reconstructed;
+    r.different += t->different;
     r.sum += t->sum;
     for (unsigned j = 0; j < Channels; j++) {
       r.check[j].compared += t->check[j].compared;
@@ -274,6 +327,9 @@ static int block(unsigned f, uint32_t base, unsigned n, enum Fault fault) {
     printf(" %u/%u/%u", c.compared, c.wrong, c.payload);
     failed |= c.compared != n || c.wrong || c.payload > r.quiet;
   }
+  printf(" %u/%u %u/%u", r.inputNaNs, r.canonical, r.reconstructed,
+         r.different);
+  failed |= r.inputNaNs != r.canonical || r.reconstructed != n || r.different;
   require(printf("\n") > 0 && !fflush(stdout), "output");
   return failed;
 }
@@ -284,8 +340,14 @@ int main(int argc, char **argv) {
     int failed = 0;
     if (argc == 2 && !strcmp(argv[1], "--controls")) {
       require(!strcmp(functions[2].name, "sinf"), "control requires sinf");
-      for (unsigned i = 0; i < sizeof controls / sizeof *controls; i++)
+      for (unsigned i = 0; i < Tag; i++)
         failed |= block(2, 0, Tile, (enum Fault)i);
+      require(!strcmp(functions[0].name, "exp2f") &&
+                  !strcmp(functions[42].name, "erfinvf"),
+              "NaN controls");
+      for (unsigned i = Tag; i <= WrongFunction; i++)
+        failed |= block(i == WrongFunction ? 42 : 0, 0xffc00000u, Tile,
+                        (enum Fault)i);
     } else if (argc == 1) {
       for (unsigned f = 0; f < Count; f++)
         for (unsigned i = 0; i < Blocks; i++)
