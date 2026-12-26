@@ -2415,7 +2415,8 @@ static inline float as_if_cbrtf_cr(float x) {
     float res_h  = fma((3.0f * y) * delta1, delta1, res);
     float yf     = fma(-res_h, inv, y);
 
-    uint out_u = asif_mc_f2u(yf) + (uint)((q - 50) << 23);
+    /* q can be below 50. Convert before the shift for arithmetic modulo 2^32. */
+    uint out_u = asif_mc_f2u(yf) + ((uint)(q - 50) << 23);
     return asif_mc_u2f(out_u | sign);
 }
 
