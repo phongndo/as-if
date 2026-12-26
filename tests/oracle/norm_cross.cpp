@@ -22,6 +22,7 @@ using U = uint64_t;
 using Big = unsigned __int128;
 unsigned p;
 U P;
+bool omitLast;
 constexpr unsigned Batch = 512;
 struct Part {
   std::vector<Row> rows;
@@ -80,20 +81,25 @@ U floorRoot(U t) {
   return r;
 }
 
-// X in [lo,hi), every step-th integer. All intermediates in the
-// vector loop are below 2^49 in magnitude. The difference is signed.
+// X in [lo,hi), every step-th integer. X² and k² are below 2^50.
+// The scaled difference t is below P² and the residual is signed.
 template <unsigned step>
 void interval(Part &part, U k, U lo, U hi, unsigned s) {
   if (lo >= hi)
     return;
-  U count = (hi - lo + step - 1) / step;
-  part.visits += count;
+  const U count = (hi - lo + step - 1) / step;
+  U certified = 0;
   const auto delta = _mm512_setr_epi64(0, step, 2 * step, 3 * step, 4 * step,
                                        5 * step, 6 * step, 7 * step);
   const auto end = _mm512_set1_epi64(hi);
   const auto square = _mm512_set1_epi64(k * k);
   const auto half = _mm512_set1_epi64(U(1) << (2 * s - 1));
-  for (U base = lo; base < hi; base += 8 * step) {
+  // At p=10 the last interval contains just one miss. Omitting it
+  // changes no output rows, so a table comparison cannot detect it.
+  const U stop = omitLast && k == 2 * P - 1 && s == p / 2 - 1 ? lo : hi;
+  for (U base = lo; base < stop; base += 8 * step) {
+    if (base != lo + step * certified)
+      fail("candidate order");
     const auto first = _mm512_set1_epi64(base);
     const auto span = _mm512_add_epi64(first, delta);
     const auto valid = _mm512_cmplt_epi64_mask(span, end);
@@ -108,6 +114,7 @@ void interval(Part &part, U k, U lo, U hi, unsigned s) {
         _mm512_cmpgt_epi64_mask(r, n) ||
         _mm512_cmple_epi64_mask(r, _mm512_sub_epi64(_mm512_setzero_si512(), n)))
       fail("uncertified proposal");
+    certified += std::popcount(valid);
     unsigned hits = valid & _mm512_cmplt_epi64_mask(_mm512_abs_epi64(r), half);
     if (hits) {
       alignas(64) U values[8];
@@ -118,6 +125,9 @@ void interval(Part &part, U k, U lo, U hi, unsigned s) {
       }
     }
   }
+  if (certified != count)
+    fail("missing candidate");
+  part.visits += certified;
 }
 
 void *scan(void *) {
@@ -152,7 +162,8 @@ unsigned number(const char *s, unsigned lo, unsigned hi) {
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc != 3)
+  omitLast = argc == 4 && std::strcmp(argv[3], "omit-last") == 0;
+  if (argc != 3 && !omitLast)
     fail("expected precision and worker count");
   p = number(argv[1], 3, 24);
   P = U(1) << p;

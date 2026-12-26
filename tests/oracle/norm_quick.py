@@ -44,6 +44,9 @@ LIVE_FAULTS = {
     "sign": "input order",
     "skip": "missing row",
     "host": "invalid host word",
+    "broadcast": "mixed lanes",
+    "repeat": "scale order",
+    "rotate": "missing rotation",
 }
 
 
@@ -74,7 +77,7 @@ def native(line):
     return fields(
         line,
         "live",
-        "rows calls ties wrong sub overflow host_wrong host_other x y got want",
+        "rows calls mixed ties wrong sub overflow host_wrong host_other x y got want",
     )
 
 
@@ -112,7 +115,9 @@ def small(cells):
 
 def fixture():
     """Rebuild physical observations literally, without prefix counting."""
-    totals = Counter(rows=len(EXAMPLES), calls=0, ties=0, wrong=0, sub=0, overflow=0)
+    totals = Counter(
+        rows=len(EXAMPLES), calls=0, mixed=512, ties=0, wrong=0, sub=0, overflow=0
+    )
     groups = {view: defaultdict(list) for view in ("root", "sum")}
     for d, n, k, x in EXAMPLES:
         value = (x**2 << (2 * d)) + n**2
@@ -217,7 +222,16 @@ def quick(directory, live):
         path = Path(tmp) / "pairs.bin"
         if live:
             path.write_bytes(data)
-            hits, ties, errors = small(directory / "norm-cross")
+            cross = directory / "norm-cross"
+            hits, ties, errors = small(cross)
+            omitted = subprocess.run(
+                [cross, "10", "1", "omit-last"], capture_output=True, check=False
+            )
+            require(
+                omitted.returncode == 1
+                and omitted.stderr == b"norm-cross: missing candidate\n",
+                "cross-check accepted a skipped miss",
+            )
             print(
                 f"Norm cross-check matched {hits} hits, {ties} ties and {errors} errors"
             )
@@ -227,7 +241,7 @@ def quick(directory, live):
             for name, reason in LIVE_FAULTS.items():
                 exercise(tool, path, 2, name, failure=reason)
             print(
-                f"Norm kernels checked {totals['calls']} calls and rejected {len(LIVE_FAULTS)} faults"
+                f"Norm kernels checked {totals['calls']} calls plus {result['mixed']} mixed lanes and rejected {len(LIVE_FAULTS)} faults"
             )
         else:
             hits, ties, errors = small(directory / "norm-cells")

@@ -57,7 +57,10 @@ enum Fault {
   Reference,
   Skip,
   Sign,
-  Host
+  Host,
+  Repeat,
+  Broadcast,
+  Rotate
 };
 Fault fault;
 
@@ -85,7 +88,60 @@ bool nearest() {
 #endif
 }
 
-template <bool control> void packet(Row r, Hit h, unsigned j, Tally &out) {
+// Full packets below share one magnitude result across all lanes. Rotate
+// eight deliberately different answers through every lane as a separate
+// check, including both corrections, a true tie, a subnormal and overflow.
+unsigned mixed() {
+  struct Example {
+    uint32_t x, y, correct, cast;
+  };
+  constexpr Example tests[] = {
+      {0x3efff3eb, 0x3c1d5208, 0x3f000001, 0x3f000000},
+      {0x41350468, 0x3d60bb2e, 0x413504f3, 0x413504f4},
+      {0x7f6eccf8, 0x7eb8807f, 0x7f800000, 0x7f800000},
+      {0x4033dc4f, 0x3ea398f7, 0x403504f7, 0x403504f6},
+      {0x027fd774, 0x0049e421, 0x02800110, 0x02800110},
+      {0x4180010f, 0x3bb505b3, 0x4180010f, 0x41800110},
+      {0x3fb4fd67, 0x3cd11a48, 0x3fb504f4, 0x3fb504f4},
+      {0x3cffc5d0, 0x3aac8ff8, 0x3d000000, 0x3d000000},
+  };
+  uint64_t checked = 0;
+  for (unsigned order = 0; order < 8; ++order) {
+    for (unsigned rotation = 0; rotation < 8; ++rotation) {
+      if (fault == Rotate && rotation == 7)
+        continue;
+      float x[8], y[8];
+      for (unsigned i = 0; i < 8; ++i) {
+        const auto &t = tests[(i + rotation) % 8];
+        unsigned variant = order ^ i;
+        x[i] = std::bit_cast<float>((variant & 4 ? t.y : t.x) |
+                                    ((variant & 1) << 31));
+        y[i] = std::bit_cast<float>((variant & 4 ? t.x : t.y) |
+                                    ((variant & 2) << 30));
+      }
+      NormPacket v;
+      memset(&v, 0xff, sizeof(v));
+      norm_packet(x, y, &v);
+      for (unsigned i = 0; i < 8; ++i) {
+        const auto &t = tests[(i + rotation) % 8];
+        if (fault == Broadcast)
+          v.vector[i] = v.vector[0];
+        if (v.naive[i] != t.cast || v.scalar[i] != t.correct ||
+            v.reference[i] != t.correct)
+          fail("mixed reference");
+        if (v.vector[i] != t.correct)
+          fail("mixed lanes");
+      }
+      checked |= uint64_t{1} << (8 * order + rotation);
+    }
+  }
+  if (checked != UINT64_MAX)
+    fail("missing rotation");
+  return 8 * std::popcount(checked);
+}
+
+template <bool control>
+void packet(Row r, Hit h, unsigned j, uint64_t before, Tally &out) {
   const uint32_t a = encode(r.x, j - 1), b = encode(r.n, j - 1 - r.d);
   const double u = std::bit_cast<double>(uint64_t(1023 + j - 150) << 52);
   const double root = r.k * u;
@@ -163,6 +219,11 @@ template <bool control> void packet(Row r, Hit h, unsigned j, Tally &out) {
     out.ties += !r.d;
     ++out.pairs;
   }
+  // Recover j from the value the kernel actually produced. The ordinal
+  // comes from completed calls, independently of the requested exponent.
+  unsigned exponent = std::bit_cast<uint64_t>(v.rounded_root[0]) >> 52;
+  if (exponent != 1023 - 126 + r.d + (out.pairs - before) / 8)
+    fail("scale order");
 }
 
 void *scan(void *) {
@@ -178,11 +239,13 @@ void *scan(void *) {
       const Hit hit = inspect(r);
       const auto before = out.pairs;
       for (unsigned j = r.d + 1; j <= 253; ++j) {
-        if (!t && fault && j == 253) {
+        if (!t && fault == Repeat && j == 100) {
+          packet<false>(r, hit, j + 1, before, out);
+        } else if (!t && fault && j == 253) {
           if (fault != Omit)
-            packet<true>(r, hit, j, out);
+            packet<true>(r, hit, j, before, out);
         } else {
-          packet<false>(r, hit, j, out);
+          packet<false>(r, hit, j, before, out);
         }
       }
       if (out.pairs - before != 8 * copies(r))
@@ -206,12 +269,16 @@ int main(int argc, char **argv) {
     fail("threads");
   if (argc == 4) {
     constexpr std::array names{"omit",   "root",      "sum",  "naive", "scalar",
-                               "vector", "reference", "skip", "sign",  "host"};
+                               "vector", "reference", "skip", "sign",  "host",
+                               "repeat", "broadcast", "rotate"};
     auto i = std::find(names.begin(), names.end(), std::string_view(argv[3]));
     if (i == names.end())
       fail("unknown fault");
     fault = Fault(1 + (i - names.begin()));
   }
+  if (!nearest())
+    fail("rounding mode");
+  const unsigned variety = mixed();
   rows = norms::read(argv[1]);
   blocks.resize((rows.size() + Batch - 1) / Batch);
   SweepThread pool[256];
@@ -227,6 +294,7 @@ int main(int argc, char **argv) {
     out.add(blocks[i]);
   }
   std::cout << "live rows=" << out.rows << " calls=" << out.pairs
+            << " mixed=" << variety
             << " ties=" << out.ties << " wrong=" << out.naive
             << " sub=" << out.subnormal << " overflow=" << out.overflow
             << " host_wrong=" << out.hostWrong
