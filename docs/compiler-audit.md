@@ -10,15 +10,25 @@ reproducer and the present limit. All runs use LLVM 23.1.5 on z.
 | [A libm-like name taken as a numerical contract](#calls-recognized-by-name) | Wrong answer | Passes now need an explicit marker |
 | [NaN thresholds and `fcmp true`](#nan-thresholds-and-unconditional-truth) | Wrong answer | Fixed |
 | [One call observed twice in a loop](#one-call-two-loop-observations) | Invalid refinement | Fixed |
-| [Frozen BF16 loads](#bf16-loads-that-llvm-flushes) | Wrong answer, caused by LLVM lowering | Passes decline |
-| [512-bit vectors not legal for the function](#512-bit-vectors-that-the-target-splits) | `llc` abort | Fixed |
+| [Frozen BF16 loads](#bf16-loads-that-llvm-flushes) | Wrong answer, caused by LLVM lowering | Restricted rewrites, stock errors remain |
+| [512-bit vectors not legal for the function](#512-bit-vectors-that-the-target-splits) | `llc` abort | Fixed for the tested targets |
 | [Software floating point](#software-floating-point-target-selection) | `llc` abort | Passes decline |
 | [Three test references](#three-failures-in-native-test-references) | Wrong oracle | Fixed |
 
-Lean checks reflected expressions on defined lanes. [Alive2](refinement.md) proves
-that `as-if`, `as-if-cuts` and most quotient folds refine their source, undef and
-poison included, at the listed constants. For most other passes only poison is proved.
-Matching, optimization order and instruction selection are tested only.
+Lean checks reflected expressions on defined lanes. The [Alive2
+records](refinement.md) distinguish proved IR pairs, rejected rewrites,
+counterexamples and unknown queries. Some proofs cover poison only.
+The assumptions about undefined operands and the constant or predicate
+in each query matter. Matching, optimization order and instruction
+selection have separate tests.
+
+The earlier arithmetic fuzzing log was not retained. `make math-contracts`
+checks the [opt-in boundary](../tests/llvm/adversarial/contracts.py)
+and `make llvm-lowering` checks [rewrite selection and code
+generation](../tests/llvm/lowering.py). To establish an arithmetic
+result for a new case, verify that the rewrite ran and compare its
+outputs to an independent reference. The [untransformed
+control](#three-failures-in-native-test-references) below shows why.
 
 ## Calls recognized by name
 
@@ -205,6 +215,11 @@ pass deleted the call in the preheader and inserted a freeze inside the
 loop. After unrolling, the [freeze rule](https://llvm.org/docs/LangRef.html#freeze-instruction)
 permits two independent choices. Since sech(0) is above 0.5 and sech(2) is
 below it, true became possible. No rounding boundary is involved.
+
+[Choice sharing](choice-sharing.md) checks the generated arithmetic at
+both inputs and gives a Lean proof for the returned XOR. The theorem
+assumes the two defined choices above. It leaves the correspondence to
+the actual IR and its dynamic uses to this audit.
 
 ```sh
 opt -load-pass-plugin=build/AsIf.so -verify-each -S \

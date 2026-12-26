@@ -1,6 +1,11 @@
 # Ranking metrics in scikit-learn
 
-`permutation_importance` of a random forest, scored with `label_ranking_average_precision_score`, becomes about 2 times as fast for 100 rows, with the same bits, and more with more rows. Four ranking metrics of scikit-learn run a Python loop
+In the 100-row random-forest test, `permutation_importance` scored
+with `label_ranking_average_precision_score` ran about twice as fast
+and returned the same bits. The target is compatibility with scikit-learn
+1.10.0. The patch preserves [known errors](#limits) with integer
+negation and with half-precision scores under SciPy 1.18.
+Four ranking metrics of scikit-learn run a Python loop
 over the samples, and each turn of it calls NumPy or SciPy several times for a handful of scores. The patch does the same work on blocks of rows.
 
 | Whole program, with the fitting inside, 10 labels | Times as fast |
@@ -11,7 +16,7 @@ over the samples, and each turn of it calls NumPy or SciPy several times for a h
 
 The gain depends on how often a fitted model is scored. A search fits for each score, so with a costly model almost nothing is left of it. That is what a screen of the same search with forests of 100 trees showed.
 
-The metrics alone, for 10,000 rows of 10 labels, are 63 to 66 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 19 to 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
+The metrics alone, for 10,000 rows of 10 labels with ties, are 63 to 66 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 19 to 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
 
 **A user can have most of this today**, if they call a metric themselves and not through `scoring=`. With up to about 20 labels, [a few lines of NumPy](../benchmarks/sklearn_ranking/today.py) are as fast as the patch or faster, partly because they check nothing. On small tables they were up to many times faster than the patch in a screen that the plan does not repeat.
 The patch is faster from about 100 labels on. Those lines have limits: for the two gain metrics they are right only if no row has equal scores, and trees, votes and rounded ratings give many. For the average precision, the last bits can differ from 8 labels on.

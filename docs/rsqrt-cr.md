@@ -12,7 +12,11 @@ through binary64.
 
 [Two integer enumerations](../tests/cross/split_root.c) and an
 [all-input run on a Tesla T4](accelerators.md#physical-t4-pilot) give the same
-total. The table gives the staged answer relative to the direct one.
+total. A separate [integer recount](../tests/oracle/direct_count.cpp)
+uses two normal binades weighted by 127 and counts positive subnormals
+individually. Run `make direct-oracle` for that reduction. Use
+`make evidence-math` for the [per-binade device counts](../benchmarks/evidence/direct/asif-direct-check.00).
+The table gives the staged answer relative to the direct one.
 
 | Inputs | Lower by one | Same | Higher by one |
 |---|---:|---:|---:|
@@ -82,10 +86,15 @@ such integer lies in [1,N). The two counts agree separately by sign.
 |---|---|
 | CUDA | [All 2³² words on a T4](accelerators.md#physical-t4-pilot), as compiled there |
 | Scalar `rsqrtf` in the math core | [All-input ledger](../tests/oracle/evidence/full/index.tsv) for separate code |
-| AVX-512 and its scalar path | `make rsqrt-cr` samples, `make rsqrt-cr-full` covers all words. The full output is not archived |
+| Scalar and AVX-512 from `rsqrt_cr.h` | [All words, scalar and every lane position](../tests/oracle/evidence/rsqrt-lanes.json) on one Ryzen 9 9950X |
 | Metal | [1, 4) only |
 
-No archived timing exists for any of them.
+The [CORE-MATH log](../tests/oracle/evidence/core-math.txt) records
+`rsqrtf` for the [math-core function](../kernels/x86_64/math_core_cr.h)
+`as_if_rsqrtf_cr`. The [other scalar implementation](../kernels/x86_64/rsqrt_cr.h)
+`as_if_rsqrtf_cr_scalar` and its AVX-512 counterpart use the integer
+midpoint test below. Neither inherits that CORE-MATH comparison. The
+[timed direct inverse roots](direct-root.md) are a separate experiment.
 
 [RsqrtCR.lean](../AsIf/Optimizations/RsqrtCR.lean) contains a
 natural-number scaling identity, conditional algebraic identities
@@ -115,15 +124,36 @@ outside this test. An invalid finite fill catches unwritten outputs.
 
 The ordinary run adds an all-normal 16-lane row for every normal
 exponent and explicit mixed-vector and tail cases. It catches the
-mutation at `00800000`. The extended run uses 65,536 consecutive
-words per row of input storage, starting at zero. It exercises the
-scalar fallback on all special and subnormal vectors. Exhaustive
-value coverage in that one grouping does not cover every possible
-mixture of ordinary and exceptional lanes.
+mutation at `00800000`. The original all-word run at `882c9584`
+placed each word in just one lane. Its transcript is unavailable.
 
-At `882c9584` the scalar and AVX-512 drivers passed all 4,294,967,296 words
-in that grouping on a Ryzen 9 9950X with Clang 23.1.5. That output was not
-archived. Run `make rsqrt-cr-full` for a new build.
+### Which lane saw which word?
+
+For a word ordinal $i$ in $[0,2^{32})$, let $j$ be its low four bits,
+the position within a vector. Phase $p$ from 0 through 15 supplies
+
+$$
+x=i\mathbin{\mathrm{xor}}p\mathbin{\mathrm{xor}}(p\ll(4+j)).
+$$
+
+The low four bits of $x$ recover $j$ by XOR with $p$. With $j$ known,
+the same two XOR operations recover $i$. The [checker](../tests/kernels/rsqrt_cr.c)
+does this at the comparison site, checking both the ordinal and the lane
+before counting the result. At fixed $p$ each word occurs once. At fixed
+$x$ every lane occurs once across phases. The high mask changes only
+fraction bits. A positive normal always has positive normal neighbors,
+so a whole-vector fallback for exceptional inputs cannot hide its
+vector result. The ordinary mixed cases still have a separate role.
+
+The [record](../tests/oracle/evidence/rsqrt-lanes.json) at `ed95aca3`
+covers 4,294,967,296 scalar and 68,719,476,736 vector comparisons on a
+Ryzen 9 9950X with Clang 23.1.5. All passed. The [recorder](../tests/oracle/rsqrt_record.py)
+first requires the shift mutant to fail and the layout checker to
+reject omission of the low XOR. It also rejects a seventeenth phase
+and a scalar build offered as a vector check. Each executable has a
+recorded hash and count of vector estimate instructions in its
+disassembly. This leaves arbitrary lane mixtures, other processors
+and the correspondence between source and instructions open.
 
 ## An inexact split that still gets the sign right
 
@@ -140,7 +170,8 @@ component and rounds down to even. The final words `3f000801` and
 This refutes an intermediate property. The Lean splitting identity
 remains true. Its low part is an unevaluated sum of exact integers.
 Storing that sum in a single binary32 register is another rounding.
-In a [replay of the scalar equations](../tests/oracle/rsqrt_split.c) over all
+In a [replay of the scalar equations](../tests/oracle/rsqrt_split.c)
+(`make rsqrt-split`) over all
 8,388,608 adjacent midpoints on [½, 1], 3,190,221 stored squares were
 one unit low and the rest were exact. For each midpoint the rounded
 residual sign still selected the correct side on the two binary32

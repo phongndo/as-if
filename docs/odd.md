@@ -84,8 +84,14 @@ opt -load-pass-plugin=build/AsIf.so -passes=as-if-odd -verify-each \
 make check replay odd-shapes odd-native odd-isa bfloat-pack
 ```
 
-Two limits come from LLVM's code generation.
+The advertised instruction set alone cannot establish that lowering
+will succeed. `make llvm-lowering` checks the [target and refusal
+cases](../tests/llvm/lowering.py).
 
+* The [hardware guard](../llvm/HardwareFP.h) declines `noimplicitfloat`,
+  the `use-soft-float` attribute and `+soft-float` even if the target
+  advertises AVX-512F and FMA. [Software floating point](compiler-audit.md#software-floating-point-target-selection)
+  can leave the inserted operations without a legal lowering.
 * The pass raises `min-legal-vector-width` to 512 on each function it
   changes. Without this, `llc` [aborted](compiler-audit.md#512-bit-vectors-that-the-target-splits)
   on targets tuned for 256-bit vectors. The performance cost there is

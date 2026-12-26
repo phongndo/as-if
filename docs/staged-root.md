@@ -1,10 +1,13 @@
 # A rounded square root followed by a reciprocal
 
 A compiler can remove a vector division while preserving both roundings
-in `1.0f/sqrtf(x)`. On one Zen 5 host this was about 1.24× faster on hot
-independent inputs. Arrays streamed from memory gained nothing. Dependent
-chains, force kernels and subnormal inputs slowed down. Keeping the division
-and removing the square root as well lost its first performance test.
+in `1.0f/sqrtf(x)`. On one Zen 5 host the [fixup kernel](#timing-and-limits)
+ran about 1.24× as fast as native square root and division on hot
+independent inputs. Streaming gained nothing and dependent chains lost.
+The [LLVM pass](#late-llvm-lowering) also lost on a force kernel and
+on subnormal inputs. A separate experiment replaced **both** operations
+with a shared estimate. The first correction lost on hot arrays. A
+different correction using a residual bias won on that workload.
 
 Correcting a reciprocal estimate with fused multiply-adds is
 [established](#prior-work-and-open-questions). This page adds one schedule
@@ -122,8 +125,9 @@ same rounded value cannot escape the tie.
 ## Can one estimate replace both instructions?
 
 A [second kernel](../kernels/x86_64/staged_root.h) starts with a
-reciprocal square root estimate. Use `2^-102 ≤ x < +∞`, otherwise
-fall back to the two native operations for the vector. Assume
+reciprocal square root estimate. Every lane must satisfy
+`2^-102 ≤ x < +∞`. One rejected lane sends the entire vector to
+native square root and division. Assume
 `|r√x−1| ≤ 2^-14`. All operations below round once to nearest,
 including each parenthesized FMA.
 
@@ -147,7 +151,7 @@ instead of `3f000001`. Two alternatives work.
    to −25. Compare the signed bit patterns with a positive threshold.
 2. Replace the last line by `RN(g + g RN(D+B))`.
    The **exact set of finite binary32 biases** that work for every
-   permitted seed and input is `u² < B < 1.5 u²`. The implementation
+   permitted seed and input is `u² < B < 1.5 u²`. The [implementation](../kernels/x86_64/up_inverse.h)
    picks `1.25 u²`. This step costs one add and removes the second
    residual, integer comparison and masked increment.
 
@@ -224,6 +228,12 @@ can have a wider working interval.
 
 ## Physical checks
 
+`make staged-grid` replays the integer cases here and in the
+[three-FMA study](#finite-test-for-the-cubic-update). These checks rely
+on the preceding error arguments to exclude inputs outside the chosen
+cuts. `make staged-full` instead tests the compiled x86 kernels with the
+estimates actually returned by the processor.
+
 On a Ryzen 9 9950X, Clang 23.1.5, `-O3 -mavx512f -fno-fast-math
 -ffp-contract=off -fno-lto`, the [sweep](../tests/cross/staged_root.c)
 at `9b72d6ee` compared all 2³² words with [separately compiled
@@ -233,6 +243,12 @@ and fixup, shared estimate with increment or shared estimate with bias.
 This includes NaN output words on this CPU. The ordinary nearest first
 update missed 252 positive reciprocal cases. The uncorrected shared
 estimate missed 230 cases over all exponents on its fast path.
+
+This sweep uses contiguous input words. A separate control places
+`−0` among fifteen copies of `407fffff`, moving it through all lane
+positions to challenge the whole-vector fallback. That control calls
+the increment variant. It leaves mixed-lane fallback for the biased
+variant untested.
 
 A [second sweep](../tests/cross/up_inverse.c) used an affine permutation
 with odd multiplier to mix signs and exponents in each vector. The
@@ -245,10 +261,13 @@ bypassing the hardware estimate.
 
 ## Timing and limits
 
-See the [plans](../benchmarks/staged-plan.md), [first
-record](../benchmarks/evidence/staged-root.tar.gz), [second
-record](../benchmarks/evidence/staged-inverse.tar.gz) and
-[replay](../benchmarks/staged_evidence.py). Same CPU, pinned logical
+The [first record](../benchmarks/evidence/staged-root.tar.gz)
+contains the shared increment comparison, named `checked`. The
+[second record](../benchmarks/evidence/staged-inverse.tar.gz)
+contains the shared bias and the separate root-with-fixup comparisons.
+In particular the 1.240–1.333× range comes from `native` versus `fixup`
+in that second record. See the [plans](../benchmarks/staged-plan.md)
+and [replay](../benchmarks/staged_evidence.py). Same CPU, pinned logical
 CPU 14 with sibling 30, Clang 23.1.5, `-O3 -march=znver5
 -mprefer-vector-width=512 -fno-fast-math -ffp-contract=off
 -fno-math-errno -fno-lto`. The first run used `a1af1357` and the
@@ -352,6 +371,10 @@ promise for NaNs in general. A mutated nearest first update missed at
 pointer offsets. Instruction bytes, vector tails and these compiler
 interactions are outside the normalized Lean model.
 
+Use `make up-inverse-full` for the all-word map comparison.
+`make up-inverse-native` selects a sample of 2²¹ map inputs. Both
+targets use selected controls for the other loop shapes.
+
 The [third trial](../benchmarks/staged-plan.md#third-x86-test-with-automatic-llvm-lowering)
 at `2e7ed29b` uses [ordinary source](../experiments/root/reciprocal.c), without
 forcing AVX-512 width or unrolling. Stock optimized IR lowered with
@@ -377,8 +400,11 @@ from 0.0849–0.0960 to 0.0667–0.0693 ns per element against Clang.
 | Softened pair force | 0.843–0.854 (0.832–0.899) | 0.838–0.846 (0.832–0.848) |
 
 A [second session](retime.md) gave 1.232–1.307× against Clang on hot arrays.
-Against an unrolled native control the hot ratio was 1.239–1.336×. Only hot
-arrays gain. The Clang normalization series is not stationary: its ratio
+The [repeat archive](../benchmarks/evidence/retime-staged-late.tar.gz)
+and the first session both show losses on the force kernel. Compare
+them with `python3 -B benchmarks/retime.py --show`. Against an
+unrolled native control the original hot ratio was 1.239–1.336×.
+The Clang normalization series drifts within the run. Its ratio
 climbs from 0.84–0.86 in the first ten blocks to 1.02–1.03 in the last ten,
 so its median depends on stopping at 30 blocks. The force experiment
 measures a contribution before reduction, without integration or spatial
@@ -408,7 +434,7 @@ negative values and NaNs bypass the lift. One arm combines conversion
 with the upward reciprocal and restores the power of two afterwards.
 The proof does not cover vector masks or that combination end to end.
 
-On z the [test](../tests/cross/lift_root.c) compared every binary32
+On z the [test](../tests/cross/lift_root.c) (`make lift-full`) compared every binary32
 word after an affine permutation and every positive subnormal in all
 16 lane positions against the original instructions. All output words
 matched. The converted square-root loop used two packed integer adds,
@@ -417,7 +443,10 @@ adjustment. [Fourth trial](../benchmarks/staged-plan.md#fourth-x86-test-with-sub
 at `d9628471`, [data](../benchmarks/evidence/staged-lift.tar.gz).
 Ratios have the same convention as above. The first result column
 returns only the rounded root. The other two preserve both roundings and
-include the reciprocal.
+include the reciprocal. In particular, the 2.419–2.423× range on
+all-subnormal inputs measures conversion for square root alone. For
+the staged expression with native division the corresponding range
+is 2.249–2.275×.
 
 | Input on 4,096 hot lanes | Native sqrt / converted | Native pair / converted pair | Native pair / combined |
 | --- | ---: | ---: | ---: |
@@ -501,13 +530,14 @@ the error stays well inside both rounding cuts. Away from the two
 endpoints of the binade the uniform grid applies. At `m=M−1`
 the lower midpoint is still above 1/2.
 
-The checker takes both neighbors of the reference for each `m` and
+The [checker](../tests/cross/cubic_grid.py) takes both neighbors of the reference for each `m` and
 retains gaps up to 32. On those 64 denominators it enumerates all
 197 estimate pairs in the **closed** interval. It chooses the enclosing
 grid by integer ceiling and floor of `(S+hS)/m` at the endpoints,
 then filters for representable values. Only the two endpoint pairs
-fail. This establishes sharpness for a uniform estimate hypothesis,
-without assuming the hardware ever returns a failing estimate.
+fail. Together with the bound outside those cuts this establishes
+sharpness for a uniform estimate hypothesis. The finite check cannot
+show whether any particular processor returns either failing seed.
 
 ### Can the square root share the estimate?
 
@@ -567,7 +597,8 @@ precondition and must be checked independently when in doubt.
 The [preregistered pilot](../benchmarks/cuda-root-plan.md) used a Tesla
 T4, 40 SMs, driver 580.82.07 and CUDA 13.0.88. The [device program](../tests/colab/cubic.cu)
 at `bbcf04ef` assigned one thread per binary32 word in 256 contiguous
-launches. The 64-bit census counts 2³² threads, 1,929,379,840 inputs
+launches. The [device log](../benchmarks/evidence/cubic/t4.txt)
+records 2³² threads, 1,929,379,840 inputs
 on the common path and 345 matching one of the three guards. There
 were zero reported seed failures. The binary64 test on `|xr²−1|`
 uses a strict cutoff of `4.29999u`. The first product is exact and
@@ -586,8 +617,10 @@ produced 230 wrong words, starting at `0d7ffffe`.
 
 Ratios below divide CUDA event time for ordinary source by time for
 the candidate. Entries are the range of the three **separate** medians
-over 30 shuffled paired blocks for each seed. The [retained replay](../benchmarks/cubic.py)
-also reports the outer limits of their separate 95% bootstrap intervals.
+over 30 shuffled paired blocks for each seed. The [reader](../benchmarks/cubic.py)
+replays the [timings](../benchmarks/evidence/cubic/asif-cubic-times.00)
+in `make evidence-math`. It also reports the outer limits of the separate
+95% bootstrap intervals.
 These shared-device observations do not measure run-to-run variation
 across allocations.
 
@@ -602,12 +635,12 @@ across allocations.
 The primary comparison, with three guards, **regressed**. The three-guard interval limits
 were 0.9086–0.9123. Dropping the guards entirely depends on the actual
 estimate table. The final-output rule needs just the error bound above.
-It improved the four-chain case from 0.249–0.257 to 0.207–0.213 ms
+The three four-chain seed medians went from 0.2496–0.2535 to 0.2068–0.2133 ms
 (interval limits 1.2001–1.2104). Neither improved the memory-intensive cases. Standalone signed
 reciprocal reached 0.8891–0.8899 for the guarded cubic and
 0.9977–1.0017 for the intrinsic against ordinary division.
 
-In the [saved disassembly](../benchmarks/evidence/cubic/), the source
+In the [saved disassembly](../benchmarks/evidence/cubic/asif-cubic-code.00), the source
 and explicit four-chain instruction sequences coincide. Each normal
 iteration uses `MUFU.RSQ`, two `FMUL.FTZ` and two `FFMA` for the root,
 then a separate `MUFU.RCP`, two more `FFMA` and an `FADD.FTZ` with

@@ -4,14 +4,18 @@ On a single Ryzen 9 9950X core the strongest result for ordinary
 same-precision data came from comparing `x/y` with **one**. A change
 of sign and a magnitude comparison replaced vector division. At 2,048
 pairs in cache this was 2.260–2.291× as fast for binary32 and 2.376–2.423×
-for binary64.
+for binary64. The [binary32 record](../benchmarks/evidence/quotient-power.tar.gz)
+has short samples. In 136 of 180 blocks an arm fell below the planned
+0.5 ms. Keep this limitation with the ratio.
 
-The gain depends on length. For binary32 `x/y > 0.5` it is 1.922–1.950× at
-2,048 pairs, 1.025–1.181× at 257 and 1.041–1.104× at 65,539. At 7 pairs it is
-a loss, 0.784–0.786×, and a stream of 8,388,608 pairs gains nothing. The
-comparison with one was timed only at 2,048 pairs. For a binary32 comparison
-with `0.3f`, a double-precision midpoint product took almost twice as long as
-division.
+The comparison with one was timed only at 2,048 pairs. The
+[length study](../benchmarks/evidence/quotient-size.tar.gz) uses a
+different threshold. For binary32 `x/y > 0.5` the gain is 1.922–1.950×
+at 2,048 pairs, 1.025–1.181× at 257 and 1.041–1.104× at 65,539. At 7
+pairs it is a loss, 0.784–0.786×, and a
+[stream of 8,388,608 pairs](../benchmarks/evidence/quotient-stream.tar.gz)
+gains nothing. For a [binary32 comparison with `0.3f`](../benchmarks/evidence/quotient-decimal.tar.gz),
+a double-precision midpoint product took almost twice as long as division.
 
 These are throughput measurements of complete comparison loops with
 one byte of output per pair. Each range spans six separate medians

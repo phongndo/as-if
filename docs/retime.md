@@ -12,7 +12,13 @@ machine code of the root and BF16 kernels is the same byte for byte.
 
 ## Primary comparisons
 
-Ranges are over six cells: three seeds and two link orders.
+Each range spans the six medians from three seeds and two link orders.
+For each seed and order the speedup is the [median of paired
+ratios](../benchmarks/pairs.py) within one session. Dividing the
+endpoints of the time ranges loses the pairing. The inverse-root
+comparison targets `RN(1/RN(√x))`, including the intermediate rounding.
+The BF16 baseline is the earlier compiler pass. The [handwritten paired
+two-FMA kernel](bfone-results.md#primary-comparison) is faster in both sessions.
 
 | Study | Baseline → candidate now, ns per element | Archived ratio | Ratio now |
 |---|---:|---:|---:|
@@ -71,5 +77,9 @@ python3 -B benchmarks/retime.py --show
 python3 -B benchmarks/record.py benchmarks/evidence/retime-root-literal.tar.gz --show
 ```
 
-The archives are `benchmarks/evidence/retime-*.tar.gz`. The reader checks that
-machine, microcode, compiler, input bytes and output bytes match the first session.
+The [reader](../benchmarks/retime.py) compares
+`benchmarks/evidence/retime-*.tar.gz` with the original manifests. It
+checks the CPU model name, microcode, compiler, input and output hashes
+and unit counts. It validates the repeat archives. Use `make evidence`
+to check the original archives too. Matching these fields cannot establish
+the identity of the physical host or the instructions that ran.

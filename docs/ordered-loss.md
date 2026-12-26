@@ -61,8 +61,14 @@ exactly because the decimal neighbours round to opposite signed zeros.
 At `1f042de2` this case exhausted refinement. The
 [regression](../benchmarks/test_rows.py) retains the boundary.
 
-The [control data](../tests/kernels/loss.words) include the
-intermediate words, with [replay instructions](running.md#loss-rounding-controls).
+The [control data](../tests/kernels/loss.words) include the intermediate
+words through the logarithm, **before** the operator's final negation.
+The [reader](../benchmarks/rows_loss.py) reconstructs the signed result.
+`make loss-orders` checks the MPFR columns and independent arithmetic.
+After that target, `python3 -BO benchmarks/rows_loss.py build/rows-loss --host`
+also requires the local libm columns to match. Neither command loads
+ggml. The operator observations in the tables came from a separate run.
+See the [replay instructions](running.md#loss-rounding-controls).
 The recorded libm is glibc 2.44-57, SHA-256
 `d493e03fe52ce537a6a6524460ed599591a137df0e3153e71f3432059a963111`.
 Output agreement across these rows gives no general license to

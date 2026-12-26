@@ -1,7 +1,13 @@
 # Windows in each group in pandas
 
-`groupby(...).rolling` in pandas can find all its windows at once, with the same bits. For 10,000 groups of about 10 rows a mean of 4 rows became 14.8 to 15.8 times as fast. For the most common use, 500 stocks with five years of days, it was only 1.1 to 1.8 times,
-and for a window of `"30D"` we can show no gain there: 0.93 to 1.10 times over all sessions.
+For fixed row counts, `groupby(...).rolling` in pandas can find the
+bounds for all groups at once. Time windows still call the pandas
+bounds function once per group. For 10,000 groups of about 10 rows a
+four-row mean became 14.8 to 15.8 times as fast. For 500 stocks with
+five years of days, the accepted version reached 1.62 to 1.72 times
+the speed of pandas for one column. The `"30D"` window on that
+table reached 1.09 to 1.10 in the accepted version and 0.93 to 1.08
+in the earlier version.
 
 **Accepted by its [plan](../benchmarks/pandas-windows-plan.md) at the second attempt.** The plan refused the first version, because that window on that table was slower than pandas in two of six runs of one session, 0.93 and 0.94 of its speed. A leaner version got
 [one last attempt](../benchmarks/pandas-windows-plan.md#the-refusal-and-a-last-attempt), with the reason and the rule written down before it ran. It passed, in two sessions on 2026-12-23 at revision `9e28b362`. That does not show that the change repaired the loss: the refused version could have passed a second try as well.
@@ -38,7 +44,13 @@ start = np.maximum(end - window, np.repeat(starts, sizes))
 No run of the accepted version was below 0.95; the lowest was 0.977, for one group of 5 rows. pandas against itself on the table that had blocked gave 0.995 to 1.003.
 **The leaner version costs something**: with a window of 30 days, 1,000 groups of 10 rows gain 3.2 to 3.3 times instead of 4.0 to 4.2. The likely reason is that the bounds are now written group by group; we did not check it.
 
-If the times are the index of the table, 1,000 groups of 10 rows gained 6.7 to 6.9 times and 10,000 groups 6.9 to 7.5 over all four sessions, because both functions then spend more on the index of the result. `python3 -B benchmarks/pandas_windows_evidence.py` replays both verdicts, `--show` prints every comparison.
+With times in the table index, the [four-row mean](../benchmarks/pandas_windows_cells.py)
+gained 6.7 to 6.9 times for 1,000 groups of 10 rows and 6.9 to 7.5
+for 10,000 groups of about 10 rows across all four sessions. Both
+functions then spend more time on the index of the result. The
+[driver](../benchmarks/pandas_windows.py) uses `on` for the 30-day window.
+`python3 -B benchmarks/pandas_windows_evidence.py` replays both verdicts
+and `--show` prints every comparison.
 
 ## What changes
 
@@ -48,19 +60,29 @@ If the times are the index of the table, 1,000 groups of 10 rows gained 6.7 to 6
 - **Several columns** share the bounds.
 
 The old function still runs for a user's own indexer, for a category without rows (it raises an `IndexError` there, which is kept), for missing times, if times both rise and fall in one group, for a window of a narrow integer type such as `int8` or
-of more than 2^62 rows, for times of another length than the table, and if times of one group lie so far apart that pandas' own arithmetic wraps (more than 292 years in nanoseconds). So all errors come from the old code.
+of more than 2^62 rows and for times of another length than the table.
+For time windows the [implementation](../benchmarks/pandas/grouped_windows.py)
+falls back if a computed end precedes its group's start. It detects
+this after calling the pandas loop, so the check cannot prevent an
+earlier outside read.
 
-The compiled loops get the same bounds as before, so every word of the result is the same. In pandas this would be a change of two methods, `GroupByIndexer.get_window_bounds` and
+The measured calls matched the old result bytes. In pandas this would be a change of two methods, `GroupByIndexer.get_window_bounds` and
 `RollingGroupBy._validate_datetimelike_monotonic`, without new Cython.
 
 ## What is proved
 
 [GroupWindows.lean](../AsIf/Optimizations/GroupWindows.lean), from an independent audit, compares the bounds of the new function with those that pandas computes group by group, in int64 arithmetic:
 
-- `new_eq_old`: windows of a number of rows with each `closed`, centered or not, `expanding` and `ewm`, for any sizes of the groups with at most 2^62 rows in all.
-- `time_windows`: windows of a time, for all int64 times, also where pandas' arithmetic wraps and it reads outside of its array. There both run the same function, and the theorem does not say that two runs of it agree.
+- `new_eq_old` covers nonnegative row windows for each `closed` and
+  centering choice, `expanding` and `ewm`, with at most 2^62 rows in all.
+- `time_windows` covers int64 times with at most 2^62 rows in total.
+  With a negative end both sides use the same fallback and the same
+  modeled memory. In `memory_matters` changing the word before the
+  array changes the ends from `[0, −1, 2]` to `[0, −1, −2]`.
+  Independent executions may therefore disagree.
 - `moved_test`: the new function looks for such a table after it has moved the ends, for an end below the start of its group. That finds the same tables as an end below zero before.
-- `same_aggregates`: no window leaves its group, so every function of the rows in a window gives the same.
+- `same_aggregates` applies to the row windows satisfying `Kind.Fits`.
+  No such window leaves its group.
 - `untested_ends_differ` and `memory_matters`: without the test for an end below zero the bounds differ, and cutting the end would not repair it.
 
 What is proved is a model, written by reading the Python of `grouped_windows.py` and pandas 3.1.2. No machine code and no Python is verified, and whole calls are compared with pandas on samples only.
@@ -74,7 +96,8 @@ flags, warnings with their lines, and exceptions with their text and cause. The 
 equal labels, windows of rows and times, `min_periods`, `center`, `closed`, `on`, time zones and units, missing and falling times, times 300 years apart, users' indexers, and 24 ways to end the call. One of these asks the same indexer twice, with
 another `min_periods`. `--defects` plants 32 errors, one at a time, and each must be found.
 
-These are samples. The [proof](#what-is-proved) covers the bounds for all inputs, but not the Python and Cython text. An independent audit found five calls that an earlier form of this test had missed. Times 300 years apart and a window of type `int8` gave other answers. A huge centered window and too few times, with windows of a time and with windows of rows, gave an error of another type or none.
+These are samples. The [proof](#what-is-proved) concerns modeled
+bounds under its size and memory assumptions. An independent audit found five calls that an earlier form of this test had missed. Times 300 years apart and a window of type `int8` gave other answers. A huge centered window and too few times, with windows of a time and with windows of rows, gave an error of another type or none.
 All five are repaired and in the test now.
 
 **pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks.
@@ -100,7 +123,10 @@ The lowest median of all 76 comparisons was 0.99.
 
 ## Limits
 
-- With few large groups nearly all time goes into the loop over the windows, and nothing is gained.
+- With few large groups gains depend on the window. The accepted
+  version on 10 groups of 1,000 rows reached 1.36 to 1.37 times the
+  speed of pandas for the four-row mean and 1.07 to 1.08 for the
+  30-day window.
 - Rows that are not in group order, for example sorted by date, gain less than the same rows in group order. The largest part of what remains there is the index of the result: pandas hashes and sorts the row labels to build it.
   Numbering the groups and taking the rows into group order come next. `pandas_windows.py --today` prints the shares.
 - **Not timed**: `center=True`, a window of a time on the index of the table instead of `on`, two keys, and a user's own indexer on a large table.

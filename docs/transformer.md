@@ -6,7 +6,9 @@ It then runs a 32-step greedy loop with rotary embeddings and a growing
 key/value cache. The weights are generated, not trained. The
 [SmolLM2 study](smol-4silicon.md) uses a real model.
 
-No archived timing exists for either workload.
+The [T4 pilot](../tests/colab/evidence/t4-pilot.txt) prints an elapsed
+time for the greedy loop. It has no paired control or timing protocol.
+Neither workload has an archived performance comparison.
 
 ## The layer
 
@@ -52,8 +54,12 @@ result and two facts about iteration.
   produce the same run.
 
 [`TransformerCompose.lean`](../AsIf/Optimizations/TransformerCompose.lean)
-repeats these list and congruence facts for a stack of layers. Its
-`stackEvalSingle` ignores remaining layers when the cache list is too short.
+repeats these list and congruence facts for a stack of layers.
+`stackEval_congr` assumes agreement of the layers being composed.
+Replacing a layer with a constant function would still give batch
+independence under `List.map`. This is why CLM-019c was withdrawn.
+`stackEvalSingle` also ignores remaining layers when the cache list is
+too short.
 
 None of this proves that the C, Vulkan, Metal or CUDA programs implement the
 definitions. The x86 leaves for

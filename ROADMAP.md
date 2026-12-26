@@ -11,7 +11,10 @@ holds the current status of every result mentioned here.
    definitions translated from the C source. It also proves [38
    functions](docs/math64-lean.md) with at least 2⁶⁴ inputs, which no run can cover: five of
    two or three binary32 arguments, 28 of one binary64 argument and five of two or three
-   binary64 arguments. For these 38 it also proves that C defines every operation.
+   binary64 arguments. For these 38 Lean also rules out the
+   [listed undefined operations](docs/math64-lean.md#limits) in the
+   translation. This relies on the translation, the list of hazards,
+   separate memory checks and C Annex F semantics.
    The [linked CPU images](docs/machine-code.md) have separate proofs for the
    38 larger-domain functions and the 101 binary32 entry points on x86-64 and
    AArch64. The proof starts from those bytes and assumes the machine model.
@@ -19,11 +22,14 @@ holds the current status of every result mentioned here.
    decoded changes separate from unsupported instructions. The translation
    from C, other builds and the time spent on slow paths remain open.
 
-2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
-   CUDA build return the scalar words on [every
-   input](tests/oracle/evidence/ports-full.json), for one device and build each. CI
-   runs none of them.
-   *Next step:* repeat the NEON sweep on a core from another vendor.
+2. Vector functions on Arm and GPUs. [AVX-512](tests/oracle/evidence/avx512-full.json)
+   and [NEON](tests/oracle/evidence/ports-full.json) have lane comparisons
+   against their own scalar references over all binary32 inputs in one
+   layout. Metal and CUDA agree with the x86 reference on one 64-bit sum
+   per function. [Compensating errors](docs/math-audit.md#what-the-vector-and-device-sweeps-observe)
+   can preserve a sum. CI validates the records offline.
+   *Next step* — compare GPU outputs directly, including NaN quietness,
+   and repeat the NEON sweep on a core from another vendor.
 
 3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves
    `as-if`, `as-if-cuts` and the folds of `x/y` against 1 and ½ at the tested

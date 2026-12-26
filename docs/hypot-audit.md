@@ -42,7 +42,12 @@ is less than 2⁻⁷ / (2m) < 2⁻³⁰, half the binary64 root spacing.
 Scaling both inputs by 2ᵉ for −137 ≤ e ≤ 104 preserves normality of
 both inputs, the hypot and the widened intermediates. With sign
 choices and argument order this gives 60,016 distinct ordered pairs.
-`make hypot-widen` checks them. All 60,016 lanes are flagged, 29,040
+To predict the errors before running the test, note that m has the
+parity of b. Rounding the widened tie fails for the eight negative
+odd b and seven positive even b. There are 242 scales and eight signed
+permutations per b. `make hypot-widen` checks the resulting counts
+and the [repair mask](../tests/kernels/hypot_widen.c).
+All 60,016 lanes are flagged, 29,040
 provisional values are wrong and every final value is right. The inputs were
 constructed, so this is not a fallback rate for real data.
 

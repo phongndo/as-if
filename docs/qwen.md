@@ -54,9 +54,10 @@ selected exceptions and spread controls. See [the exact score record](../tests/i
 | Explicit | 220, 7436 | 0.0239823761 | 220 and 7436 tie | 220 and 7436 tie |
 | SDPA | 7436, 1124 | 0.1313547442 | 1124 and 7436 tie | 1124 and 7436 tie |
 
-Both exact winners are unique, and they differ. On these states the
-switch survives removing all accumulation error in the head. Rounding
-the two SDPA leaders to BF16 reverses their order under the index rule.
+Both exact winners are unique, and they differ. With the hidden vectors
+fixed, exact dots change the decision from 220 to 7436 across prefills.
+Rounding the two SDPA leaders to BF16 ties them, so the index rule
+selects 1124. The observed switch is therefore 220 to 1124.
 The computed BF16 scores differ from once-rounded exact scores at 18 and
 36 indices respectively. The discrepancies do not explain the winning
 ties. This oracle judges only the readout from the two observed hidden
@@ -279,7 +280,11 @@ checks embedded file hashes against the historical commits, which must be presen
 early CPU BF16 runs at all sizes are attributed to `8f338233` and have no embedded
 hashes, so that attribution is unchecked. The 1.7B FP16 CPU and T4 bundles use
 `8f338233`, the T4 4B bundle `98286f1e` and the later CPU and L4 8B bundles `e610c80a`.
-A valid log does not show that a probe ran.
+A valid log does not show that a probe ran. The offline
+[score checker](../tests/inference/qwen/score_records.py) can recompute
+reported gaps and the rounding of retained leaders. A new all-row
+comparison needs the output weights and the hidden states. Testing the
+cache exchange again also needs both decoder environments.
 
 Running the probes needs about 29 GB of public weights, CPython 3.14.6, NumPy 2.5.5,
 PyTorch 2.16.0+cpu, tokenizers 0.21.4 and Transformers 4.51.3 in a separate

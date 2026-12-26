@@ -1,10 +1,11 @@
 # How far does a single multiply implement sinπ?
 
-For nonnegative binary32 inputs, the first failure of a particular
-linear rule is also an obstruction to **every** fixed rational
-coefficient in that rule. Let RN be binary32 round-to-nearest with
-ties to even and gradual underflow. The multiply inside RN is exact.
-Set
+On the nonnegative binary32 grid, one exact product followed by
+round-to-nearest, ties to even (RN), gives the sine words up to an
+exclusive boundary. No fixed nonnegative rational coefficient can
+include that next word while keeping every earlier result. The
+[proof](../AsIf/Optimizations/TinySinPi.lean) uses rational series
+prefixes and gradual underflow. Its coefficient is
 
 ```
 A = 0x1921fb54442d
@@ -12,9 +13,11 @@ C = A / 2^43
 ```
 
 For every magnitude word below `0x33fc1538`, including subnormals
-and zero, the rule is RN(Cx). Its exact scope in Lean is given below.
-Here are the decisive cases. The independent adaptive
-[oracle](math-audit.md) gives the indicated sine words.
+and +0, the rule is RN(Cx). There is no prior rounding of C or of
+the product. The [interval corpus](../tests/oracle/cases.py) includes
+the four inputs in the table. To inspect one sine word directly,
+use `build/oracle sinpif 33fc1538` with the
+[interval reference](running.md#independent-math-reference).
 
 | Input | sinπ | RN(Cx) | Why this input matters |
 |---|---|---|---|
@@ -30,12 +33,13 @@ choices disagree. This obstruction needs no assumption about the
 accuracy of a proposed coefficient. Patching exceptions, doing
 additional rounding, or using a nonlinear function changes the problem.
 
-The coefficient also uses the smallest possible number of binary
-fractional bits for this interval. With 42, every coefficient is
+Among fixed dyadic coefficients, C uses the smallest possible number
+of binary fractional bits for this interval. With 42, every coefficient is
 at most `0xc90fdaa2216 / 2^42` or at least `0xc90fdaa2217 / 2^42`.
 The first group misses the first row, the second group misses the
-second row. This is a precision result for the coefficient. It gives
-no lower bound on instruction count.
+second row. In `no_shorter` the positive denominator must divide 2⁴².
+The lower bound concerns fixed-point fractional bits. It says nothing
+about instruction count or a scheme with intermediate rounding.
 
 ## What Lean checks
 
@@ -53,10 +57,13 @@ also defines the value at zero.
   over **every** sine prefix, including the linear term alone.
   `same` proves that every member rounds to the same word after
   multiplication by the input, all the way down to zero.
-  `all_smaller` composes those facts. No enumeration of input words
-  occurs in the proof.
+  `all_smaller` supplies a single π prefix cutoff that works for
+  every later π prefix, every smaller magnitude word and every sine
+  prefix length. No enumeration of input words occurs in the proof.
 * `sharp` uses the cubic term and a bounded remainder at the first
-  failure. Every sine prefix from that term onwards rounds down.
+  failure. For all sufficiently late π prefixes, every sine prefix
+  including the cubic term rounds to `34c5fc45`. The dyadic rule
+  returns `34c5fc46`.
   `no_extension` and `no_shorter` give the incompatible-cut and
   precision arguments above.
 
@@ -77,9 +84,10 @@ the input are trivial. Otherwise u/s is a power of two with
 nonnegative exponent. The remaining cuts are rational with
 restricted numerator, denominator and parity.
 
-The ratio sin(πx)/x is between π(1−(πx)²/6) and π on this
-interval. The formal envelopes use rational bounds for π. Each
-range has a common upper cut 5419351/1725033. These lower cuts
+For positive x in this interval, sin(πx)/x is between π(1−(πx)²/6)
+and π. Zero has a separate exact result. The formal envelopes use
+rational bounds for π. Each range has a common upper cut
+5419351/1725033. These lower cuts
 leave room for the cubic error.
 
 | Upper input word, excluded | Upper bound for x | Lower cut |
@@ -112,6 +120,14 @@ number computation through the rounding grid to the prefix result.
 This is a model of the arithmetic. The Lean kernel does not parse
 JAX, verify XLA lowering or inspect machine code.
 
+The [real sine theorem](../real/AsIfReal/Sinpi.lean) proves a separate
+claim about the [generated scalar C definition](math-core-lean.md#from-c-to-lean).
+It uses the real sine function and handles finite inputs of either
+sign, including signed zero at integers. Its `sinpi_tiny_correct`
+lemma uses nonzero magnitudes below `33000000`. The complete
+`sinpif_correct` also covers larger magnitudes. Neither theorem
+equates that scalar algorithm with the fixed-point rule here.
+
 ## Relation to existing work
 
 [LLVM libc sinpif](https://codebrowser.dev/llvm/libc/src/math/generic/sinpif.cpp.html#58)
@@ -129,12 +145,17 @@ in earlier work is unresolved. We claim no priority.
 
 ## Executable check
 
-The [JAX implementation](../kernels/tpu/binary32_jax.py) uses the
-integer rule strictly below the boundary. At equality it calls
-the regular reduced polynomial. On the Ryzen 9 9950X, JAX 0.12.1
-CPU, x64 disabled, the [JIT comparison](../tests/cross/jax_tiny.py)
-visited each magnitude from zero through `33fc1538`, **including**
-that endpoint, with both signs. All 1,744,317,042 inputs agreed per
+The [JAX wrapper](../kernels/tpu/asif_scilin_tpu.py) selects the
+[integer result](../kernels/tpu/binary32_jax.py) only for magnitudes
+strictly below the boundary. At equality it selects the reduced
+polynomial. Using `≤` for that selection would return the wrong sine
+word at the endpoint. A `where` selection gives no guarantee that
+only one expression executes.
+
+The historical [JIT comparison](../tests/cross/jax_tiny.py) on a
+Ryzen 9 9950X with JAX 0.12.1 CPU and x64 disabled covered each
+magnitude from zero through `33fc1538`, **including** that endpoint,
+with both signs. The reported agreement was 1,744,317,042 inputs per
 function. For sine the expected negative result is the sign reflection
 of the [scalar C result](../tests/cross/tiny.c) at positive magnitude,
 including −0. Cosine is +1 throughout. The little-endian stream of
@@ -147,5 +168,12 @@ other at every magnitude tested. Both differ from the scalar
 sine at precisely the final magnitude. The scalar polynomial
 implementation has a [separate all-input interval replay](../tests/oracle/evidence/full/index.tsv)
 for `sinpif` and `cospif`. The JAX comparison reuses that scalar
-implementation. It does not itself run an interval oracle. See
-[replay commands](running.md#small-angle-sine).
+implementation. It does not itself run an interval oracle.
+
+For [replay](running.md#small-angle-sine), check the printed JAX
+version, devices, x64 mode and digest against this record. The driver
+checks every output word, the reference stream length and the C
+process exit status. It prints the digest without comparing it to
+the value above. The historical stream and device log are absent
+from this study. A CPU comparison cannot establish physical TPU
+behavior.

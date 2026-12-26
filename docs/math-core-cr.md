@@ -4,11 +4,12 @@
 
 [`math_core_cr.h`](../kernels/x86_64/math_core_cr.h) computes 100 unary
 functions with binary32 and integer arithmetic only. The target is correct
-rounding to nearest, ties to even. On one x86-64 build every function was
-compared with an interval reference on all 2³² inputs, and none differed.
-That is exhaustive testing of a compiled program, not a proof of the code.
-[Lean proves all 100 functions](math-core-lean.md), as definitions translated from the C
-source.
+rounding to nearest, ties to even. The [interval ledgers](../tests/oracle/evidence/full/index.tsv)
+cover all 2³² inputs for each function across multiple x86-64 builds.
+No mismatches remained. A [separate comparison](math-audit.md#do-the-results-transfer-to-one-candidate-build)
+checked the outputs against a single candidate build. The
+[Lean theorems](math-core-lean.md) concern definitions generated from
+the C source, subject to the input conditions of each theorem.
 
 ## Contract
 
@@ -54,8 +55,9 @@ Line references are to the scalar header.
   search but cannot hide a stored key.
   [`filters.py`](../tests/oracle/filters.py) checks every pair and filter.
 
-The tables patch specific inputs. They say nothing about why the remaining
-inputs are safe. Only the exhaustive runs do. Changing a coefficient,
+The tables patch specific inputs. For the remaining inputs, distinguish
+the exhaustive tests of particular builds from the proofs about the
+translated definitions. Changing a coefficient,
 an operation order or a compiler flag can create a hard input that no table
 contains.
 
@@ -67,7 +69,7 @@ contains.
 | [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The header has not changed since |
 | [CORE-MATH comparison](../tests/oracle/core_math.py) | 36 shared functions, 2³² inputs each, zero mismatches | Nearest rounding only. Not run by CI |
 | [Second reference](../tests/oracle/evidence/second-full.json) | The other 64 functions, 2³² inputs each, zero mismatches, zero undecided | Written in this project. Margins are measured, not proved |
-| [Lean proof](math-core-lean.md) | All 2³² inputs of the functions listed there, for definitions generated from the C source | Some functions. The compiler is not covered |
+| [Lean proofs](math-core-lean.md) | Definitions generated from the C source for all 100 functions | Input domains and exceptional cases depend on the theorem. Applying these proofs to C assumes the translation is faithful |
 | [Fixed regressions](math-audit.md#which-failures-the-regression-job-actually-exercises) | 188 rows over all 100 functions, including each hard input found by a full sweep | A sample |
 
 **Ledgers.** The reference encloses each exact value with FLINT/Arb and
@@ -86,6 +88,11 @@ archived. CORE-MATH is not included here. To repeat the run:
 ```sh
 python3 -B tests/oracle/core_math.py PATH_TO_CORE_MATH
 ```
+
+For `--function rsqrtf` the [comparison driver](../tests/oracle/core_math.py)
+calls `as_if_rsqrtf_cr` in the scalar math core. Its result cannot be
+transferred to the [separate scalar and AVX-512 kernels](rsqrt-cr.md#which-implementations-were-checked)
+in `rsqrt_cr.h`.
 
 **Second reference.** The other 64 functions have no CORE-MATH version. They were
 compared with [MPFR through other identities](math-audit.md#a-second-reference-for-the-other-64-functions)
@@ -108,17 +115,27 @@ Matching source does not carry a result from one port to another.
 | [SPIR-V](../kernels/vulkan/cbrtf_cr.spvasm) | cbrt | `make gpu-cbrt-soft` on a software Vulkan driver |
 | [JAX](../kernels/tpu/binary32_jax.py) | A subset, with three hard-input tables | [Small-angle sine](tiny-sinpi.md#executable-check) on CPU |
 
-**Digests.** The interval ledgers cover the x86-64 build. Each sweep of another
-processor therefore sums a 64-bit mix of input and result over all 2³² inputs and
-compares the sum with that build. One wrong result always changes the sum. Several
-could cancel only by a coincidence of 64 bits. Every driver was first shown to catch a
-flipped result bit and a changed `atanhf` coefficient, which alters four results. CI
-runs none of these devices. `make oracle-coverage` fails when a swept source changes.
+**Digests.** The [port reader](../tests/oracle/ports_record.py) compares a
+64-bit sum over all input and result pairs for each function, counting
+quiet NaNs as one class. A single difference after this normalization
+changes the [sum](../tests/oracle/neon_sweep.c). Multiple differences
+can cancel. NEON separately checks each vector lane against the Arm
+scalar build. The [controls](../tests/oracle/evidence/ports-full.json)
+include changed digests on each port and a NEON lane error with the
+scalar digest intact. The `atanhf` control records four NEON differences
+and changed digests on Metal and CUDA. The x86-64 control rows cover
+only `softsignf` and `eluf`. The reader checks for a detected error,
+without verifying which source edit caused it. CI does not repeat
+the device runs. `make oracle-coverage` fails when a swept source changes.
 
 ## What Lean proves
 
-Three kinds of theorem mention these functions. None covers the C code, a
-polynomial, the table search or a compiler.
+For example, [`rsqrtf_correct`](../real/AsIfReal/Rsqrt.lean) proves nearest
+rounding of the translated scalar inverse root for positive finite words.
+`rsqrtf_special` handles the other inputs separately. See the
+[per-function statements](math-core-lean.md) for their domains and the
+[machine proofs](machine-code.md) for specific linked images. Three
+other kinds of result have narrower scope.
 
 - **Stored answers.** [NaturalTables](../AsIf/Optimizations/NaturalTables.lean),
   [BaseTwoTables](../AsIf/Optimizations/BaseTwoTables.lean),
@@ -129,15 +146,18 @@ polynomial, the table search or a compiler.
   two whole tail branches in the arithmetic model.
 - **Conditional glue.** [SimdBloomGuard](../AsIf/Optimizations/SimdBloomGuard.lean)
   proves that a two-hash filter has no false negatives and that patching lanes
-  is correct if the fast path is correct everywhere else. The exhaustive runs
-  supply that hypothesis. In [MathCoreCR](../AsIf/Optimizations/MathCoreCR.lean),
+  is correct if the fast path is correct everywhere else. Testing a build
+  does not discharge that premise in Lean. In [MathCoreCR](../AsIf/Optimizations/MathCoreCR.lean),
   `applyHardTable_exact` has the same form, and the Payne–Hanek alignment
   lemma is a bound on exponents. It mentions neither the π words nor `x`.
 - **Order templates.** [CompareTemplates](../AsIf/Optimizations/CompareTemplates.lean)
-  and most `*Compare` modules for these functions state facts about an arbitrary
-  monotone map on integers. They do not define the function they are named
-  after. The modules for sigmoid, softplus, the normal CDF, exp2m1 and log2p1
-  also prove how a few specific inputs round.
+  proves order facts about integer keys. Using `mono_lt_iff` requires
+  monotonicity and the values on both sides of the cut. In the guarded
+  lemmas `none` denotes an unordered result. `lower_guard_needed` shows
+  why the input just below the domain can defeat a bare upper cut.
+  These facts alone establish neither the rounding of a named function
+  nor the search in a compiler pass. The modules for sigmoid, softplus,
+  the normal CDF, exp2m1 and log2p1 also prove how a few specific inputs round.
 
 The LLVM passes that rewrite comparisons of these functions are a separate
 subject with separate preconditions. See the [compiler audit](compiler-audit.md).

@@ -24,8 +24,11 @@ rows, that nobody has vectorized by hand: SQLite, when it opens a database after
 with a large write-ahead log. Commits gain too little to notice, and we timed no queries.
 
 **Result.** Unmodified SQLite recovers its log 1.33 to 1.37 times as fast as with stock Clang or GCC on x86-64-v3, and 1.38 to 1.43
-times on Zen 5, with pages of 4,096 bytes. With pages of 16,384 bytes it is 1.49 to 1.74 times. The pass gives nothing
-over the handwritten checksum there (0.95 to 1.03 times its speed), and nothing on plain x86-64, where it declines the loop.
+times on Zen 5, with pages of 4,096 bytes. Against the handwritten
+checksum the [same recovery](#results) runs at 0.97 times its speed
+on x86-64-v3 and 1.00 to 1.01 on Zen 5. At 16,384 bytes the ratios
+are 1.49 to 1.74 against stock and 0.95 to 0.98 against hand code.
+On plain x86-64 the pass declines the loop.
 
 The parallel form is old: Kogge and Stone (1973) for the prefix form, and handwritten
 code for Adler-32 and for this checksum
@@ -112,6 +115,14 @@ and stores carry no alias metadata, so later passes know less about them, never 
 | `make lin-rec` | 45 loops, 6,000 runs each with input and output anywhere in one buffer between unreadable pages, random loops, 25 shapes that must be declined, 12 loops that must keep their assembly | Other IR shapes. It is a sample |
 | Alive2, [86 queries](../tests/llvm/evidence/lin-rec-refine.jsonl) | The IR of whole loops of a few iterations on bytes and 16-bit words, four lanes, with poison and one undefined element. One block with any overlap is proved for all of them. 63 proved, 15 **unknown** at the time limit, 8 planted defects refuted | More than one block with overlap, wider words, several undefined elements. An error that LLVM's simplification removes: it runs before the query |
 | [Planted defects](../tests/mutations.py) | Eight in the pass, four of which it once had, all caught | |
+
+The [query generator](../tests/llvm/lin_rec_refine.py) uses defined
+initial states. General overlap and an undefined element occur in
+different queries. Memory may contain poison. To introduce `undef`
+the driver stores arguments in local input storage apart from the
+output. In the checksum case one block consumes two iterations.
+The [record](../tests/llvm/evidence/lin-rec-refine.jsonl) leaves its
+three- and four-iteration memory queries unresolved.
 
 ## What the pass leaves on the table
 

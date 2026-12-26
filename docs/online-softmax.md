@@ -33,9 +33,13 @@ and for all four rounding modes.
 - `online_pow2_eq_twopass` compares two folds over the same list of
   already rounded tile sums. One rescales as the peak rises, the other
   scales every tile to the final peak. The hypothesis `NormalSafe` requires
-  every tile and every prefix to be normal at the final scale. That excludes
-  zero, subnormals and the largest finite value. The theorem says nothing
-  about how a tile sum was computed from its keys and values.
+  every tile and every prefix to stay normal at the final scale.
+  Each stored magnitude must be strictly below the largest finite
+  word, and the final online result must be a valid encoding.
+  A zero tile fails the premise even if the final result is normal.
+  The [gap-one example](attention-boundary.md#exponent-gap-one)
+  meets the range checks but changes how the leaf products round.
+  The theorem fixes those already formed summaries.
 - `batch_eval_invariant` says that mapping a fixed function over a list
   gives entry `i` a result that depends only on entry `i`. A kernel has to
   be shown to compute each row that way.

@@ -2,12 +2,18 @@
 
 [Replay](running.md#exact-head-replay) · [Qwen3 trajectories](qwen.md) · [Kernel](../kernels/head.h)
 
+For the cost of returning only the winner, see [index certificates and
+adaptive queries](index-search.md). Here the probe algorithm must also
+return the exact winning score.
+
 ## What can be recovered from rounded scores?
 
-**CLM-032.** Suppose that products of nonnegative BF16 words are
-formed exactly, added in column order with binary32 round-to-nearest
-ties-to-even after each step starting from zero, then stored with the
-same rule in BF16. The question is which row has the **largest real dot
+**CLM-032.** Take BF16 operands equal to +0 or in [2⁻⁴⁸, 128], the
+[`Head.Trace.Range` domain](../AsIf/Optimizations/HeadTrace.lean).
+Products in this range fit binary32 exactly. Starting at zero, add
+them in column order with binary32 round-to-nearest ties-to-even
+after each step. Store the result in BF16 with the same rounding
+rule. The question is which row has the **largest real dot
 product**. A strict BF16 lead can be misleading even when we also see
 *every* binary32 accumulator state.
 
@@ -33,8 +39,9 @@ the product domain and the quantifier over selectors.
 
 ### How much raw weight information is necessary?
 
-Take `R ≥ 2` rows and `d ≥ 3` columns. The query, operation order and
-all partial sums are free. Charge one probe for an individual raw weight.
+Take `R ≥ 2` rows and `d ≥ 3` columns. Fix the query below and allow
+every BF16 weight in [2⁻⁴¹, 1]. The query, operation order and all
+partial sums are free. Charge one probe for an individual raw weight.
 The algorithm can adapt the next probe to all its observations. It has no
 other weight information, such as a precomputed index. In this model,
 **the worst case requires exactly R(d−1) probes** for a deterministic
@@ -69,12 +76,14 @@ entire adaptive path, so the algorithm would fail on one of two inputs.
 This also forces all seven individual fraction bits of every challenger
 tail weight in a bit-probe model. Conversely, the first observed product
 is exact, so it and the remaining weights suffice to recover every score.
-[Lean](../AsIf/Optimizations/HeadAccess.lean) defines the decision tree,
-proves that equal answers on the queried path imply equal results,
-and checks the individual XOR changes, identical traces, score changes
-and recovery. The sufficient reconstruction theorem fixes the displayed
-query. The same argument applies to any query with an exact first product.
-Even arbitrary tie handling cannot avoid this lower bound.
+[`Head.Access.weights`](../AsIf/Optimizations/HeadAccess.lean) proves
+that **each** of those addresses must occur on the same input path.
+Counting the distinct addresses gives the lower bound even if repeated
+reads are allowed. `bits` uses a separate decision tree charging per bit.
+For the upper bound, `sufficient` reconstructs the score of one row
+from its first partial sum and the remaining weights for this fixed
+query. Repeat for each row and compare the exact scores. The lower
+bound requires only that some exact maximizer be returned.
 
 [Physical check](../tests/inference/qwen/trace3.py) at `ad7ec0f6` on
 a Ryzen 9 9950X and an Apple M5 Pro. For three rows we observed all
@@ -128,6 +137,16 @@ the upper endpoints. Refine a row if it could beat the incumbent,
 including equality when its index is lower. Update from exact scores
 only. In the worst case every row can require exact evaluation.
 
+Both comparisons use the same order. For incumbent score `b` at index
+`j`, discard a different row `i` exactly when its upper bound `u` is
+below `b`, or when `u = b` and `i > j`. In the equality case an earlier
+row may tie and win. [`Head.prune_iff`](../AsIf/Optimizations/HeadSelect.lean)
+proves both directions when the only information about a competitor
+is its closed upper endpoint. Necessity follows by choosing the score
+equal to that endpoint. Extra information about attainable scores can
+justify additional pruning. The [two-row control](#when-the-first-tests-let-a-wrong-answer-through)
+breaks both a strict pruning test and a strict incumbent update.
+
 | Link | Evidence and boundary |
 |---|---|
 | Residual to interval | [HeadBound](../AsIf/Optimizations/HeadBound.lean) proves the integer norm bound and enclosure directly. |
@@ -146,12 +165,12 @@ held-out performance estimate here.
 
 * The [record](../tests/inference/qwen/evidence/screen.txt) lists the
   seed, winner, reported exact visits including the seed and score.
-  Across the 16 decisions the search used 66 exact row evaluations,
+  Across the 16 decisions the search reported 66 exact row evaluations,
   ranging from one to nine per decision. The seed was wrong once.
   For `sequence-sdpa-2` the guard corrected 1124 to 7436 after four
   exact evaluations. Skipping refinement would change the token.
 * All 2,430,976 intervals contained the corresponding independent
-  [full exact sums](../tests/inference/qwen/readout.c). The checker
+  [full exact sums](../tests/inference/qwen/readout.c). The [checker](../tests/inference/qwen/screen.py)
   recomputes the winners, winning scores and implied visit counts.
   It does not instrument actual row loads. The implementations use
   different integer representations but share the source tensor and

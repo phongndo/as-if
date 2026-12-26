@@ -22,8 +22,10 @@ binary32 round to nearest even.
   `2²⁴ + (1 + 1)` to `4b800001`.
 - `lnSum32_append` and `lnVar32_append` say that a left fold over two
   concatenated block lists is the fold over the second started from the
-  fold over the first. They do not permit reordering. No theorem states that
-  the whole normalized row is unchanged by a split.
+  fold over the first. Carry the lane state in block order. In the
+  variance pass both chunks must use the same fixed mean. Recomputing
+  a mean per chunk breaks the premise. No theorem states that the
+  whole normalized row is unchanged by a split.
 - `layerNormBatch_invariant` and `groupNorm_group_independent` are facts
   about mapping a fixed row function over a list. The reciprocal square root
   is a supplied function in these definitions.

@@ -6,7 +6,11 @@ of `kernels/x86_64/math_core_cr.h`. The result is a list of micro-operations of
 [AsIf/Machine](../AsIf/Machine/Basic.lean). That list is the semantics of the instruction, so this file is
 trusted. This page says what it assumes and how it was tested.
 
-The [older model](../AsIf/AArch64/ISA.lean) serves the NEON leaves. The two share nothing.
+The [NEON leaves](../AsIf/AArch64/ISA.lean) use a different decoder.
+The tests here concern the instruction semantics used by the
+[linked-image proofs](machine-code.md#what-has-to-be-read). Replaying
+one instruction from a captured state tests neither the calling convention
+nor the identity of the loaded library.
 
 ## Assumptions
 
@@ -84,6 +88,8 @@ On 2026-12-24 all 11144 ran twice on the M4 Max. The output is the same as on th
 of Apple processor agree on them. `make arm-micro` compares the number of vectors with the line
 `# vectors:` in the file (`check`) and the SHA-256 of the file with the one in
 [arm_micro.py](../tests/isa/arm_micro.py) (`plant`). So a deleted vector is found.
+That [target](../kernels/targets.mk) replays saved vectors in Lean and
+tests the checker. It does not run new instructions on either Mac.
 
 | Vectors | Who chose the inputs |
 |---|---|

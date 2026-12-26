@@ -9,12 +9,13 @@ every command.
 | --- | --- | --- |
 | Lean theorem | The statement holds for its model, under its hypotheses | That the model matches the hardware, or that a compiler emits the modeled code |
 | Byte check | The assembled and linked bytes equal the ones in the theorem | What another build or a driver would produce |
-| Exhaustive run | The tested binary gave the reference result on every input in the domain | Anything about other binaries or modes, or errors shared with the reference |
+| Exhaustive sweep | The run visited the stated input domain. The comparator determines what agreement means. | That a checksum establishes pointwise equality, or that other builds, placements or modes behave the same way |
 | Differential or sampled run | Agreement on those inputs | Agreement elsewhere |
 | Emulated run | The code works on that emulator | How physical hardware behaves |
 | Paired timing | The ratio on one machine, build and input set | Speed elsewhere, or in an application |
 
-A skipped check is not a pass, and a timeout is unknown. Read a theorem's
+A timeout is unknown. Give no credit for a skipped check. Separate a past
+report from a retained record and a fresh execution. Read a theorem's
 hypotheses before relying on its name.
 
 ## Reviewing a finding
@@ -24,6 +25,51 @@ Start with the [claim register](docs/claim-register.md) and the
 the exact piece of software each result concerns. A proof of an algorithm,
 a check of a binary and a measurement of a workload are separate findings
 until the evidence connects them.
+
+Name the [observation](docs/methodology.md) first. What information
+is available, when is it available and which executions remain possible?
+Check that the actual input is among them. For a claim that a rule is
+optimal, look for a matching lower bound with the same information,
+admissible inputs and cost. A pair of impossible executions can expose
+a conservative guard without refuting the proposed implementation.
+
+Inspect one finding, check the effect of an edit, or replay an archive.
+
+```sh
+python3 -BO tools/claims.py --show 124c
+python3 -BO tools/claims.py --affected tests/llvm/bfone_recount.c
+python3 -BO tools/claims.py --impact AsIf/Semantics/Observation.lean
+python3 -BO tools/claims.py --impact tests/observations/trace_mean.py
+python3 -BO tools/claims.py --readers
+python3 -BO tools/claims.py --replay 008d
+```
+
+`--affected` lists direct references including assigned reader scripts.
+`--impact` adds one shortest import path from each indirectly affected
+finding's cited Lean or Python files to a changed module or directory.
+For instance, a change to the mean trace reader leads back to CLM-124c.
+Read its challenge with `--show 124c` and compare executable traces again
+with `make observations`. The [source scan](tools/review_sources.py)
+follows both Lean libraries and local Python imports, including conditional
+ones. It considers the script directory and checkout root, without running
+Python code. Dynamic loads, custom paths, subprocesses and external data
+can introduce other dependencies. An import can also be unused. Inspect
+the actual statements and call sites before deciding what to rerun.
+
+`--readers` lists findings with offline checks. In the last example,
+`--replay` first verifies the review index and the
+[archive inventory](benchmarks/archives.sha256). It runs the BF16 reader
+and the second-session reader. Both have to exit successfully and reproduce
+the complete recorded output. The [commands](tools/evidence.sha256) come
+from the same reviewed list as the CI evidence job. The tool never runs a
+command from Markdown.
+
+Every timing marked **Measured** requires a linked measurement record and
+an assigned reader. A shared reader can check a family of archives. Inspect
+its inputs and computations to tell which parts of a claim it tests.
+Replaying a timing does not rerun a kernel. Reading a solver log cannot
+resolve its unknowns. For exploratory timings without retained data, see
+the limits under `--show`.
 
 ### What to record
 
@@ -78,8 +124,10 @@ evidence paths, observed failures and verdict in the study. Say which claim
 survives, which needs a narrower scope or which remains open. Preserve
 withdrawals. A repeated run of the author's script alone checks reproducibility.
 
-For each new or changed claim, update the register and its row in the coverage
-index. Review related claims when a shared model, compiler, dispatch rule,
+For each new or changed claim, update the register and its own row in the
+coverage index. Identify the observable and give one specific way to challenge
+the result. Link the study and at least one concrete artifact such as a
+theorem, test or archive. Review related claims when a shared model, compiler, dispatch rule,
 reference, archive or measurement plan changes. Include a page without an
 accepted claim in the index with its current limits.
 
@@ -95,8 +143,13 @@ the reviewed output to [the inventory](tools/claims.sha256) alongside the
 corresponding change. Run `make claim-review` again. The unit job runs the
 same check and tests it on damaged inputs.
 
-The inventory detects edits to the register rows, classifications, challenges
-and directly linked evidence files. It cannot check the truth of prose, infer
+The inventory detects edits to the register rows, classifications, challenges,
+directly linked evidence files and assigned readers, including their arguments
+and expected outputs. A separate `POLICY` entry covers the
+register and index outside individual rows, [shared method](docs/methodology.md),
+this review procedure, the [benchmark protocol](benchmarks/README.md) and
+[trial runner](benchmarks/trial.py). When that entry changes, check which
+claims rely on the changed convention. A digest cannot check the truth of prose, infer
 a call graph or grant independent approval. The study checks still have to
 cover transitive dependencies. A new classification that claims a proved
 timed path needs a check of the actual artifacts above before the index can
@@ -111,8 +164,8 @@ breaks the contract, although the error is tiny.
 | Question | Answer |
 | --- | --- |
 | What is the contract? | All binary32 words, nearest rounding with ties to even, including subnormals, signed zeros and infinities. A NaN is quieted and keeps its sign and high payload bits. Exception flags are not covered. |
-| What is proved? | [`BF16Row.correct`](AsIf/X86/BF16Row.lean): the 316-byte routine returns and writes the specified bytes, under its argument, memory and [instruction-model](docs/x86.md) assumptions. |
-| Is that the code that ran? | `make row-text` compares those bytes with the object and the linked image. |
+| What is proved? | [`BF16Row.correct`](AsIf/X86/BF16Row.lean) states that the 316-byte routine returns and writes the specified bytes, under its argument, memory and [instruction-model](docs/x86.md) assumptions. |
+| Which linked executables contain the bytes? | `make row-text` compares the Lean literal, object, linked and mapped code of the packed, ISA and schedules tests. A timing claim also needs evidence about dispatch in the benchmark. |
 | Does the hardware agree? | `make cpu-all packed-all` runs every binary32 word on the host CPU. `make gpu-isa` compares one RADV binary, which is what the driver reports rather than what the GPU fetches. |
 
 On Linux x86-64, in the development shell:
@@ -132,8 +185,10 @@ them again with a separate process that trusts only the Lean kernel.
 - The Lean kernel, and the axioms `propext`, `Classical.choice` and
   `Quot.sound`.
 - The hand-written models of x86, AArch64, RISC-V, SPIR-V and RDNA 2
-  instructions. The x86 leaf theorems assume that
-  [MXCSR](docs/x86-isa.md) selects nearest rounding with DAZ and FTZ off.
+  instructions. Check each leaf's rounding hypotheses. Ordinary floating-point
+  operations can require [MXCSR](docs/x86-isa.md) to select nearest rounding
+  with DAZ and FTZ off. The [packed BF16 model](AsIf/X86/Packed.lean)
+  specifies conversion independently of those settings.
 - The interval libraries behind the elementary functions (FLINT and MPFR).
   [36 of the 100 functions](docs/math-audit.md) were also compared with
   CORE-MATH.

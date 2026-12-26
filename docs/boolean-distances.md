@@ -6,27 +6,42 @@
 [Plan](../benchmarks/boolean-distances-plan.md) ·
 [Record](../benchmarks/evidence/boolean-distances-screens.json.gz) and [its reader](../benchmarks/boolean_distances_screens.py)
 
-**A patch that lets SciPy count rows of zeros and ones 64 columns at a time returned the same bytes in every comparison, but it failed its own confirming run twice: calls on tiny tables got slower. No official session was run, and none will be under this plan. Nothing on this page is a claim about speed or a recommendation for upstream.**
+**CLM-125d.** The packed counts reproduce the binary64 sums under the
+[bounds below](#evidence-map). The archived sample reports no difference
+in the outcomes compared, including calls that raised errors. The patch
+failed both confirming runs on tiny inputs. No official timing session ran,
+and the study supports no speed claim or recommendation for upstream.
 
-`pdist` and `cdist` compare two such rows one column at a time, in `float64`. The patch packs the rows into bits, counts the ones that two rows have in common, and computes the distance from the counts. It covers seven metrics without weights: `jaccard`, `hamming`, `dice`, `rogerstanimoto`, `russellrao`, `sokalsneath` and `yule`.
+`pdist` and `cdist` compare two rows one column at a time. The patch packs
+zeros and ones into bits, counts the ones that two rows have in common
+64 columns at a time and computes the distance from the counts. It covers
+seven unweighted metrics including `jaccard`, `hamming`, `dice`,
+`rogerstanimoto`, `russellrao`, `sokalsneath` and `yule`.
 In one exploratory run on one CPU, a few lines of NumPy already gave 0.47 to 0.93 of the patch's factor on tables from 500 rows and 64 columns on, see [below](#what-was-seen-for-larger-tables).
 
 ## Why it stopped
 
-The rule was written before the scan that set the limits of the patch: next to these limits and in tiny tables, no cell may be more than 5% slower than SciPy's wheel while a second copy of the wheel is within 2%. A cell is one metric, one kind of table and one shape. There were 1,239 on each of two CPUs.
+The plan fixed the rule before the scan that set the limits. Near the
+limits and on tiny inputs, the [reader](../benchmarks/boolean_distances_screens.py)
+takes the lower available speed ratio (wheel time divided by patched time)
+over repeated and changing tables. A ratio below 0.95 fails if the
+corresponding second copy of the wheel is within 2% of parity. Otherwise
+that loss is unclear. A cell is one metric, one kind of table and one shape.
+There were 1,239 on each of two CPUs. Both are logical CPUs of the same host.
 
 | Try | Cells that failed, CPU 11 and CPU 14 | Unclear, second copy off by more than 2% | Lowest ratio of those that failed | Which |
 |---|---|---|---:|---|
 | 1 | 38 and 39 | 0 and 0 | 0.89 | 3 to 8 columns |
 | 2, the patch asks for the columns first | 26 and 22 | 13 and 14 | 0.921 | 3, 5 or 8 columns, or one pair of rows with 47 |
 
-In the second try these calls took 19 to 53 ns more, on calls of 0.33 to 0.78 microseconds. In all of them the patch stops at the number of columns and runs SciPy's old loop. So a table with few columns gains nothing and may pay for the patch.
+In the second try the failing and unclear cells together took 19 to 53 ns more, on calls of 0.33 to 0.78 microseconds. In all of them the patch stops at the number of columns and runs SciPy's old loop.
 
 **The cause is open.** Three diagnoses followed:
 
-- **Instructions** (on a busy host, where only the counts are exact). Such a call runs 9 to 18 instructions more than SciPy's own source built in the same way, of some thousands. That is too little to explain the time.
+- **Instructions.** On a busy host such a call ran 9 to 18 instructions more than SciPy's own source built in the same way, out of several thousand. Counts alone do not isolate the time cost.
 - **The compiler builds functions differently that the patch does not touch.** With the patch in the same source file, GCC 14.4.0 made other machine code for 54 of the 330 functions that both builds have. 28 of them name none of the seven metrics. Among these are pybind11's dispatcher, its conversions of arrays, SciPy's `get_descriptor`, and `pdist` for the seven other metrics. Their `cdist` keeps its code but calls such functions.
-  So no method of the patched module runs the same code as before, and **the study had no valid control**: the plan had named `euclidean` and `cityblock`.
+  This rules out the plan's unchanged-code controls. Both `euclidean` and
+  `cityblock` have changed `pdist` code and `cdist` calls into changed code.
 - **The place in memory** (quiet host, 945 cells, all with fewer than 48 columns). Every module was loaded from two files, and the patch also in a build with 368 of 542 functions at other places. The table counts the cells below 0.95 against SciPy's own source built here, for the two files:
 
 <!-- tiny -->
@@ -38,7 +53,7 @@ In the second try these calls took 19 to 53 ns more, on calls of 0.33 to 0.78 mi
 | Patch, functions at other places | 24, 32 | 89, 16 | -2.0 to 8.2 ns |
 <!-- end of tiny -->
 
-Two files with the same bytes give different counts, and which build of the patch is worse depends on the CPU and the file. So the place explains a part. But the median call of the patch is slower than that of the unpatched source in all four runs, and that part is not explained. Single cells are far lower than the medians: down to 0.862 for the patch, and to 0.873 for the unpatched wheel.
+Two files with the same bytes give different counts, and which build of the patch is worse depends on the CPU and the file. Layout is a possible contributor. The median call of the patch is slower than that of the unpatched source in all four runs. Single cells fall well below the medians, down to 0.862 for the patch, and to 0.873 for the unpatched wheel.
 
 **The six other metrics lose in tiny calls too**, although the patch does not name them (`minkowski` was not timed). In that run their median was 0.96 to 0.98 of the speed of SciPy's own source.
 
@@ -66,14 +81,18 @@ Two files with the same bytes give different counts, and which build of the patc
 - Both ways by hand count the common ones of all pairs of a block of rows, with a matrix product in `float32` or with `numpy.bitwise_count` on packed rows. They take the last step in `float64`, in the order of SciPy's formula. They returned the same bytes in every case of that run.
 - From 500 rows and 64 columns on, the patch was 1.1 to 2.1 times as fast as the better of the two. Below 48 columns it keeps the old loop. There a user's own lines can win, as for `jaccard` at 100 x 20, or be two to three times slower than the wheel, as for `hamming` (0.48 and 0.33 times its speed).
 - OpenBLAS used AVX-512 on one thread. The patch is plain x86-64, as SciPy's wheels are.
-- What the patch would have added is that `linkage`, `DBSCAN` and other callers of SciPy get this without a change. Whole programs were **not timed**.
+- `linkage`, `DBSCAN` and other callers could reach the changed loops without a code change. Whole programs were **not timed**.
 
 **Found on the way:** `dice` on SciPy's main branch (`7c9d9f73`) took 9.5 times as long as in 1.18.1 for 500 x 100 and 9.6 times for 2000 x 1024, both built here and timed in the same run, with equal results. The change is in `DiceDistance` of `distance_metrics.h`, where products became comparisons with a test for NaN. Nothing was sent to SciPy.
 
-## Why the bytes are the same
+## Why the sums agree
 
-A pair of such rows has four kinds of columns: a one in both, only in the first, only in the second, in neither. Every metric adds a term for each column, and here each term is 0 or 1. The sums are whole numbers, so nothing is rounded up to 2^53 columns, and the order does not matter.
-`distance_metrics.h` already has each metric with weights. The patch calls that formula for one column of each kind, with the number of such columns as the weight. So it has no formula of its own, and no value of its own for 0/0:
+Each column has a one in both rows, only in the first, only in the second or
+in neither. For a component that adds zero or one per column, all partial
+sums through 2^53 columns are exact in binary64. The patch calls the
+weighted metric from `distance_metrics.h` once per kind, with its count as
+the weight. It reuses SciPy's final projection, including its handling of
+zero denominators.
 
 ```cpp
 auto acc = map(T(1), T(1), count.both[i]);
@@ -85,17 +104,33 @@ out.data[i] = project(acc);
 
 **This needs finite terms.** A prototype did the same for `minkowski`, and with p = -1 six random calls gave NaN: the term is infinite for equal values, and a kind of column that does not occur adds zero times infinity. So the metrics for numbers are not in the patch.
 
-**Which calls take bits:** no weights, at least 48 columns, and every value 0, -0 or 1. A `bool` table always qualifies, and every byte that is not zero is true, as NumPy reads it. Another type is converted first, as today, and needs at least 100 pairs for each of its rows.
-If `out` may overlap an input that is not `bool`, the old loop runs, because it reads what it has just written.
+**Dispatch.** The [patch](../benchmarks/scipy_distance/bits.patch) requires
+unweighted input and at least 48 columns. For all-`bool` inputs it treats
+every nonzero byte as true. With any other dtype it also requires at least
+100 pairs per input row, or `r(r−1)/2 ≥ 100r` for `pdist` and
+`rs ≥ 100(r+s)` for `cdist` on `r` and `s` rows. Each non-`bool` input
+must contain only 0, −0 or 1 after conversion to the working type.
+Possible overlap between such a converted input and `out` forces fallback.
 
 ## Evidence map
 
-**1. Scope of the proofs.** Two Lean files, for `float64` rounded to nearest and without fused operations. They cover Lean definitions, not the C++ code.
+**1. Scope of the proofs.** Lean models the word counts and binary64
+operations rounded to nearest, ties to even, without contraction.
 
-- `ByteCounts.common_eq`: the loop over blocks of 31 words gives the number of ones, for every list of words of 64 bits. `ByteCounts.too_long`: 32 words of ones give a wrong count.
+- [`ByteCounts.common_eq`](../AsIf/Optimizations/ByteCounts.lean) counts the
+  ones in every list of 64-bit words in blocks of 31. Each byte accumulates
+  at most 31 × 8 = 248. With 32 all-one words in a **single** block, carries
+  cross byte boundaries and the horizontal sum gives 7 instead of 2,048
+  (`too_long`). The model adds block totals as natural numbers.
 - `PairCounts.from_ones`: the four counts follow from the ones in each row and in both.
-- `PairCounts.weighted`: for up to 2^53 columns and a term that is 0 or 1 for each of the four pairs of values, the sum over the columns from left to right is the same word as the sum of the four products. `PairCounts.too_many`: at 2^53 the old sum stands still when it adds one more.
-- That the C++ functions are these definitions: by reading only. How a row is packed, and the last step of each metric from the sums to the distance: tested only.
+- [`PairCounts.weighted`](../AsIf/Optimizations/PairCounts.lean) gives the
+  same result word for the left fold and the four products through 2^53
+  columns with +0 or 1 terms. `fold` also allows −0. At 2^53 the serial
+  sum stops advancing on additions of 1 (`too_many`). After two more ones
+  the exact count 2^53 + 2 is representable and differs from that sum.
+- The connection to C++ rests on inspection and samples. Packing,
+  conversions, overlap checks, finite index bounds and the final metric
+  projection, including NaN payloads for undefined distances, remain open.
 
 **2. Compiled bytes.** Proved: ABSENT for every module. Tested only:
 
@@ -115,21 +150,33 @@ The build with functions at other places is a diagnosis. The plan had asked for 
 **3. Hardware and coverage.** One AMD Ryzen 9 9950X, Linux. Every check of results is a **sample**, none is exhaustive:
 
 - 12,000 random calls, each compared in four pairs of modules: the patch, and the same patch with limits that a test can set, against the wheel and against SciPy's main branch built here. 0 of 48,000 comparisons differ in result, warnings, type and text of errors, or the inputs afterwards.
+  Each pair includes 1,458 error outcomes for seed 6 and 1,480 for seed 606.
+  Thus 36,248 comparisons returned results and 11,752 compared errors.
+  The sample includes fallbacks. The archive gives no per-call record
+  from which to count successful packed executions.
 - 25,700 border cases on each of the two sources, 0 faults: both sides of each limit, one odd value (NaN, infinities, the neighbours of 1, subnormals, -0.0) next to the borders of words and groups of rows, weights, `out` in the memory of a table, odd bytes in booleans, and today's values for 0/0.
+  Both border suites used builds with adjustable limits.
 
 **4. Performance.** Baselines: the wheel, the unpatched source built here, and two ways by hand in NumPy. The runs were screens on a quiet host: one run of 5 rounds on CPU 11 for the gains, and two tries on CPU 11 and CPU 14 for the tiny tables. Second session on another day: ABSENT. Planned layout: ABSENT, only the diagnosis above. Official sessions: ABSENT.
 
 **5. Adversarial controls.**
 
 - 54 errors planted in the C++ code of the last form, one at a time: 54 found, 0 missed.
-- The unpatched copy: 0 of 6,000 random calls differ from the wheel. As a control for speed there is none, as said above.
+- The unpatched copy: 0 of 6,000 random calls differ from the wheel. The wheel copy probes timing noise. The two planned control metrics both reach changed code.
 - Sanitizers: ABSENT for the last form. On an earlier form a planted read of one word too many was found, and the run with undefined behaviour checked stopped in the old loop for `long double` (`canberra`, a misaligned reference in `views.h`), which the patch does not touch. The unpatched source was not run for comparison, so this is no clean result.
 - SciPy's own tests: ABSENT. One attempt on an earlier form found no tests to run.
 - One independent reading of page, plan, patch and record on 2026-12-24. It computed the numbers of the tables again from the raw record. Nothing was run on the modules, so an independent run is ABSENT.
 
 **6. Remaining gaps.** The cause of the slower tiny calls. Other compilers, fused builds, big-endian machines, MSVC and other CPUs. The memory that the patch needs. Whole programs. Versions of pybind11 other than 3.0.4 with the last form. One count is also open: in one of 18 repeated runs of an earlier form, one call of 6,000 took the other path, with the same result.
 
-**7. What is left.** To close this round: nothing but the integration of these files. Future research: the next section.
+**7. Checking the record.** `python3 -BO benchmarks/boolean_distances_screens.py`
+recomputes the size limits and failures from the
+[archive](../benchmarks/evidence/boolean-distances-screens.json.gz).
+The [reader tests](../benchmarks/test_boolean_distances_screens.py) also
+check the tables and reject planted changes to the summaries. The
+[plan](../benchmarks/boolean-distances-plan.md) records that the original
+driver and build script are absent. Reading the logged totals cannot
+reproduce the native comparisons or the 54 mutation runs.
 
 ## Future research
 

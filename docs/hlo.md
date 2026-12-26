@@ -7,8 +7,8 @@ hold the functions of `kernels/math64` and of the binary32 math core, for 2²⁰
 Lean proof can start from these texts, because each function in them is one definition of
 [AsIf/Math64/Source](../AsIf/Math64/Source) or
 [AsIf/MathCore/Source.lean](../AsIf/MathCore/Source.lean), operation by operation.
-[Theorems about the texts](tpu-text.md) says what is proved. This page says what the texts mean,
-which arithmetic a TPU really has, and what ran.
+[Theorems about the texts](tpu-text.md) describes the result and flag contracts.
+This page compares their assumptions with observations on a specific TPU and CPU backend.
 
 The machine code of a TPU is not public. Nothing here is about that code. The claims about the device
 are tests, and every test is a sample unless it says that it ran all inputs.
@@ -50,26 +50,27 @@ The 8 products on the CPU backend are the least normal number times 1 − 2⁻²
 least normal number, and that processor returns 0 because the exact product is below it. The TPU
 returns the rounded product.
 
-So on this device:
+The following observations are specific to those rows and compiler versions.
 
-* **binary64 is not binary64.** XLA accepts the type with `jax_enable_x64`, and computes with pairs of
-  binary32. `bitcast_convert` shows the pair: `c159f10f035fa8af` comes out as `cacf8878 bd57ea2c`, two
-  binary32 numbers whose sum is near −6800444.05. The exponent range is that of binary32, from 2⁻¹⁴⁹
-  to 2¹²⁷. A sum of numbers with close exponents had relative errors up to 2⁻⁴⁶·⁸ and a difference up
-  to 2⁻³⁰·⁸. A binary64 word does not even survive the way to the device and back.
-* **binary32 sums and products are right** when operands and result are normal. Subnormal operands and
-  results become 0, and comparisons take a subnormal number for 0.
+* **Binary64 round trips changed words.** With `jax_enable_x64`, the
+  `bitcast_convert` result for `c159f10f035fa8af` was `cacf8878 bd57ea2c`, consistent
+  with two binary32 numbers whose sum is near −6800444.05. A sum of numbers with
+  close exponents had relative errors up to 2⁻⁴⁶·⁸ and a difference up to 2⁻³⁰·⁸.
+* **Binary32 sums and products** matched the reference for the normal rows.
+  Subnormal operands and results became 0, and comparisons treated a subnormal number as 0.
 * **binary32 quotients and roots are wrong** in the last bit for about a third and two fifths of the
   random rows.
-* **There is no fused operation.** `x*y+z` rounds twice, always. On the CPU backend the same text is
-  fused. A text does not say which one it means, so a proof about it cannot either.
-* **XLA changes binary32 formulas.** `x/3` becomes a product with a rounded reciprocal, `(x*3)*0.1` one
-  product, and `x*z + y*z` the product `(x+y)*z`.
+* **Contraction depends on the backend.** For the normal rows, `x*y+z` agreed
+  with two roundings on the TPU. The CPU backend differed on 583,131 of them.
+  A proof requiring a particular rounding sequence needs an additional assumption.
+* **Other binary32 formulas** gave results consistent with replacing `x/3` by
+  a product with a rounded reciprocal, `(x*3)*0.1` by one product, and
+  `x*z + y*z` by `(x+y)*z`. The results alone do not identify the instructions.
 * **Integers are integers.** Sums, products, quotients, shifts, comparisons, `count_leading_zeros`,
   conversions and table lookups of 32 and 64 bits had no wrong row, except in the case that StableHLO
   leaves open: a signed 64-bit quotient by 0.
 
-The sound route is integers only. An error-free transformation of binary32 sums would also need a
+The texts use integer operations. An error-free transformation of binary32 sums would also need a
 promise that XLA leaves the formula alone, and that no operand gets subnormal.
 
 ## The texts
@@ -116,8 +117,8 @@ A slow path repeats a computation with more and more limbs. The text has a fixed
 
 * `cbrt`, `rsqrt`, `fma`, `fmod`, `hypot`, `fmaf`, `fmodf` and `hypotf` have no slow path, and are
   complete. So are the 100 functions of one binary32.
-* The other 30 have `fuel = 0`, the fast path. The flag is false for the few inputs that it leaves
-  open, and the caller has to compute those elsewhere.
+* The other 30 have `fuel = 0`, the fast path. A false flag leaves a lane open
+  and the caller has to compute it elsewhere. This includes `powf` and `atan2f`.
 * `exp`, `exp2`, `exp10`, `log`, `log2` and `log10` also have `fuel = 1`, with 7 limbs.
 
 ## Assumptions about XLA
@@ -170,6 +171,11 @@ The runs of 2026-12-24, each with its report:
 | CPU backend | [100 functions](../tests/oracle/evidence/tpu-hlo-math32-cpu.json) of `math32.mlir` | 38,400 |  | 26,214,400 | 0 | 0 |
 
 The open lanes of the operations are conversions to an integer that does not hold the number.
+The [TPU function report](../tests/oracle/evidence/tpu-hlo-functions-v5e1.json)
+covers 33 binary64 functions, five multi-argument binary32 functions,
+six additional precision variants and 100 unary binary32 functions. Of
+1,178,806,480 sampled lanes, 754,996 had a false flag. The remaining
+1,178,051,484 were compared with the host reference and had no recorded mismatch.
 
 An open lane is not an error and not a pass. On the random inputs of these runs at most 1 lane in
 2,600 is open, for `log1p`. The rate depends on how the inputs are drawn. On the hard cases it is up
@@ -181,8 +187,9 @@ All 144 functions of the two texts ran on the TPU. XLA needs 10 to 11 minutes to
 for the TPU.
 
 **All inputs.** 23 functions of one binary32 also [ran on the
-TPU](../tests/oracle/evidence/tpu-hlo-exhaustive-v5e1.json) with all 2³² words of the argument, and
-no result was wrong: `hypot1f`, `cbrtf`, `log_norm_pdf_f`, `cauchy_pdff`, `rsqrtf`, `softsignf`,
+TPU](../tests/oracle/evidence/tpu-hlo-exhaustive-v5e1.json) with all 2³² words of the argument,
+with no mismatch against the same C implementation. These functions were
+`hypot1f`, `cbrtf`, `log_norm_pdf_f`, `cauchy_pdff`, `rsqrtf`, `softsignf`,
 `lorentz_gammaf`, `rcbrtf`, `exp2f`, `exp10f`, `expf`, `exp_neg_sqf`, `sqrt1pm1f`, `laplace_cdff`,
 `norm_pdf_f`, `log2f`, `rsqrt1pf`, `log10f`, `sechf`, `sigmoid_derivf`, `tanh_derivf`,
 `gumbel_cdff`, `cospif`. These sweeps took 35 to 162 seconds each. The other 77 functions, most of
@@ -237,10 +244,13 @@ third reads the five reports. All of them have to be there, to come from the dev
 names, to name the hashes of the tracked texts and to have no wrong row. The report of the full
 sweeps has to have the 23 functions above and no other sweep. A planted constant has to be seen in
 each function that this page says it was tried on, and the numbers of the table above have to be
-those of the reports. Then it changes the reports in 367 ways, among them a missing file, an empty
-one, another device and each function taken away, and each change has to be refused. Two things it
-does not see: the numbers in the running text, and rows that move from one function to another while
-the sum stays.
+those of the reports. The [reader](../tools/hlo64.py) derives the expected
+functions and operation counts from the tracked texts. Inflating a count past
+20,000 to drop a required TPU control must fail, as must an impossible open
+count, a missing entry or relabeling `erff` as a full sweep. It checks 376
+changed reports. It cannot reproduce the recorded output digests from these
+summaries, verify the numbers in the running text or rule out every
+reassignment of equal totals between functions.
 
 A device run needs JAX and a C compiler:
 

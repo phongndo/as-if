@@ -4,10 +4,12 @@
 
 Lean reads the texts [`math64.mlir`](../kernels/tpu/hlo/math64.mlir) and
 [`math32.mlir`](../kernels/tpu/hlo/math32.mlir) and proves that each public function in them
-computes its definition in [AsIf/Math64/Source](../AsIf/Math64/Source) or
-[AsIf/MathCore/Source.lean](../AsIf/MathCore/Source.lean), for every input and to the bit. A
-second step goes to the real numbers. No theorem is about the machine code of a TPU: it is not
-public, and XLA is between the text and the device. What ran there is in [another page](hlo.md).
+implements its definition in [AsIf/Math64/Source](../AsIf/Math64/Source) or
+[AsIf/MathCore/Source.lean](../AsIf/MathCore/Source.lean) for every input. The definition
+may return `none`. In that case the text must return a false flag and its output
+word is unconstrained. A second step connects specified outputs to real numbers.
+XLA and the device are outside the proof. The [device study](hlo.md#what-ran)
+counts open lanes separately.
 
 ## The statements
 
@@ -45,9 +47,14 @@ arguments it is not enough, and the definition gives `none`.
   more step and has a flag too. No theorem says for which arguments, or for how many, a flag is
   false.
 
-A caller that ignores the flag has no theorem for its lanes.
+A caller that ignores a false flag has no result guarantee for that lane.
+The [`Gives` and `Flagged` contracts](../real/AsIfReal/TPU64.lean)
+cover eight unflagged entries, 30 flagged entries and the six additional
+flagged variants described above. In particular `powf` and `atan2f` return
+binary32 words **with** flags.
 
-A binary32 result has no flag. [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says what each
+The unary functions of `math32.mlir` have no flags.
+[Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says what each
 of the 100 functions has to return for every word, from the theorems of [the math
 core](math-core-lean.md), and [TPU32.lean](../real/AsIfReal/TPU32.lean) proves that the text returns
 it:
@@ -77,8 +84,9 @@ function that a module defines twice, of which the later one counts. Neither is 
 `Sem.lean` fixes four cases that the specification of StableHLO leaves to the implementation:
 sums and products wrap around, a `convert` to fewer bits keeps the low bits, a shift by the width or
 more gives 0, or copies of the sign, and a `bitcast_convert` between a signed and an unsigned type
-keeps the bits. [The table](hlo.md#assumptions-about-xla) says which of them were tested on their
-own.
+keeps the bits. [The table](hlo.md#assumptions-about-xla) separates direct
+tests from uses inside functions. The archived standalone bit-cast test
+between signed and unsigned integers ran on the CPU backend only.
 
 **What `Free` leaves open.** `E : Free` is a choice of three results: a quotient by 0, a remainder
 by 0, and `gather` with an index outside of its table. The specification leaves the first two to the

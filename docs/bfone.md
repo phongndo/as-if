@@ -1,5 +1,7 @@
 # Correct BF16 FMA with one nearest-even binary32 FMA
 
+[How much of the addend must survive?](bfone-message.md) · [Measurements](bfone-results.md)
+
 Given three BF16 input words, compute `a*b+c` with **one final rounding**
 to BF16. The following implementation needs no directed rounding and no
 native BF16 arithmetic. It works even if the product would underflow or
@@ -27,9 +29,11 @@ agree. The [round-to-odd algorithm](odd.md) needs two directed FMAs and
 applies to binary16 as well.
 
 The 261-bit precision bound below and the approach of repairing one binary32
-FMA at a midpoint were [published earlier](#prior-work). This page adds a
-repair rule that uses only the addend's exponent and sign, its Lean proof on
-all words, the proof that 261 bits is sharp, and exact error counts.
+FMA at a midpoint were [published earlier](#prior-work). This page gives an
+integer repair using the **wide result and the addend word**, a Lean proof
+on all words, a sharpness proof for the precision bound and exact error
+counts. The repair tests for zero and compares magnitudes before using
+the signs.
 
 [BFOne.lane_correct](../AsIf/Optimizations/BFOne/Bits.lean) proves this
 sequence for **every triple of 16-bit words**. It uses nearest-even and
@@ -43,6 +47,13 @@ are outside the contract. Correct rounding of the hardware FMA is an
 assumption.
 
 ## Why the addend suffices
+
+The addend's sign and exponent alone lose information. Take factors
+`3fc0` and `3f83`. Their exact product is the midpoint `3fc48000` in
+binary32. Adding `0000` leaves the [exact tie](../AsIf/Optimizations/BFOne/Examples.lean)
+and BF16 rounds to `3fc4`. Adding `0001` instead increases the exact sum
+by 2⁻¹³³, less than half a binary32 step. The same wide word now requires
+`3fc5`. Both addends have sign and exponent fields of zero.
 
 Work in units of `2⁻²⁶⁶`, the square of the least BF16 subnormal.
 Orient the product `P` and scaled addend `C` by the exact sum's sign,
@@ -111,8 +122,9 @@ specified members. It also proves uniqueness of that length.
 
 ## How much precision suffices?
 
-**261 significant bits** is the first intermediate precision that always
-works for ordinary nearest-even promotion of a BF16 FMA. This is a bound
+Among binary interchange formats with bias at least 127 and precision
+at least 10, **261 significant bits** is the first intermediate precision
+that always works for nearest-even promotion of a BF16 FMA. This is a bound
 for exact widening of three finite BF16 inputs, a *fused* multiplication
 and addition rounded once in the intermediate format, and a second
 nearest-even rounding to BF16. It includes gradual underflow, signed
@@ -241,9 +253,14 @@ involved.
   with a binary64 TwoSum and moves the result by one step.
 * [musl `fmaf`](https://git.musl-libc.org/cgit/musl/tree/src/math/fmaf.c)
   detects a halfway pattern and adjusts by the sign of the residual.
-* [Graillat and Muller](https://doi.org/10.1007/s00211-025-01487-2) emulate
-  an FMA using only nearest rounding. The full text was not opened, so its
-  overlap with this page is unverified.
+* [Graillat and Muller](https://doi.org/10.1007/s00211-025-01487-2)
+  study how to emulate an FMA using nearest rounding. In
+  [§4.2, Algorithm 9 and Theorem 4.2](https://www-pequan.lip6.fr/~graillat/papers/NM-2025.pdf)
+  they use a Dekker–Veltkamp decomposition of the product into an exact
+  pair and compensated summation, with precision at least five and
+  unbounded exponents. Here the fused operation is already available in
+  binary32. The question is how to narrow its result for BF16 inputs
+  with finite exponent ranges and gradual underflow.
 
 Both LLVM sources predate this repository. The rule above differs from the
 comment's algorithm in the repair step. It uses no binary64 arithmetic and no
@@ -255,6 +272,7 @@ algorithm, or the error counts. Priority is unresolved.
 ```sh
 make check replay
 make bfone-census bfone-census-ubsan
+make bfone-recount
 make bfone-precision
 ```
 
@@ -288,6 +306,38 @@ also checks the disassemblies for scalar hardware FMA.
 9f23b78d1773fa94e63057d1c813afd623f3a68609715635ba4dc1571d2f3016  build/bfone-census
 30a956f120cfc424f3a43b0c089d1c42565232efd9e62635054d522a56010c1a  build/bfone-census-ubsan
 ```
+
+### A second count without the midpoint characterization
+
+The [recount](../tests/llvm/bfone_recount.c) groups ordered pairs of
+nonzero magnitude words by their **exact product**. For each occupied
+group it reconstructs a representative pair and checks the product in
+binary64. It tries every finite signed addend. For each it compares
+ordinary double rounding and the integer repair with a third result
+computed from the exact binary64 product, a TwoSum residual, rounding
+to odd and integer narrowing to BF16. This uses neither the condition
+for a hidden addend nor the formula for counting one.
+
+One representative suffices because the fused value depends only on the
+exact product and addend. A positive product accounts for all four factor
+sign choices when the addends run over both signs. Reversing product and
+addend signs reflects the answer except at exact cancellation, where both
+answers are +0. If either factor is zero, the sum is representable already,
+including the signed-zero cases. The count includes these triples
+analytically. It does not execute an FMA for every input triple.
+
+Coverage is a separate check from the error count. With `N = 65,280`
+finite encodings the weighted nonzero pair count must be `(N−2)²`.
+The checker counts actual finite addend visits, weights them by group
+multiplicity and adds `(4N−4)N` triples for pairs with a zero factor.
+The total must be `N³`. The earlier check inferred the zero-factor count
+from the pairs it happened to visit and multiplied by a fixed addend
+count. It could miss an omitted group or addend. Skipping the smallest
+nonzero product group or skipping `+0` as an addend now fails coverage
+even though neither omission changes the double-rounding error count.
+These totals alone cannot detect an omission offset by a duplicate.
+
+### Checking the precision curve
 
 The [precision scan](../tests/llvm/bfone_precision.c) uses binary64
 instead: every product and midpoint of interest is exactly representable.
@@ -336,7 +386,9 @@ on x86-64, with explicit `+fma`, IEEE denormal modes for BF16 and binary32,
 nearest-even rounding and masked exceptions (on the test host,
 `MXCSR & 0xffc0 == 0x1f80`, including DAZ and FTZ off). There is no
 run-time control change. The pass excludes fast math, strict FP, operand
-bundles, `musttail` and `!fpmath`. It handles scalars and fixed vectors
+bundles, `musttail` and `!fpmath`. Both BF16 passes also [decline
+software floating point](../llvm/HardwareFP.h), even with `+fma`.
+The elementwise pass handles scalars and fixed vectors
 of 1–16, 32 and 64 lanes. Where a defined operand is not guaranteed, it
 freezes its integer representation once before widening. This avoids
 introducing the [problematic BF16 freeze](odd.md#a-failure-after-correct-ir)

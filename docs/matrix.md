@@ -1,8 +1,9 @@
 # Two arithmetic orders in CPU inference
 
 With [the pinned SmolLM2 BF16 model, llama.cpp and CPU build](llama.md),
-the highest-scoring next token changed on a 41-token prefix. Computing
-all 41 positions in one batch picked 3711. Computing the identical
+the highest-scoring next token changed on a selected 41-token prefix.
+Computing all 41 positions in one batch and requesting only the final
+logits picked 3711. Computing the identical
 token IDs one at a time picked 2049. This is a comparison of finite
 logits with no sampling. Both orders use the same FP32-to-BF16 converter.
 The [multi-worker experiments](team.md) check complete score rows and
@@ -31,6 +32,12 @@ matrix products. The stock 41-way output still picks 3711 at position 40,
 but its final logit vector hashes to
 `a35b708dbd7d455f1653d30c5789baf86c2e1b24db17150dc3fcb76aa0673842`.
 Compare the same output policy when testing changes.
+
+For this witness, the offline [matrix](../benchmarks/evidence.py)
+and [tile](../benchmarks/tiles_evidence.py) readers check digests of
+the prompt and the serial scores. Reproducing both stock batch digests
+and the change of token in CLM-012a needs the pinned model and
+`make matrix-check`.
 
 ## Where the calculations differ
 

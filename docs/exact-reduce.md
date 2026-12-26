@@ -27,8 +27,13 @@ The pass is a research plugin, not a supported one.
 
 ## Contract
 
-A format with precision `p` holds every integer up to `2^p` in magnitude. Let `S` be
-the total before a chunk.
+A format with precision `p` holds every integer up to `2^p` in magnitude.
+Start with an exact integer `S` in this range, using +0 for zero. Each
+term must represent an integer exactly. Under nearest-even rounding the
+[condition `Within`](../AsIf/Optimizations/ExactReduce.lean) bounds the
+**absolute value of every partial sum**, including the initial and final
+values, by `2^p`. The pass uses two sufficient tests. `M` bounds the
+magnitude of each term.
 
 | Test | Condition | For |
 |---|---|---|
@@ -48,6 +53,10 @@ its integers up to `2^p`, and instantiates binary32 and binary64:
   `2^p + K * M` fits the lane.
 
 The bound is sharp. In binary16, `2048 + 1 + 1` stays at 2048 (`Witness.sharp`).
+An upper bound alone admits `−2048 − 1 − 1`. Both ties round back to −2048
+while the integer total −2050 is exactly representable. The test after
+a chunk needs only the upper bound on its total because nonnegative
+terms can never go below the starting value.
 The accumulator must not start at `-0`: adding `-0` keeps it, while the integer sum
 gives `+0` (`Witness.negative_start`).
 
@@ -165,7 +174,8 @@ the copies and the 512 random code placements, and the one rejected session's ma
 - One machine and one compiler version. Nothing was timed on Intel or Arm.
 - At the measured revision sqlite-vec has hand-written x86 kernels for float vectors but
   not for int8 ones. On Arm it has NEON kernels for both. A project that already uses
-  VNNI gains nothing.
+  an unguarded VNNI kernel should compare the cost of its own range
+  guarantee. The faster hand kernel here lacks the pass's run-time test.
 - The pass needs value ranges that LLVM can see. A bound known only to the programmer
   does not help.
 - The Lean proof is about arithmetic. The C++ is tested, not verified.

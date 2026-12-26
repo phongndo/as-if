@@ -1,81 +1,84 @@
 # as-if
 
-**How much faster can a program run and still give exactly the same answer?**
+**How much of a computation can we discard while preserving exactly what
+the caller observes?**
 
-as-if studies which floating-point optimizations preserve the bits a caller
-can observe. We use Lean proofs, exhaustive tests and checks of compiled
-instructions to study correctness. We measure performance separately against
-the code an optimization would replace.
+as-if is a research lab for floating-point arithmetic, compilers and machine
+learning systems. We start with a reference execution and specify which
+differences matter to its caller. Then we look for the least information
+that determines the answer. A proof can show that a shortcut works.
+A pair of indistinguishable inputs can show why a cheaper shortcut fails.
 
-The name comes from the *as-if rule*. A program can change how it computes a
-result as long as it preserves the behavior that matters to the caller.
+[Method](docs/methodology.md) · [Studies](docs/README.md) · [Worked reviews](docs/research.md) · [Claim register](docs/claim-register.md) · [Run guide](docs/running.md)
 
-## Three places to start
+## One question across five studies
 
-- [When can a compiler skip a square root?](docs/root.md) Rounding can
-  change a comparison that looks obvious on paper.
-- [Why does batching change a model's next token?](docs/matrix.md) The order
-  of additions changes the last bits, and sometimes the decision.
-- [How do you check the code that actually runs?](docs/x86.md) Follow one
-  conversion from its specification to the bytes in an executable.
+| What the caller observes | What might be unnecessary | Where to start |
+| --- | --- | --- |
+| A single-rounded BF16 result | Retaining an entire addend | [What must survive a fused multiply-add?](docs/bfone-message.md) |
+| A decision about a serial sum | Replaying the additions in order | [When can parallel work settle a threshold?](docs/observed-mean.md) |
+| The result of two loop iterations | Keeping a choice fixed across uses | [When can a compiler split one choice?](docs/choice-sharing.md) |
+| The first maximum of rounded probabilities | Computing a whole softmax | [Can normalization change the winner?](docs/softmax-index.md) |
+| The winning vocabulary index | Computing every score | [Which rows must an exact decoder read?](docs/index-search.md) |
 
-## How to evaluate a finding
+The [Lean definitions](AsIf/Semantics/Observation.lean) express what it
+means for partial information to force an answer. The [worked proofs](AsIf/Observations.lean)
+and [independent checks](tests/observations) show how that question changes
+when the scarce resource is storage, comparisons, shared choices or exact
+queries.
 
-The [coverage index](docs/claim-coverage.md) shows which results rest on
-mathematical proofs, checks of executable bytes, hardware runs or timings.
-It also gives a way to challenge each finding.
+The name comes from the *as-if rule*. A program may change how it computes
+a result while preserving its observable behavior. Which behavior counts
+depends on the contract. It can include the order of ties, the sign of zero,
+the generator state after a call or the memory a function leaves behind.
 
-The [research guide](docs/README.md) indexes the studies by question.
-For a worked example, start with [rounding a fused multiply-add to
-BF16](docs/bfone.md).
+## Evaluate a finding
 
-1. Compare the proposed correction with [prior work](docs/claim-register.md#prior-art).
-2. Look up CLM-008a through CLM-008d in the [claim register](docs/claim-register.md#narrow-formats)
-   for the assumptions and commands to check the claims.
-3. Read the [timing study](docs/bfone-results.md) to compare the generated code
-   with the fastest handwritten implementation tested.
+Start with its [claim and assumptions](docs/claim-register.md). The
+[coverage index](docs/claim-coverage.md) identifies the object proved,
+the domain tested, the timing evidence and a specific challenge for each
+claim. The [counterexamples](docs/review.md) include failures in the
+checkers themselves.
 
-For proofs about compiled functions, the [machine-code guide](docs/machine-code.md)
-explains how the proof starts from executable bytes and which parts of the
-instruction model a reviewer still has to trust.
-
-## What is here
-
-| Directory | Contents |
-| --- | --- |
-| [`AsIf/`](AsIf) | Lean 4 definitions of floating-point formats and instructions, with proofs about algorithms and machine code |
-| [`kernels/`](kernels) | C, assembly and GPU kernels |
-| [`llvm/`](llvm) | LLVM passes that apply the proved rewrites |
-| [`benchmarks/`](benchmarks) | Timing harnesses, the measurement protocol and archived raw data |
-| [`tests/`](tests) | Exhaustive, differential and corruption tests |
-| [`docs/`](docs/README.md) | One page per study, with assumptions, results and counterexamples |
-
-## Status
-
-This is a research and verification lab, not a supported end-user library or
-out-of-tree compiler plugin. Proven, high-impact findings are meant to be
-upstreamed into tools people already use—such as LLVM, GCC, `llama.cpp`/`ggml`,
-or standard math libraries—or shared as reusable Lean proofs. Its interfaces
-can change, and most CPU timings come from one machine. No proof covers a whole
-program or model. The [claim register](docs/claim-register.md) lists what is
-proved, tested, measured, corrected or withdrawn, with links to the evidence.
-The [verification guide](VERIFICATION.md) explains what each kind of check
-can and cannot show.
+To follow a result into a real system, trace a [linked executable](docs/machine-code.md),
+inspect a [compiler rewrite](docs/ordered-llvm.md) or examine a
+[library optimization](docs/ndimage-lines.md). The
+[verification guide](VERIFICATION.md) separates proofs about a model
+from evidence about the path a benchmark executed. The
+[optimization portfolio](docs/optimization-portfolio.md) compares candidates
+against the code they would replace.
 
 ## Get started
 
-You need [Nix](https://nixos.org/download/) with flakes enabled.
+Install [Nix](https://nixos.org/download/) with flakes enabled. The focused
+checks below use the pinned toolchain and need no model weights or GPU.
 
 ```sh
-git clone https://github.com/phongndo/as-if && cd as-if
-nix develop --command make doctor proof
+git clone https://github.com/phongndo/as-if
+cd as-if
+nix develop --command make doctor observations
 ```
 
-The [run guide](docs/running.md) covers the other checks and their hardware
-needs. To take part, read [how to contribute](CONTRIBUTING.md) and
-[how we benchmark](benchmarks/README.md).
+The [run guide](docs/running.md) covers the full proof build, kernel replay,
+native tests and offline review of archived experiments.
 
-[Cite this work](CITATION.cff) · [Licensing](LICENSING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md)
+| Directory | Contents |
+| --- | --- |
+| [`AsIf/`](AsIf) | Lean models of arithmetic and instructions, algorithms and machine-code proofs |
+| [`real/`](real) | Proofs relating computations to real functions, using Mathlib |
+| [`kernels/`](kernels) | C, assembly and accelerator kernels |
+| [`llvm/`](llvm) | Experimental compiler passes |
+| [`tests/`](tests) | Differential tests, exhaustive sweeps, proof audits and planted defects |
+| [`benchmarks/`](benchmarks) | Measurement protocol, harnesses, readers and archived data |
+| [`tools/`](tools) | Evidence review, build and CI tooling |
+| [`docs/`](docs/README.md) | Studies, limitations and prior work |
+
+The goal is to contribute durable improvements to existing compilers,
+libraries and runtimes, and reusable proofs to other researchers.
+Interfaces here are experimental. No proof covers a whole application or
+model. Most CPU measurements come from one machine.
+
+[Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Citation](CITATION.cff) · [Licensing](LICENSING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md)
 
 [Verified Garbage](https://verified-garbage.dev/) inspired this project's
 approach to combining automated optimization with formal verification.

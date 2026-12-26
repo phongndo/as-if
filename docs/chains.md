@@ -17,7 +17,9 @@ masks are covered.
 
 Computing exact preimages of rounded monotone operations is
 [established](#prior-work). This page adds a Lean proof for chains of these
-steps on all words, and an experimental compiler use.
+steps on all words, and an experimental compiler use. The composition
+proof accepts any finite list with valid cut certificates. The 32-step
+limit belongs to the [LLVM matcher](../llvm/AsIf.cpp).
 
 ## Why three boundaries suffice
 
@@ -145,7 +147,9 @@ exercise vector splats, shared inputs, freeze and refusal cases.
 with `llc -O3 -mcpu=native -relocation-model=pic`. A [separate caller](../tests/llvm/chain_native.py)
 uses the raw word ABI to pack the 16 predicate answers into one mask.
 The [driver](../tests/llvm/chain_native.c) predicts the mask from the
-three input edges in the checked witnesses. It tries every half and BF16
+three input edges in the checked witnesses. This tests a finite set of
+compiled expressions using thresholds shared with the reflection check.
+For those expressions it tries every half and BF16
 input word. For each binary32 and binary64 expression it uses 262,144
 generated words and 103 probes around edges, infinities and signed zeros.
 MXCSR has nearest rounding, gradual underflow and masked exceptions.

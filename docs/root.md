@@ -32,6 +32,11 @@ successor. This includes `y = 0`. The largest finite threshold and
 infinity require separate handling. For a constant threshold, even the
 directed rounding takes place at compile time.
 
+The input guards matter even far from a rounding boundary. At `x = −1`
+and `y = 1` the product test accepts, but the square root is NaN and
+ordered `<` is false. The [all-word rule](../AsIf/Optimizations/RootCompare.lean)
+classifies signs and exceptional words before applying the product test.
+
 ### Why the adjacent product works
 
 Write `s = y − a`. The midpoint between the two possible results is

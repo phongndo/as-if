@@ -1,6 +1,10 @@
 # What an inference match checks
 
-CLM-017, CLM-019 and the optimizer part of CLM-022. [Replay](running.md#inference-words).
+This page audits [quantized dots](quantdot.md), [model traces](smol-4silicon.md),
+[RMSNorm](rmsnorm.md) and [paging](paged-attention.md). It also covers
+the [single-key intervention](#an-invisible-rotary-key-can-change-a-later-decision).
+The [gradient and optimizer tests](frontiers.md) have separate native
+controls. [Replay](running.md#inference-words).
 Inherited revision `75a79f767b7779d53a85dfc01bfbd352a951f669`. On a Ryzen
 9 9950X (Linux x86-64), JAX and jaxlib 0.12.1, CPU, x64 enabled, highest
 matmul precision, `--xla_cpu_enable_fast_math=false`, two CPUs 14,15. These
@@ -212,8 +216,10 @@ layers. They do sequential prefill. Token lookup/dequantization and
 greedy argmax run on the host. A match says nothing about an all-GPU
 model or GPU batch invariance.
 
-All 1,928,472 words matched the x86-64 C stream above for each row.
-The macOS traces were copied back and compared directly on the 9950X.
+The original comparison reported all 1,928,472 words matching the
+x86-64 C stream for each row. The macOS traces were copied back and
+compared directly on the 9950X. Neither Apple execution has a tracked
+run log.
 
 | Path | Configuration |
 |---|---|
@@ -227,6 +233,13 @@ file, prompt and greedy trajectory. All four paths share some host
 code, e.g. embedding and argmax. This is stronger evidence for equality
 on these data than final hashes, with common-mode errors still possible.
 No claim about performance follows.
+
+The [separate T4 record](../tests/colab/evidence/t4-projection.txt)
+retains counts and digests for both prefill schedules. Its serial and
+batched SHA-256 values agree with the [CPU trace identity](../tests/inference/replay.py).
+The [historical controls](../tests/inference/history.sh) exercise
+failures in older comparisons. A passing host control is evidence
+about the checker and does not rerun that GPU.
 
 ## Batched residual aliasing
 

@@ -9,9 +9,11 @@
 statistics.stdev([0.1, 0.2, 0.4])
 ```
 
-Python's `statistics` module computes the mean, the variance and the standard deviation
-exactly and rounds once, at the end. It turns every number into a fraction and adds Python
-integers. The answer is therefore unique, and any other exact method must return the same bits.
+For finite built-in floats and integers, Python's `statistics` module can
+accumulate the sums for mean, variance and standard deviation exactly
+using fractions and Python integers. The patch replaces that part.
+To compare final results we also need the same return type and the
+same rules for division, square root and rounding.
 
 The patch adds the numbers in C instead, as integers of fixed size:
 
@@ -25,7 +27,7 @@ operation is used. The columns become two Python integers, and the module's own 
 does the rest.
 
 **Result.** `mean` is 3.9 to 5.1 times as fast as in CPython for 10 floats and 58 to 61 times for 1,000. `stdev` is 5.5 to 7.4
-and 44 to 47 times as fast. Against the best exact version we know in plain Python the factors are 2.2 and 6.6 to 7.3
+and 44 to 47 times as fast. Against repeated `fsum` in plain Python the factors are 2.1 to 2.2 and 6.6 to 7.3
 for `mean`, 3.6 to 4.1 and 20 to 22 for `stdev`. A whole program gains only when its lists are long: a tool that reads
 numbers and prints their median, `stdev` and `mean` is 1.5 times as fast with 100,000 lines, 1.01 to 1.03 times with 1,000,
 and gains nothing with 10.
@@ -72,9 +74,12 @@ division and the square root at the end, which the patch leaves as they are.
 
 ## What the patch accepts
 
-Lists and tuples whose items are all exactly `float` or `int`, finite, with integers of at
-most 64 bits. Everything else runs the original code from the first item: other containers,
-iterators, `bool`, `Decimal`, `Fraction`, subclasses, infinities, NaN and larger integers.
+The [helper](../benchmarks/cpython/statistics.patch) accepts nonempty
+built-in lists and tuples with exact built-in `float` or `int` items.
+Floats must be finite. Integers must fit a signed `long long`, from
+−2^63 to 2^63−1 on the tested host. Other containers, iterators, `bool`,
+`Decimal`, `Fraction`, subclasses, infinities, NaN and larger integers
+all take the original path from the first item.
 Nothing in the helper runs Python code, so the restart has no visible effect.
 
 A given mean, as in `variance(data, xbar)`, also takes the original path.

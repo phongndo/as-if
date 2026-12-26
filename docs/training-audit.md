@@ -1,9 +1,12 @@
 # What the training digests measure
 
-The [deterministic training kernels](sci-linalg.md) are tested on fixed
-inputs by comparing digests. A matching digest shows that two programs
-produced the same words. It does not show that the words are accurate, or
-that the test would notice an error. This page checks both.
+**CLM-023a.** The [CPU training test](../tests/kernels/scilin_det_train.c)
+checks a fixed sequence of rounded operations. Nine digests summarize
+selected outputs. They can miss errors in other arrays. The
+[independent MPFR replay](#independent-operation-level-replay) compares
+52,352 binary32 words, including intermediates. Its target is the
+specified operation order. Numerical error relative to the exact
+transform is a separate question.
 
 No archived timing exists for these experiments.
 
@@ -21,8 +24,9 @@ CPU results do not show what an XLA pass does on another backend.
 
 ## Is this FlashAttention-2?
 
-No. Both C and Metal store full P and dS arrays of T² floats each, and JAX
-uses dense square arrays too. Causality reduces work but leaves this storage
+No. Both C and Metal store full P and dS arrays of T² floats each,
+4,096 per array on this input. JAX uses dense square arrays too.
+Causality reduces work but leaves this storage
 quadratic. The formula Dᵢ = dOᵢ · Oᵢ is
 useful in the [FlashAttention backward algorithm](https://arxiv.org/pdf/2205.14135).
 That identity does not confer the tiling, recomputation or work
@@ -122,10 +126,14 @@ It contains 1,024 words each of real FFT, imaginary FFT and power,
 and dV, 64 of D, and 4,096 of the GEMM result. SHA-256 is
 `389d8b5f7948b6cb9c8f042a8f5f151a1ec0599c3516bc5b2e1cd9256fad0ed7`.
 
-The [current test](../tests/kernels/scilin_det_train.c) agreed in all 52,352 words on the Ryzen 9 9950X (Clang 23.1.5)
-and M5 Pro (Apple Clang 21.0.0, build 2100.5.3.3). The [Metal test](../tests/kernels/metal_scilin_det.m)
-on the M5 Pro agreed with the same stream. The CPU test compares words, not
-only hashes. The reference also gives the nine digests. The test uses flat
+The count is `3 × 1024 + 12 × 4096 + 2 × 64 = 52,352`. The [CPU
+test](../tests/kernels/scilin_det_train.c) agreed with the stream on
+the Ryzen 9 9950X (Clang 23.1.5). Earlier runs on the M5 Pro CPU
+(Apple Clang 21.0.0, build 2100.5.3.3) and [Metal](../tests/kernels/metal_scilin_det.m)
+reported the same match. Neither Apple run has a tracked log.
+`make scientific-cpu scientific-reference` runs the local CPU and
+[word comparison](../tests/training/compare.h). The reference also
+gives the nine digests. The test uses flat
 storage for strided arrays, checks every digest and rejects nonfinite
 residuals. With the mutation above it fails both the digest and per-word
 checks. It also passes with address and undefined-behavior sanitizers on Zen

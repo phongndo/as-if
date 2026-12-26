@@ -67,23 +67,33 @@ A theorem named `…_every` splits all words into cases and gives the result in 
 theorems about `fmaf` cover all triples, and `fmaf_eq_fused` says that it equals the exact operation
 which the other proofs of this project use for a hardware FMA.
 
-`fmaf` adds the exact binary64 product and `z` with TwoSum, moves an inexact sum to its odd neighbor,
+On finite triples `fmaf` rounds the exact real product plus the addend once. An exact zero
+is negative only when the product and the addend both have negative sign bits. Zero times
+infinity and an infinite product plus the opposite infinity give NaN. The same rules apply
+to `fma`. On its finite path, `fmaf` adds the exact binary64 product and `z` with TwoSum,
+moves an inexact sum to its odd neighbor,
 and rounds once to binary32. An odd neighbor is never a midpoint of binary32, so this last rounding is
 the rounding of the exact sum.
 
-`fmodf` is exact: the result is `x - y * trunc(x/y)` without any rounding, computed with integers.
+For finite inputs with `y ≠ 0`, `fmodf` computes `x - y * trunc(x/y)` exactly with integers.
+A zero remainder keeps the sign of `x`. A zero divisor gives NaN and an infinite divisor
+leaves a finite dividend unchanged.
 
-`hypotf` computes `sqrt(x*x + y*y)` in binary64. The squares are exact there, and the sum and the root
+For `hypotf` an infinity takes priority even when the other argument is NaN. For finite inputs
+it computes `sqrt(x*x + y*y)` in binary64. The squares are exact there, and the sum and the root
 keep the order of their arguments. So the root lies on the correct side of every midpoint of binary32
 or is that midpoint. Only then the exact sum decides.
 
 `powf` computes `e^(y ln|x|)` in binary64 with an error below 2⁻⁴² of the result, and rounds both ends
 of that interval. If they differ, it first tests with integers whether `x^y` is exactly the midpoint,
 which happens (`tie_iff` proves the test right in both directions), and else compares logarithms of
-growing precision. `powf_correct` is about `x > 0`, `powf_negative` about `x < 0` with an integer `y`,
-and `powf_special` gives the result for every other pair.
+growing precision. For finite inputs, `powf_correct` treats `x > 0` and `powf_negative`
+treats `x < 0` with an integer `y`. A negative finite base with a finite nonintegral exponent
+gives NaN. `powf_special` gives the remaining rules, including 1 for a NaN base raised to zero.
 
-`atan2f` rounds the argument of the complex number `x + iy`. The fast path has a proved error in
+For finite nonzero `x` and `y`, `atan2f` rounds the argument of the complex number `x + iy`.
+Signed axes, the origin and nonfinite inputs have separate cases in both precisions.
+The fast path has a proved error in
 binary64. A tiny angle is just below the quotient `y/x`, and two 24-bit numbers cannot have a quotient
 close to a midpoint without being one, which decides these. The rest goes to `trig_side.h`.
 `atan2f_pairs` says that the cases of the other theorems cover all pairs. `y = -0` with `x < 0` gives
@@ -98,9 +108,9 @@ the interval around it. If they differ, the result is one of two neighbors, and 
 with the midpoint between them decides (`ln_side.h`). `e^x` is never a midpoint, and `2^x` only for
 `x = -1075`, which is taken out first. So this comparison ends for every other `x`.
 
-`log` and `log2` work the same way, from `ln(x)` as a pair of doubles that keeps its relative error
+On positive finite inputs `log` and `log2` work the same way, from `ln(x)` as a pair of doubles that keeps its relative error
 next to `x = 1`. The powers of two are the only binary64 numbers with a rational `log2`, and give it
-exactly.
+exactly. Both zeros give −∞ and negative inputs give NaN.
 
 `sinpi` and `cospi` split off the half turns exactly. The rest goes through the sine core, and an
 exact comparison decides what its rounding step leaves open. The only dyadic values of `sin(πx)` for
@@ -116,17 +126,23 @@ largest one. `sin x` and `cos x` are irrational for `x ≠ 0`, so the exact comp
 `tan` and `tan(πx)` divide the sine by the cosine of the same reduced angle, which is not close to
 either end of the quarter turn. The exact step compares `sin t` with `y cos t`, so it never divides.
 `tan x` is irrational for a dyadic `x ≠ 0`, and `tan(πx)` for a dyadic `x` that is no multiple of 1/4.
+At an integer, `tanpi` gives a zero with the sign of the input reversed for odd integers
+and preserved for even ones. At `k + ½` it gives +∞ for even `k` and −∞ for odd `k`.
 
 `exp10` and `log10` work as `exp` and `log`. `10^x` is a midpoint only for `x = 23`, which is taken
 out first, so the exact comparison decides every other case. The powers of ten that are doubles are
 the only ones with a rational `log10`.
 
 `expm1` computes `e^x - 1` as a pair of doubles that keeps its relative error next to `x = 0`. `sinh`
-and `tanh` are quotients and sums of this pair without a cancellation, and `cosh` is one of `e^x` and
-`e^-x`. One exact step serves all four: with `e^t = 2^k e^r` it compares two sums of positive terms
-(`hyper_side.h`). The same step decides `log1p`, `asinh`, `acosh` and `atanh`, whose inverse functions
+and `tanh` are quotients and sums of this pair without a cancellation.
+After the tiny and overflow cases, [`cosh`](../kernels/math64/cosh.h) uses the average of
+`exp(a)` and its reciprocal for `a = abs(x) < 40` and `asif_m64_exp_far(a, 1)` above that range.
+One [exact step](../kernels/math64/hyper_side.h) serves all four. With `e^t = 2^k e^r` it
+compares two sums of positive terms. The same step decides `log1p`, `asinh`, `acosh` and `atanh`, whose inverse functions
 are the first four: `asinh x > y` if and only if `x > sinh y`. Their fast paths take the logarithm of
-a pair of doubles (`log_dd.h`), and a series next to zero.
+a pair of doubles (`log_dd.h`), and a series next to zero. The real formulas for `log1p`,
+`acosh` and `atanh` apply on `x > −1`, `x ≥ 1` and `−1 < x < 1` respectively. At −1
+`log1p` gives −∞ and at ±1 `atanh` gives the corresponding infinity.
 
 `atan`, `asin`, `acos` and `atan2` are the angle of a point, for example of `(√(1 - x²), x)` for
 `asin x`. A table of 129 angles and a series give it as a pair of doubles. The exact steps are those
@@ -150,12 +166,14 @@ The functions are in [`kernels/math64`](../kernels/math64/base.h).
 `AsIf/Math64/Source`, over the operations in [`C.lean`](../AsIf/Math64/C.lean). It stops at any
 construct that it does not know. The translation is trusted, and guarded as for the math core:
 
-- `make oracle-lean-source64` fails if a tracked module differs from its header.
-- `make oracle-lean-defined64` fails if the conditions in `AsIf/Math64/Defined`, under which C defines
-  every operation of a function, differ from those of its header. The audit of `real/` fails if a
-  function has no theorem `…_is_defined`, or one with a hypothesis.
-  [`lean_defined64.py`](../tests/oracle/lean_defined64.py) writes them. That its list of undefined
-  operations is complete is trusted.
+- `make oracle-lean-source64` regenerates the Lean modules and checks the tracked copies.
+- `make oracle-lean-defined64` does the same for the conditions generated by
+  [`lean_defined64.py`](../tests/oracle/lean_defined64.py). The
+  [audit](../real/Audit.lean) requires an unconditional `…_is_defined` theorem
+  of the expected type for each public function it finds in `AsIf/Math64/Source`.
+  Deleting a translation and its proof together could escape that audit. Compare the
+  [38 entry points](../tests/cross/ptx64_functions.inc) with `Total` and `TotalPairs`
+  when checking coverage.
 - `make oracle-lean-core64` compares 27 operations and every function with the compiled C code. This
   is a sample.
 - The Lean form of a counted loop binds the name `k`. The translator refuses a C variable of that
@@ -203,21 +221,53 @@ stops when an allocation fails or before a size overflows.
 
 ## Tests
 
-`make oracle-math64` compares each compiled function with MPFR on the edges of the formats, on random
-words and on inputs near a midpoint. `make oracle-math64-defects` plants the defects that each test
-file lists and fails if one survives.
+The [Linux record](../tests/oracle/evidence/math64-ci.json) covers the
+[compiled tests](../tests/kernels/math64) on one Ryzen 9 9950X. Run
+`make portable-math64` for all three [CI groups](verification-tiers.md#larger-domain-math-tests).
+For a portable review of the results, run `python3 -BO tests/oracle/math64_record.py`.
 
-`make oracle-math64-sanitize` runs the same tests with the sanitizers of Clang, which stop at an
-operation that C leaves undefined and at a wrong use of memory. It also plants such operations and
-fails if one is not reported, and it lists the code that no test ran.
+* `oracle-math64` and `oracle-math64-sanitize` each made 271,068,234
+  comparisons with no mismatch. This includes 259,658,840 in 38 public
+  function tests and the remainder in 11 helper tests. The inputs include
+  format boundaries, hard rounding cases and pseudorandom words. Counts
+  include repeats. The two runs use the same tests.
+* `oracle-math64-modes` also recorded 1,613,414,576 completed calls
+  across four rounding modes with flushing on and off. The
+  [driver](../tests/kernels/math64/modes.h) checks the active environment,
+  return and sanitizer diagnostics. Wrong values in the other modes are
+  possible. Even the sign of a rounding error is a weak control. Rounding
+  both signs of one third cannot distinguish nearest from toward zero.
 
-`make oracle-math64-modes` calls every function in the 4 rounding modes, with and without flushing of
-subnormal numbers, under the same sanitizers and with a time limit. It checks that the function stays
-in its memory and returns. The results can be wrong in these modes.
+### What detected each fault?
 
-The [record](../tests/oracle/evidence/math64-tests.txt) has a run of all these tests on an Apple M5 Pro
-and on an AMD EPYC 7B12, with the same counts: no mismatch on 271,068,234 inputs, and all 602 planted
-defects found.
+The [reader](../tests/oracle/math64_record.py) matches each report to a
+specific edit and detector. The [controls](../benchmarks/test_math64_record.py)
+change counts, diagnostics, modes and source sites. The current three
+groups contain **603 edits**.
+
+| Group | Edits | Observed detector |
+|---|---:|---|
+| Result and helper tests | 531 | 526 numerical mismatches, four excessive guess failures and one leak |
+| Sanitizer tests | 64 | 59 runtime reports, three leaks at exit, one compiler diagnostic and one numerical mismatch |
+| Environment tests | 8 | Five runtime reports and three watchdogs in named helpers |
+
+For instance, changing a [cube-root guess](../tests/kernels/math64/cbrt.c)
+can leave every output correct because the exact search repairs it.
+Counting the lost fast path as an incorrect result would misidentify the
+detector. A leak reported at exit also gives no basis for blaming the
+last input. A watchdog diagnoses a failure to make progress within the
+test's limit. It supplies no proof of nontermination.
+
+Five outermost regions lack recorded sanitizer coverage, including the
+two allocation guards in [base.h](../kernels/math64/base.h). A process
+that exits through a guard can miss the profile flush. The report leaves
+those counters missing.
+
+The [older two-host summary](../tests/oracle/evidence/math64-tests.txt)
+agrees on comparison counts. It lists six sanitizer edits in `ln_side`.
+The [source](../tests/kernels/math64/ln_side.c) lists seven, as did the
+source at `3be9e7f0536d`. The old total of 602 cannot establish which
+edits ran then. We retain that record separately from the new evidence.
 
 [`core_math64.py`](../tests/oracle/core_math64.py) compares the functions with
 [CORE-MATH](https://core-math.gitlabpages.inria.fr/), a correctly rounded library that this repository
@@ -247,7 +297,11 @@ Two NaN results count as equal, and for a signaling NaN any result is accepted.
   covered.
 - Without `-ffp-contract=off` the compiler may fuse more operations than the proofs are about, and
   nothing in the headers detects that.
-- The slow paths stop the program if they get no memory. The Lean functions always return.
+- The source model gives sufficient fuel for each input. In
+  [`base.h`](../kernels/math64/base.h), `asif_m64_limbs` aborts on allocation
+  failure and `asif_m64_more` aborts at `n ≥ 2^54` on the required 64-bit `size_t`.
+  The separate [linked-image proofs](machine-code.md#what-is-proved) allow a
+  modeled abort for 30 of the 38 entry points.
 - A NaN result is one fixed word in the model. C may return another NaN. That no function takes
   another path because of the bits of a NaN is not a theorem: the generator of the conditions stops at
   each place that reads the bits of a computed number, unless it is in a reviewed list with a reason.

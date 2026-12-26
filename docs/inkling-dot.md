@@ -6,8 +6,9 @@ changes the available optimizations. This study measures the **raw row
 dot before the tensor-wide scale**. The [model study](inkling.md) treats
 later observations and expert selection separately.
 
-On one Zen 5 core, reused packed weights run 3.620–3.675× as fast as the ggml
-row function and unmodified weights 2.401–2.416×. Streams of matrices give
+On one Zen 5 core, the reused gate/up matrix ran 3.620–3.675× as fast
+as the ggml row function with prepacked weights and 2.401–2.416× with
+GCC grouping scales on the original weights. Streams of matrices give
 3.230–3.256× and 1.195–1.200×. **The ggml baseline is weak on this CPU.** It uses
 256-bit vectors and [no VNNI instructions](#what-was-faster).
 
@@ -30,7 +31,8 @@ inputs and outputs are private. The [reader](../tests/inference/inkling/test_q8.
 their SHA-256 identities, exact lengths and every activation and result.
 The independent [integer reference](../tests/inference/inkling/q8_ref.py)
 replays the two orders from the original bytes. The synthetic controls
-need neither library nor weights.
+need neither library nor weights. `make nvfp4-portable` checks the
+synthetic cases below. The counts in the table require the captures.
 
 | Projection | Rows × inputs | Different Q8_0 bytes | Different raw output words |
 |---|---:|---:|---:|
@@ -362,13 +364,18 @@ rows use 64 separately backed copies of gate/up.
   control 1.047–1.061× on reused gate/up. That shrinks to
   1.003–1.009× on the stream, with intervals including parity.
 * The grouped scale variant combines scale conversion across four
-  rows with a two-source permutation. For row dispatch, shifted
+  rows with a two-source permutation. With Clang the change loses
+  to the raw four-row control on reused gate/up but wins on streamed
+  gate/up. Compare `c_raw` with `c_grouped` in the
+  [primary](../benchmarks/evidence/nvqs.tar.gz) and
+  [reversed](../benchmarks/evidence/nvqs-alt.tar.gz) link orders.
+  For row dispatch, shifted
   scales and interleaving improve even on the repaired Clang loop
   (1.129–1.131×). Moving compensation to the exit in isolation
   gives 0.998–1.004× for GCC and 0.973–0.978× for Clang.
 * Down also loses on first pack (0.773–0.899×), wins on reuse
   (3.662–3.715×) and shows the same split between GCC and Clang
-  for grouping (1.145–1.149× and 0.972–0.975×).
+  for grouping **on reuse** (1.145–1.149× and 0.972–0.975×).
   The stream inverts one ranking on gate/up: the single-row GCC call beats
   the grouped one. See the [prefetch experiment](byte-lookup.md#a-separate-unresolved-prefetch-experiment).
 

@@ -68,6 +68,20 @@ the ambiguous lanes. It is tested and has no proof. The same applies to the
 array routine for binary64 values, the three-dimensional kernel and the
 neighbor-graph drivers.
 
+### One active RDNA 2 lane
+
+[`amd_hypot_core_exact`](../AsIf/GPU/AMDHypot.lean) covers a separate
+captured instruction sequence with the radius fixed at **one**. For
+each pair of binary32 words the decoded body stores a tag. Tag 1
+certifies that the rounded norm is below one, tag 0 certifies the
+opposite decision and tag 2 requires a separate test. The proof assumes
+the modeled FMA rounding and leaves addressing, descriptors, lane
+activation and the fallback outside its scope. `make gpu-hypot-isa`
+[checks the code](../tools/check_radv_hypot.py) produced by the installed
+driver. The [full shader tests](multi-arch.md#norm-comparison-on-rdna-2)
+include the fallback. Reusing the same guard at radius eight gives a
+[wrong answer](hypot-audit.md#two-wrong-comparisons-in-vulkan-shaders).
+
 ## Compiler pass
 
 [`as-if-hypot`](../llvm/Hypot.h) replaces the comparison in ordinary C. It

@@ -49,6 +49,15 @@ requires finite scores and cache words.
 
 ## How it fails
 
+The **magnitude** test matters even at the negative endpoint.
+Allowing a BF16 scale of −2 because it is less than +2 would break
+CLM-047a. In the [block model](../AsIf/Optimizations/QuantScale.lean)
+take activation scale 2¹¹², accumulator 2¹²⁷ and 32 products
+`(−8) × (−128)`. The rounded scale is −2¹¹³ and the dot is 2¹⁵.
+Rounding their product first gives −∞. Including the accumulator
+before rounding gives −2¹²⁷. This challenges a weakened condition
+on supplied bytes. The model quantizer does not emit −128.
+
 [The regression](../tests/kernels/q4_limits.c) quantizes actual binary32
 inputs, checks the byte sums, prefix and dot, and supplies binary16-exact
 weight scales. A native control bypasses the guard to reproduce the

@@ -12,8 +12,9 @@ only asks whether they are faster.
 | [Intel Skylake-SP](#intel-skylake-sp-one-shared-virtual-machine), 256-bit vectors | 2.117–2.199 | 1.495–2.666 |
 | [Apple M4 Max](#apple-m4-max), NEON | 1.951–2.043 | 1.052–1.088 |
 
-Stock time over fold time. The root fold helped on both. The quotient fold did not
-clearly help on the M4, and in binary64 it made the loop slower there.
+Ratios divide stock time by fold time. The root fold helped on both.
+On the M4 at this length the quotient fold showed a small gain in
+binary32 and a loss in binary64. Both hosts gave exploratory results.
 
 ## Intel Skylake-SP, one shared virtual machine
 
@@ -84,9 +85,9 @@ both sessions.
 
 - **Root.** The fold is about twice as fast from 257 elements on, also on a stream that
   does not fit in cache.
-- **Quotient, binary32.** At the primary size the gain is 5 to 9%. Both sessions agree,
-  but it is below the 15% that the [protocol](../benchmarks/README.md) asks for. At 17
-  elements the fold loses about 16%.
+- **Quotient, binary32.** At the primary size the gain is 5 to 9%. Both
+  sessions agree, but they share the same laptop, compiler and background
+  activity constraints. At 17 elements the fold loses about 16%.
 - **Quotient, binary64.** The fold loses at every size but one, by about 20% at 2,048.
   A cost model for this CPU should decline it.
 - **Drift.** At 257 binary64 pairs the stock loop took 0.126–0.129 ns per pair in the

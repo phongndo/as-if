@@ -127,11 +127,13 @@ numbers give context and are not comparisons.
 | `libmvec` `hypot` value | 569 | 0.253–0.302 |
 | Scalar glibc `hypot` value | 26 | 2.67–2.72 |
 
-Wrong means different from the correctly rounded norm. The first four rows
-use random inputs and count values, not comparisons. The last row counts
-errors on `near` inputs. The vector FP32 comparison takes about twice as long
-as the kernel above. Most of that kernel's advantage over scalar glibc
-therefore comes from vectorization.
+The [reader](../benchmarks/hypot_evidence.py) checks the recorded errors
+in **norm values**. In particular the first two counts say nothing about
+how many predicates would change at the tested radius. The first four
+rows use random inputs. The last row counts errors on `near` inputs.
+These controls leave open the gain against a paired vector baseline
+with the same output format and rounding requirements. They cannot
+isolate the contribution of vectorization.
 
 No archived timing exists for PyTorch or for hardware division.
 [The PyTorch script](../benchmarks/external_baselines.py) is kept.

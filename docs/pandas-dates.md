@@ -1,11 +1,15 @@
 # Dates that are not ISO in pandas
 
-A patch to pandas makes `to_datetime(..., format="%m/%d/%Y %I:%M:%S %p")` and its like 9.5 to 21 times as fast as in pandas 3.1.2, for 20,000 strings that mostly differ, in [two official sessions](#results). That speed is not new:
+For eight explicit non-ISO formats, including `%m/%d/%Y %I:%M:%S %p`,
+the patched `to_datetime` ran 9.5 to 21.1 times as fast as the pandas
+3.1.2 wheel on 20,000 mostly distinct strings in [two sessions](#results).
 `pyarrow.compute.strptime` is as fast or faster on clean columns of digits (24 to 44 ns a string against 34 to 44), though much slower for names of months, and with 365 different strings pandas' own cache comes close.
 What the patch adds is pandas' own answers at that speed, by default and without another library, also for odd strings and for errors. Arrow's differ on 4 of our 22 odd strings.
 It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 11% longer, because the new loop then never turns itself off. A column of about 100 strings that all need the old way takes up to 7% longer.
 The nanoseconds are from a screen of 100,000 strings, not from the sessions. All these numbers are for a `str` column with pyarrow installed, which pandas keeps in Arrow's form, so that it first has to make Python strings of it.
-An `object` column holds them already and gained 24 to 26 times in the sessions. Without pyarrow a `str` column holds them too, so there the gain should also be larger; that was not timed.
+An `object` column holds the Python strings already. For 20,000 entries
+it ran 23.9 to 24.7 times as fast as the wheel and 24.3 to 25.7 times
+as fast as the local rebuild. A `str` column without pyarrow was not timed.
 
 [Patch](../benchmarks/pandas/strptime.patch) ·
 [Tests](../tests/pandas_dates.py) ·
@@ -23,7 +27,7 @@ decides about every fault, and errors keep their text.
 
 ## Results
 
-1,440 runs of 30 paired blocks each, 120 comparisons, CPU 11 and then CPU 14, one thread, equal bytes in every pair. Two parts were repeated because the host was busy. The lowest and highest median of the runs, in columns of type `str` with pyarrow unless the row says otherwise. Above 1 the patch is faster.
+1,440 runs of 30 paired blocks each, 120 comparisons, CPU 11 and then CPU 14, one thread, equal bytes in every pair. Two parts were repeated because the host was busy. The table gives the lowest and highest median of the runs. The [driver](../benchmarks/pandas_dates.py) uses `str` with pyarrow for the plain strings. It converts the column to `object` for both the explicit `object` case and the case with a tenth missing. Above 1 the patch is faster.
 
 | Column | Against the same source, built here | Against the wheel of pandas 3.1.2 |
 |---|---:|---:|
@@ -52,8 +56,10 @@ decides about every fault, and errors keep their text.
 
 ## Which calls run it
 
-Everything that ends in `to_datetime` with one format for a column of strings: `to_datetime(format=...)` for a Series, a list or one string; `read_csv`, `read_fwf` and `read_sql` with `parse_dates` and a format; and the same
-without a format, if pandas can guess one from the first string.
+The fast loop needs a single [eligible non-ISO format](#why-the-results-are-the-same).
+It can apply to `to_datetime(format=...)` on a Series, a list or a
+string and to `read_csv`, `read_fwf` or `read_sql` with `parse_dates`.
+It can also apply if pandas infers such a format from the first string.
 
 Not `astype("datetime64[us]")`, `DatetimeIndex(strings)`, `Timestamp(string)` or `format="mixed"`. They parse each string by itself, with other code.
 
@@ -88,7 +94,10 @@ Nanoseconds a string for 100,000 random times of five years, one thread, pandas 
 The odd strings were parsed one at a time with `errors="coerce"`: 22 for the first format, 17 for the second. Arrow and polars accept a space in front and no space before `PM`, and read the year 23 as the year 23, not as a fault. Arrow and Python refuse the
 second 60, which pandas counts as the next minute. So a user whose columns are clean and who has pyarrow or polars does not need this patch.
 
-**A real file.** The first 80,000 rows of New York's 311 calls, as the city's portal exports them, with 44 columns and four of dates. The file changes every day, so another copy gives other numbers:
+**A real file.** The first 80,000 rows of New York's 311 calls, as the city's portal exports them, with 44 columns and four of dates. The
+[screen](../benchmarks/evidence/pandas-dates-today.txt) records the file
+size and hash. The following command samples a changing data source
+and cannot recover the original input by itself.
 
 ```sh
 curl https://data.cityofnewyork.us/api/v3/views/erm2-nwe9/export.csv | head -c 75000000 > 311.csv

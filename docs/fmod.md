@@ -9,24 +9,30 @@
 for (i = 0; i < n; i++) y[i] = fmod(x[i], 360.0);
 ```
 
-LLVM has no vector `fmod` for x86, so it calls libm once per element. But the
-remainder of two floating-point numbers is always exactly representable. While the
-quotient fits the format, four operations find it:
+In the tested x86 build LLVM calls libm once per element. For finite
+inputs and a nonzero divisor the remainder is exactly representable.
+Take the magnitudes `a = fabs(x)` and `c = fabs(y)`. When the rounded
+quotient passes the bound for the chosen algorithm, compute
 
 ```c
 q = trunc(a / c);        // may be one too large, because the division rounds
-r = a - q * c;           // exact, if computed as below
+r = residual(a, q, c);   // exact a - q * c by one of the methods below
 if (r < 0) r += c;       // exact
+return copysign(r, x);   // includes a zero remainder
 ```
 
-`FRem` expands `fmod` to this step in vectors, for binary32 and binary64. The result
-and `errno` equal libm's, bit for bit. It needs no flag, no source change and no
-instruction beyond SSE2, so a plain x86-64 build gains too.
+`FRem` expands this step in vectors for binary32 and binary64. It needs
+no special math flag, source change or instruction beyond SSE2.
+On binary16, `a = 10` and `c = 1229/4096` give `q = 33`. Rounding the
+product before subtracting gives `416/4096` instead of `403/4096`.
+Ordinary multiplication and subtraction in the input format would
+invalidate the algorithm.
 
 **Result.** `sum(a % 360)` in unmodified DuckDB runs 2.11 to 2.17 times as fast as with
 libm on plain x86-64 and 2.75 to 2.82 times with AVX2. Against SLEEF's vector `fmod` it is
-3.28 to 3.36 and 1.58 to 1.61 times as fast. Every result is identical to libm's. Loops
-over quotients up to 2^70, and some of 3 or 4 elements, get slower.
+3.28 to 3.36 and 1.582 to 1.605 times as fast. Tested DuckDB outputs
+matched the stock build. Loops over quotients up to 2^70, and some
+of 3 or 4 elements, get slower.
 
 ## The three residuals
 
@@ -36,10 +42,13 @@ over quotients up to 2^70, and some of 3 or 4 elements, get slower.
 | Without, binary32 | in binary64, where `q * c` is exact | 2^29 |
 | Without, binary64 | `(a - q * hi) - q * lo`, with `c = hi + lo` and 26 low bits in `lo` | 2^26 |
 
-A larger quotient takes two steps, the first by `c * 2^k`. That reaches 2^49, 2^107,
-2^57 and 2^51. libm computes every lane that still fails a test. Those are larger
-quotients, NaN operands, an infinite operand and `y = 0`. So special results and
-`errno` come from libm itself.
+When one lane fails, the vector tries two steps. The first uses
+`c * 2^k`, where `2^k` is half the step limit, the second uses `c`.
+This reaches nominal limits of 2^49, 2^107, 2^57 and 2^51 respectively.
+The scaled divisor must be finite and both rounded quotients must pass.
+For failed lanes, including NaNs, infinities and zero divisors, the
+[expansion](../llvm/FRem.cpp) restores a scalar libm call when
+`errno` is observable and scalar `frem` otherwise.
 
 ## What is proved
 
@@ -52,8 +61,8 @@ finite `c > 0`, with rounding to nearest, ties to even:
 - `fast_wide`, `slow_wide`: the same for binary32 words that are widened to binary64 and
   narrowed again.
 - `bounded`: `q * c` never overflows, so the steps need no test for large divisors.
-- `sharp`, `split_sharp`: two of the limits cannot grow. In binary16 the first quotients
-  beyond them, 4100 and 33, give wrong remainders.
+- `sharp` and `split_sharp` give counterexamples at the first rounded
+  quotients strictly above the binary16 cutoffs, 4100 and 33.
 
 The proof covers the arithmetic. It does not cover the C++ of the pass or exception flags.
 
@@ -77,11 +86,25 @@ It declines
 | Check | Covers | Does not cover |
 |---|---|---|
 | [Lean](../AsIf/Optimizations/Remainder.lean) | The steps and their limits, for all finite operands | The C++ of the pass, flags |
-| `make frem`, binary16 | **All 4,294,967,296 pairs** for the fused and the split step, NaN bits included, through the same expansion | Other widths |
+| `make frem`, binary16 | **All 4,294,967,296 pairs** in each of two test builds, fused and split, including fallback | Production widths and arbitrary lane arrangements |
 | `make frem`, binary32 and binary64 | 5,707,719 pairs in each of 12 builds: three x86 levels, with and without `errno` | It is a sample |
 | `make frem`, shapes | 53 loops taken, 73 left identical to stock IR | Other IR shapes |
 | [Planted defects](../tests/mutations.py) | Twelve in the pass, all caught | |
 | DuckDB outputs | 15 columns with special values, nulls, zero divisors and selections equal the stock build's, for two targets | It is a sample |
+
+The [half test](../tests/kernels/frem.py) uses a test-only marker and
+forces width 16 on [one loop](../tests/kernels/frem_half.ll). The
+[target](../llvm/frem.mk) selects x86-64-v4 for both half builds. The
+[driver](../tests/kernels/frem_half.c) compares against binary64
+`fmod` narrowed to binary16. It counts comparisons inside the inner
+loop and rejects a short sweep. The earlier count credited a full row
+per divisor even if a lane was skipped. Neither count proves that every
+index was visited exactly once.
+
+Both that driver and the [wider tests](../tests/kernels/frem_pairs.c)
+compare result words except when **both operands are NaNs**, where any
+NaN passes. The wider tests check `errno` only for calls built to
+preserve it, starting from zero and comparing after each loop.
 
 **Undefined inputs are not proved.** Alive2 times out on every `frem` query, even a trivial
 one. The pass reads each operand once through `freeze`, and a test checks that in the
@@ -91,7 +114,8 @@ Three findings changed the pass:
 
 - Its first versions copied the sign of `x` onto NaN results. The test treated all NaNs as
   equal and passed. DuckDB printed `nan` for `-nan`, which exposed it. The test now
-  compares NaN bits. LLVM itself does not promise the sign of a NaN.
+  compares NaN bits subject to the two-NaN exception above. LLVM itself
+  does not promise the sign of a NaN.
 - A guard against overflow survived its planted defect, because no operands can reach
   it. The proof of `bounded` replaced the guard.
 - A vector loop for very large quotients was up to 2.1 times as slow as libm on plain
@@ -108,7 +132,7 @@ twelve cells for each comparison. Ranges cover the medians of all twelve. The
 
 | Query | libm, x86-64 | SLEEF, x86-64 | libm, AVX2 | SLEEF, AVX2 |
 |---|---:|---:|---:|---:|
-| `sum(a % 360)`, **primary** | 2.11 to 2.17 | 3.28 to 3.36 | 2.75 to 2.82 | 1.58 to 1.61 |
+| `sum(a % 360)`, **primary** | 2.11 to 2.17 | 3.28 to 3.36 | 2.75 to 2.82 | 1.582 to 1.605 |
 | Divisor from a column | 1.74 to 1.80 | 2.93 to 3.02 | 2.33 to 2.40 | 1.51 to 1.56 |
 | `FLOAT` | 2.19 to 2.23 | 2.04 to 2.07 | 3.20 to 3.27 | 1.32 to 1.35 |
 | Angle wrap | 1.95 to 1.98 | 2.95 to 2.98 | 2.74 to 2.84 | 1.62 to 1.67 |
@@ -140,8 +164,9 @@ All 66 are of the two kinds that the plan names:
   element. SLEEF handles that range in vectors, so binary32 falls to 0.247 of its speed.
 - 12 with 3 or 4 elements and quotients up to 2^45, down to 0.843.
 
-A program that mostly reduces huge quotients should not use the pass. Below that, the
-pass beats both baselines. The loop that feeds itself is left alone and stays between 0.97
+A program that mostly reduces huge quotients should not use the pass.
+Even for smaller quotients, short loops can lose. The loop that feeds
+itself is left alone and stays between 0.97
 and 1.02.
 
 In 11 comparisons an arm moved by more than 1.25 times between its twelve cells. Ten have

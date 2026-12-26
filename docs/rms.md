@@ -163,9 +163,11 @@ linked negative control with ordinary squaring emits both samples.
 
 The combined specialization more than doubled throughput on three
 mono clips. Most of the mono gain came from eliminating the per-sample
-indirect call and specializing the channel loop. Holding both of those
-changes fixed, the arithmetic rule improved mono throughput by 3–4%
-and synthetic stereo by 23–26%.
+indirect call and specializing the channel loop. The `channels` versus
+`combined` comparison holds both changes fixed. In this session the
+arithmetic alone gained 3–4% on binary32 mono and 23–26% on synthetic
+binary32 stereo. Both mono formats need a [second session](retime.md)
+before relying on the small arithmetic gains.
 
 These [planned measurements](../benchmarks/rms-plan.md) used revision
 `7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`, one core of a Ryzen 9 9950X and the clips

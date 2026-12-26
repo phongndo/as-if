@@ -3,9 +3,11 @@
 The Vulkan test reads a binary32 word and writes a zero-extended BF16
 encoding as a **32-bit** word. A 956-byte SPIR-V module and the 132-byte
 instruction sequence in a RADV export each have a Lean interpreter and
-a correctness proof. They agree on every output byte, even with different
-interleavings of loads and stores. This comparison applies to the two
-specific programs in the models below. The driver supplies the executable
+a correctness proof. For valid descriptors and disjoint buffers,
+[both models](../AsIf/GPU/Comparison.lean) produce the same final memory
+under any two complete schedules of the specified loads and stores.
+Each active invocation must run both actions, with no outside writes.
+The driver supplies the executable
 bytes and the GPU supplies the observed outputs. We cannot directly
 inspect the instructions fetched by the GPU.
 

@@ -5,7 +5,10 @@ arithmetic lives in [`AsIf/Float`](../AsIf/Float/IEEE754.lean) and each
 backend model imports it. This page says, for each target, what has a Lean
 model of its instructions, what has run, and what remains assumed.
 
-No archived timing exists for the GPU, Arm or RISC-V kernels on this page.
+This comparison concerns semantics and execution coverage. The [linked CPU
+images](machine-code.md), [PTX math modules](ptx.md), [TPU texts](tpu-text.md)
+and [binary32 port sweeps](math-audit.md#what-the-vector-and-device-sweeps-observe)
+are separate experiments with different programs.
 
 | Target | Lean model | Bytes in the proof | Execution |
 |---|---|---|---|
@@ -14,7 +17,7 @@ No archived timing exists for the GPU, Arm or RISC-V kernels on this page.
 | RISC-V RVV 1.0 | [Decoder and steps](../AsIf/RISCV/ISA.lean) | Checked against the assembled object | Run under QEMU in CI. No physical RISC-V result exists |
 | AMD RDNA 2 | [One 41-dword program](../AsIf/GPU/AMDHypot.lean), and the [BF16 shaders](gpu.md) | Compared with what RADV compiles | Run on the integrated GPU of the Ryzen 9 9950X |
 | NVIDIA PTX | [A lane function and a ballot](../AsIf/GPU/PTX.lean) | None | [CUDA runs on a T4](accelerators.md#physical-t4-pilot) cover other kernels |
-| Apple Metal | None | None | [Drivers without a tracked log](apple-silicon.md) |
+| Apple Metal | [Online softmax arithmetic](softmax-index.md#a-running-sum-can-change-while-the-winner-stays-fixed) under stated rounding assumptions | None | [Recorded M5 Pro comparisons](softmax-metal.md) and [other drivers](apple-silicon.md) |
 | TPU | [Lists of products and a lane function](../AsIf/TPU/MXU.lean) | None | [A v5e run](accelerators.md#physical-v5e-pilot) covers other code |
 
 `tools/byte-bindings.txt` lists each pair of a Lean byte string and an object
@@ -48,7 +51,16 @@ Faults, alignment, exception flags and traps are not modeled. The RISC-V
 model also omits `vstart`, `vill`, tail and mask policy, register groups and
 NaN boxing. Its `vsetvli` takes the longest legal length. [Shorter legal
 lengths](cross-audit.md#transferring-the-proofs-to-a-legal-length) are
-covered for three leaves.
+covered for `squares`, `dot2` and `hypot` in [`VectorLength`](../AsIf/RISCV/VectorLength.lean).
+[`PairExecution.lift`](../AsIf/Optimizations/PairExecution.lean) extends the
+same reasoning to TwoSum and TwoProd.
+
+The [compensated dot identity](../AsIf/RISCV/EFTDot2RVV.lean) across all
+three models requires four finite inputs **and nine finite intermediate
+results**. With `7f7fffff × 40000000` and zero accumulators the product
+overflows and [the stored residuals differ](cross-audit.md#which-bits-agree-in-a-compensated-dot).
+The integer dot products and the guarded norm have their own contracts.
+Each statement about stored words needs valid storage for the active lanes.
 
 Many of the RISC-V and NEON equalities hold by definition, because both
 models use the same scalar function. They show that the two leaves were
@@ -57,8 +69,7 @@ evidence about either processor.
 
 ## Execution under QEMU
 
-[`leaves.py`](../tests/cross/leaves.py) runs every Arm and RISC-V leaf with
-an instruction proof, 41 entry points on each architecture, and compares the
+[`leaves.py`](../tests/cross/leaves.py) runs 41 entry points on each architecture and compares the
 stored words with [scalar C](../tests/cross/leaves.c). The C references are
 written from the documented formulas and not from the Lean models.
 
@@ -72,11 +83,24 @@ written from the documented formulas and not from the Lean models.
   ordinary size, with raw random words, signed zeros, subnormals, the largest
   finite value, infinities and NaNs mixed in.
 - The two integer dot leaves run 512 rows, including the extreme inputs. The
-  norm guard runs 4,096 rows and checks both of its masks.
-- Finite results and infinities must match exactly. NaNs match by class. Words
-  past the requested length must be unchanged.
-- Each mutant exchanges one arithmetic instruction. The test requires that
-  exactly the changed leaf fails.
+  norm guard runs 4,096 rows and checks both masks. On Arm it uses four
+  lanes. On RVV it requests 0–23 lanes, rejects a zero return for a positive
+  request and checks the reported active lanes. This probe does not check
+  the returned length against the selected policy. The table's lengths
+  refer to the ordinary floating-point loops.
+- Finite results and infinities must match exactly. NaNs match by class.
+  The ordinary array tests check canaries beyond the requested length.
+  The joined Arm `dot2` case checks eight output words separately.
+- The original code runs on every CPU configuration in the table.
+  Each single-instruction change runs on the first configuration only,
+  with `VLEN` 128 and `rvv_vl_half_avl=false` on RVV.
+
+The reader requires the full set of driver labels exactly once and a matching
+exit status. Each change must cause a mismatch only for the corresponding
+entry point. The reader follows the ELF labels and resolves aliases because
+one file may contain several functions. For example, a change to `rmsnorm_sq`
+cannot pass by failing `rmsnorm_scale`. `python3 -B tests/cross/leaves.py --test`
+checks synthetic reports and the mutation plans without using QEMU.
 
 This is a sample, and QEMU is an emulator. The runs use the default control
 register, and do not test other rounding modes, faults or overlapping
@@ -124,8 +148,9 @@ The Vulkan cube root was compared with CORE-MATH on all 2³² inputs. See
 guarded FP32 comparison of a norm. When the guard is clear, the comparison is
 exact, provided that the stored cut and error bounds satisfy the listed
 inequalities. `ptx_warp_skip_fallback` adds that a zero ballot means that
-all 32 guards are clear. These are theorems about Lean functions. No PTX or
-TPU program is decoded.
+all 32 guards are clear. These are theorems about Lean functions. They have
+no connection to the text proofs of the [PTX](ptx.md#the-theorems) or
+[StableHLO](tpu-text.md#the-statements) math functions.
 
 `ptx_ftz_unsound_for_hypot` gives one input for which flushing subnormals
 changes the answer.

@@ -21,8 +21,11 @@ is no test for difficult cases, no branch, no gather and no second path.
 **Result.** On 4,096 normal values tanh runs 2.64–2.65 times as fast as SLEEF's 1.0 ulp
 function with AVX2 and 2.57–2.58 times with AVX-512. **glibc's libmvec is faster still**: against it
 tanh reaches 0.74–0.75 and 0.49–0.51 of the speed. On uniform inputs libmvec rounds 6% of the
-results of tanh wrongly with AVX2 and 33% with AVX-512, SLEEF 0.08% and these kernels none. All
-2^32 inputs were compared with this repository's scalar core, for every kernel.
+results of tanh wrongly with AVX2 and 33% with AVX-512, SLEEF 0.08% and these kernels none.
+The tanh speedup does not extend to every function. On the same normal
+workload GELU reached 0.78 of the speed of the binary32 SLEEF composition
+on AVX2 and 0.98–1.01 on AVX-512. The [full comparison](#correctness)
+used the scalar core as reference for all ten vector kernels.
 
 Nothing in the method is new. Only its use for erf, cbrt, softplus and gelu was not found
 elsewhere. This repository already had [correct vector
@@ -74,10 +77,43 @@ last fused operation decides it. Every other boundary is much further away.
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| `make vmath-all`, [archived](../tests/oracle/evidence/vmath-full.json) | **All 4,294,967,296 inputs** of each of the ten kernels against the scalar core, NaN bits included. Zero differences | Other rounding modes, flags, other compilers |
-| `make vmath` | The listed inputs, special values, 21 inputs that earlier versions got wrong, and every 1,021st word | It is a sample |
-| `make vmath`, [planted defects](../tests/kernels/vmath/defects.py) | Sixteen: a table entry changed by 2^-40 of its value, a wrong constant, a lost NaN, a lane with another lane's cell. Lists and full comparison both find all | |
-| `make vmath-record` | The archive belongs to the current sources | |
+| [Full sweep](../tests/kernels/vmath/record.py), [archive](../tests/oracle/evidence/vmath-full.json) | **All 4,294,967,296 inputs** of each of the ten kernels against the scalar core, NaN bits included. Zero differences | Other rounding modes, flags, other compilers |
+| `make vmath` | The [lists](../tests/kernels/vmath/lists.py), 26 special words, 21 regressions, one more input that defeats the `erfc` composition, and every 1,021st word | It is a sample |
+| `make vmath`, [planted defects](../tests/kernels/vmath/defects.py) | Sixteen across both targets, including a changed coefficient, a lost NaN and a lane with another lane's cell | The default uses lists. A full mutation sweep takes `--all THREADS` |
+| `make vmath-record` | Checks the ten result lines, commands, thread counts and source hashes | Does not execute the kernels |
+
+The [driver](../tests/kernels/vmath/check.c) assigns consecutive words to
+consecutive lanes. Worker `t` owns chunks `t, t + threads, …` of 65,536
+words each. For each comparison it checks the index and the actual input
+word against the next position in that sequence. It counts the comparison
+only after checking the result. Each worker can therefore cover only a
+prefix of its own disjoint sequence. The sum reaches the domain size only
+when every prefix is complete. Padding in a partial vector earns no credit.
+The full sweep tests one lane position per word. It cannot establish
+independence from neighbouring lanes.
+
+The older driver credited the size of each assigned chunk. It could miss
+a skipped comparison. The [coverage controls](../tests/kernels/vmath/lane_controls.py)
+use two full chunks and five additional inputs. They skip one inner lane,
+end a worker early, omit the final active lane and substitute a duplicate
+batch without changing the count. Each control requires the specific
+coverage error on both vector widths.
+
+Run the controls and renew the archive on a Linux host supporting
+`x86-64-v4`. Choose the thread count for the host.
+
+```sh
+python3 -BO tests/kernels/vmath/lane_controls.py
+python3 -BO tests/kernels/vmath/record.py --sweep 32
+```
+
+The [shared writer](../tests/oracle/sweep_record.py) builds a separate scalar object and both vector drivers in a
+private copy of the inputs. It records the base Git revision, exact source
+hashes including the writer, compiler, CPU, commands, worker counts and
+lane widths. The hashes identify any local changes relative to that base.
+Only a complete clean run with unchanged sources can replace the archive.
+`make vmath-all` also runs both full sweeps. It leaves the archive alone,
+and the writer no longer accepts a detached log.
 
 **The kernels have no proof.** The comparison rests on the scalar core, whose results are
 [proved correctly rounded in Lean](math-core-lean.md) for these five functions. That proof
@@ -107,6 +143,10 @@ Ryzen 9 9950X, Clang 23.1.5, SLEEF 3.9.0, glibc 2.44. Two sessions on two CPUs, 
 orders and three seeds make twelve cells for each comparison. Ranges cover the medians of
 all twelve. The [plan](../benchmarks/vmath-plan.md) was fixed first, and
 [a reader](../benchmarks/vmath_evidence.py) checks its decisions on the archived sessions.
+The [driver](../benchmarks/vmath.py) checks each arm against its own
+initial output, then gives the timing harness the scalar reference
+bytes. To compare accuracy use the manifest's `differences` field.
+Equal harness hashes alone say nothing about errors in the libraries.
 
 4,096 standard normal values, times as fast as the other loop. Below 1 the kernel is slower.
 
@@ -133,8 +173,8 @@ What the other results are worth, on uniform inputs over the working range:
 | erf | 3.0% | | 23.5% (AVX2), 59.9% (AVX-512) | 1 and 4 |
 | gelu, composed | 53.6% | | 54.8% (AVX2), 59.6% (AVX-512) | 645,219 and 2,487,883 |
 
-No library has softplus or gelu, so those rows compose its functions in binary32 and most
-of their error comes from that. `1 + erf` cancels for negative `x`. With `erfc` SLEEF's
+The softplus and gelu comparisons compose each library's functions in
+binary32. `1 + erf` cancels for negative `x`. With `erfc` SLEEF's
 gelu still misrounds 47.5%, but by at most 19 steps, and the kernel is 2.32–2.33 (AVX2) and 3.01–3.02 (AVX-512) times as
 fast.
 

@@ -1,12 +1,12 @@
 # Accelerator evidence and replay limits
 
-Two physical runs are tracked in this repository: a
-[Tesla T4](#physical-t4-pilot) and a [TPU v5e](#physical-v5e-pilot). Older
-reports exist only as private files. This page says what each one supports.
-See also the [inference](inference-audit.md), [training](training-audit.md) and
-[math](math-audit.md) audits.
-
-No archived timing exists for any accelerator.
+This page covers the [Tesla T4](#physical-t4-pilot) and
+[TPU v5e](#physical-v5e-pilot) pilots and older private reports.
+They provide limited execution evidence. For other device runs see
+the [inference](inference-audit.md), [training](training-audit.md) and
+[math](math-audit.md) audits. For archived GPU performance studies see
+[XLA](xla-sorts.md) and [cuDF](cudf-sorts.md). Their builds, workloads
+and baselines are specific to those studies.
 
 ## What is in the local archive
 

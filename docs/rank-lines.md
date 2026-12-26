@@ -5,10 +5,16 @@
 [Tests](../tests/rank_lines.py) ·
 [Plan](../benchmarks/rank-lines-plan.md)
 
-SciPy's `median_filter` and its other rank filters can use SciPy's own 1-D filter for windows along one axis of an image and return the same bytes.
-Programs that separate tones from clicks or remove stripes from tomograms then run 3 to 10 times as fast in one thread. The change is Python only.
+SciPy's `median_filter` and its other rank filters can use SciPy's own
+1-D filter for dense windows along one axis. The [dispatch](../benchmarks/rank_lines/scipy-main.patch)
+requires at least 1,000 input elements and a window length `w` with
+`21 ≤ w < line length < 2^31`. The byte comparison assumes ordinary
+subnormal handling. It excludes [broadcast inputs with all strides
+zero](#tests) and [outputs whose elements overlap](#limits).
+The measured audio and tomography calls ran 3 to 10 times as fast in
+one thread. The change is Python only.
 
-**With many threads it is slower than SciPy today.** SciPy's 1-D filter keeps Python's global lock, and the old filter for images releases it. So with this change the speed of a process does not
+**Exploratory tests found losses with many threads.** SciPy's 1-D filter keeps Python's global lock, and the old filter for images releases it. So with this change the speed of a process does not
 grow with its threads. In exploratory runs on 16 cores, which are not archived, eight threads with an image each still gained, but much less than one. With about as many threads as cores the old filter was
 ahead for windows of 21 and 31, and for 21 already with fewer. Programs that give each thread a block of an image are the ones that lose. Several processes are not affected.
 To release the lock around the loop in `_rank_filter_1d.cpp` is a separate change in C++, and a proposal to SciPy should contain it.

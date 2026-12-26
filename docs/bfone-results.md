@@ -9,10 +9,13 @@ earlier exact pass took 0.0725–0.0730 ns, a paired ratio of
   control, `zen_dual`, took 0.0407–0.0411 ns. The new pass runs at
   0.8832–0.8912 of its speed. `zen_dual` uses **two** directed FMAs per lane
   with the same pairing of inputs.
-* The gain falls to 1.0614–1.0685× on 128 MiB streams. Rows of 3 and 17
-  elements lose.
-* The elementwise one-FMA pass lost to the two-FMA pass. The gain comes from
-  pairing adjacent inputs, not from using fewer FMAs.
+* In the [first session](../benchmarks/evidence/bfone-stream.tar.gz)
+  the gain falls to 1.0614–1.0685× on 128 MiB streams. In the
+  [repeat](../benchmarks/evidence/retime-bfone-stream.tar.gz) it falls
+  to 1.021–1.025×. Rows of 3 and 17 elements lose.
+* The elementwise one-FMA pass lost to the two-FMA pass. The faster
+  lowering also changed the packing of adjacent inputs. Reducing the
+  FMA count alone did not predict the winning implementation.
 
 These are throughput figures for independent elements. They do not measure
 dependent FMA latency or whole-model time.
@@ -25,6 +28,12 @@ applies `as-if-bfpack` to the stock vectorized Zen 5 loop, then one
 InstCombine pass. Both implement nearest-even BF16 FMA with gradual
 underflow. Both ran in each link order. See the [proofs and checks](bfone.md)
 for numerical, NaN, LLVM and native evidence.
+
+Use the [first hot run](../benchmarks/evidence/bfone-hot.tar.gz) for
+the table below. In the [repeat](../benchmarks/evidence/retime-bfone-hot.tar.gz)
+the same comparison gave 1.575–1.600×. For a stronger baseline, compare
+`zen_clean` with the [paired two-FMA kernel](../experiments/odd/packed.c)
+in both sessions. `zen_clean` loses every hot block against that kernel.
 
 | Link | Seed | `odd` ns/element | `zen_clean` ns/element | Median ratio | Paired 95% interval |
 |---|---:|---:|---:|---:|---:|
@@ -76,7 +85,8 @@ bootstrap draws over 30 paired blocks. No multiple-comparison adjustment.
   `pack` uses the paired one-FMA rule unconditionally. `dual` pairs
   the same input lanes but selects the odd endpoint of two directed
   FMAs. `two` uses a binary64 product and Knuth TwoSum with odd rounding.
-  These [controls](../experiments/odd/) are local implementations.
+  The [paired controls](../experiments/odd/packed.c) and
+  [TwoSum](../experiments/odd/twosum.c) are local implementations.
   Nothing here times CUDA or NVIDIA's implementation.
 
 ### Legalization and approximate controls

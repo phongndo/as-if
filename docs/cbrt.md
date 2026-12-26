@@ -48,11 +48,14 @@ the C kernel or any library.
 replaces the call and comparison with one `fcmp`. It handles `cbrtf` and `cbrt`
 with constant thresholds.
 
-**Precondition.** The call must be correctly rounded. A function name does not
-establish that, so the pass acts only on calls marked `"as-if-math"="rne-v1"`,
-or under the opt-in flag `-as-if-assume-math-contract`. The binary64 `cbrt` of
-glibc 2.44 does not meet the contract, as shown above. Rewriting a comparison
-of that function can change the program's result.
+**Precondition.** The call must be correctly rounded. For a named library
+call the [shared check](../llvm/MathContract.h) requires
+`"as-if-math"="rne-v1"` on the call or declaration, or the module-wide
+`-as-if-assume-math-contract` assertion for unmarked calls. The producer
+must justify this [contract](compiler-audit.md#opt-in-boundary-for-numerical-calls).
+For example, `cbrt(27.0) > 3` is true with the glibc 2.44 result above.
+For correctly rounded cube root it is false. Applying the assertion to
+that call would change the predicate.
 
 `make cbrt-ir` checks accepted and refused IR. `make cbrt-native` compares
 4,903,750 results with exact integer midpoints. This is a sample. The binary64

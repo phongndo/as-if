@@ -10,9 +10,11 @@ The C headers of the 38 [functions beyond 2³² inputs](math64-lean.md) and of t
 text is tracked. This page says what ran on a real device from exactly this text, and what the
 [theorems about the text](#the-theorems) say.
 
-**The runs are a test, not a proof.** NVIDIA's `ptxas` turns PTX into the code of one GPU generation. That
-code has no public specification, so nothing here is a claim about it beyond the inputs that ran. The
-binary32 runs cover every input of a function. The binary64 runs are samples.
+NVIDIA's `ptxas` turns PTX into code for one GPU generation. The proofs stop
+at the text of the `math64` module, which contains 33 binary64 and five
+multi-argument binary32 functions. The device tests sample these 38 functions
+and sweep every word for the 100 unary functions of `math32`. Both tests
+compare digests.
 
 ## The text
 
@@ -60,9 +62,11 @@ compares every byte, and has to see 14 planted defects. It also refuses the list
 GPU contains these 158 functions and 10 tables. It can contain more, such as the kernels that call
 them.
 
-**What is said.** From every state in which the function can start, every execution comes to its
-`ret` with the word of the Lean definition. If that is a NaN, the result is some NaN. There are two
-other ends:
+**Outcomes.** From a permitted start state, [`Comes`](../real/AsIfReal/PTX64.lean)
+requires every execution in the model to reach one of the following outcomes.
+
+- **Return.** At `ret` the function gives the specified word. For a NaN result
+  any NaN is allowed.
 
 - **No room for a call.** A real thread has a limited memory for its calls, and PTX does not say how
   much. So in the model a thread may stop at every call. The theorems say what a function returns if the
@@ -75,7 +79,8 @@ other ends:
   function with a slow path can end there, for example if `malloc` returned 0. It never returns a
   wrong result instead.
 
-**What is assumed.** `Fn₀` assumes nothing about the system. That is the form for eight functions:
+**System calls.** `Fn₀` requires no allocator contract but still permits a stop
+at a call with full local memory. It covers eight functions,
 `cbrt`, `fma`, `fmaf`, `fmod`, `fmodf`, `hypot`, `hypotf` and `rsqrt`. For the other 30, `Fn` assumes
 `System W`, in [Machine.lean](../AsIf/GPU/PTX64/Machine.lean), about the two system calls that the text
 uses:
@@ -215,8 +220,9 @@ not run with a changed statement.**
 
 [ptx64_bundle.py](../tests/cross/ptx64_bundle.py) packs the PTX and the inputs, and
 [ptx64_device.py](../tests/cross/ptx64_device.py) compiles them with `ptxas` and `nvlink` 13.0 and
-loads the result with the driver library. No C++ and no `nvcc` is involved. The record has the hash of
-each compiled module, and it is the hash of what was loaded.
+loads the result with the driver library. No C++ and no `nvcc` is involved. The
+logged module hashes at load time match the build log. The compiled modules
+themselves are outside the archive.
 
 | Architecture | Native instructions, binary64 and binary32 module | Device run |
 |---|---|---|
@@ -229,7 +235,7 @@ each compiled module, and it is the hash of what was loaded.
 **Only one architecture ran.** For the others `ptxas` accepts the text, and nothing more is known. Colab
 did not allocate such a GPU when it was asked, on the same day.
 
-Each binary64 function ran on four sets of inputs. The device returns the digest of each block, and the
+Each of the 38 functions ran on the available sets below. The device returns the digest of each block, and the
 results themselves for the first block with a wrong digest. The `digest` in a row of the record is that
 of the CPU, except in the sweeps of all 2³² words. That the GPU gave the same shows in `wrong_blocks`.
 
@@ -249,12 +255,15 @@ The 100 binary32 functions ran on all 2³² words. Each digest equals that of th
 [ports-full.json](../tests/oracle/evidence/ports-full.json). The earlier T4 entry of that file is for
 the C++ source, compiled by `nvcc`. This one is for the tracked text.
 
-**Result.** No result differed: 40,813,631,597 results of the 38 functions, and 100 × 2³² of the others.
+**Result.** The T4 record reports zero mismatching block digests for
+40,813,631,597 sampled inputs to 38 functions. It also reports matching
+digests for all 100 full sweeps. Multiple output errors can cancel in a digest.
 
 ## What the inputs reach
 
-A second copy of the binary64 module has a counter in each of its 762 blocks, and it has to give the same
-results. It ran on the three lists and on 2²⁶ pseudorandom inputs of each function.
+A [second copy](../tests/cross/ptx64_cover.py) of the `math64` module has
+a counter in each of its 762 blocks. Its block digests must agree with the
+reference. It ran on the available lists and on 2²⁶ pseudorandom inputs per function.
 
 752 blocks ran. The code that allocates memory ran in 30 functions, between 28,624 times for `atan2f` and
 1,159,982 times for `tan`. The other eight never allocate on these inputs. The 10 blocks that never ran
@@ -283,18 +292,17 @@ Each defect is one change in the text, which then goes through the same `ptxas` 
 For each wrong set the record names one input with the word of the device and that of the CPU.
 A wrong last bit in one of 2³² binary32 results changes the digest, in all four trials.
 
-Two rows show what such a test misses. **The missing carry** passed 2²⁶ pseudorandom inputs of each
-function, and only the lists with inputs near a midpoint show it. In `pow` a kernel with it was still
-running after more than a minute, where the correct one needs a fraction of a second. It was stopped,
-has no record, and `pow` is not part of the row. **The rounding of the intermediate sum** changed no
-result here, probably because the library allows for a larger error at that place. The comparison of the
-text sees both.
+Two rows show what such a test misses. **The missing carry** survived 2²⁶
+pseudorandom inputs each for `exp`, `log` and `sin`. Only the tests and hard
+cases of `exp` and `log` exposed it. An attempt with `pow` was stopped and
+has no record. Its outcome remains unknown. **The intermediate rounding
+change** gave no observed mismatch. Comparing the texts detects both edits
+independently of whether they change any output.
 
 ## Limits
 
-- Between the PTX and the result are `ptxas`, the driver and the chip. No theorem covers them. A run
-  shows that they agree with the CPU on the inputs above, for the versions in the record. Another
-  version needs another run.
+- Between the PTX and the result are `ptxas`, the driver and the chip. No theorem covers them.
+  The digest comparison is specific to the versions and inputs in the record.
 - If a binary32 digest were wrong, the test would not name the input.
 - `cuobjdump` lists `.FTZ` and directed roundings in the native code that the PTX does not have. In the
   `sm_75` listing all of them were traced. `ptxas` writes out each of the 84 `rcp.rn.f32` with one
@@ -310,16 +318,25 @@ text sees both.
 ```sh
 python3 -B tools/ptx64.py check
 python3 -B tests/cross/ptx64_record.py
-python3 -B tools/ptx64_text.py check
-python3 -B tests/isa/ptx_forms_record.py
-python3 -B tests/machine/ptx_public.py
-make proof-real
+make ptx64-lean
+make replay proof-real
 ```
 
-The first needs only Clang. The second compares the record with the tracked files, and then checks that
-it rejects corrupted copies. The other four are about the theorems: the text in Lean is the tracked
-text, the meaning of the instructions agrees with the record of the T4, the public functions have their
-theorems, and these build, up to the real numbers. A run on a new device needs a checkout of CORE-MATH and a VM:
+The first needs only Clang. The [archive reader](../tests/cross/ptx64_record.py)
+regenerates instrumented and altered PTX, checks the compile and link commands
+for all five architectures, and compares recorded build and load hashes. It
+also checks counters, expected trials, and witnesses for mismatches. Removing
+the missing-carry trial for `sin` must fail even though it found no difference.
+These checks cannot reconstruct a cubin or independently recompute the T4 outputs.
+
+[`make ptx64-lean`](../kernels/targets.mk) checks text identity and public
+theorem coverage and computes `expected.bin` from the current Lean semantics
+for the [T4 instruction tests](../tests/isa/ptx-forms-t4.json). Running
+[`ptx_forms_record.py`](../tests/isa/ptx_forms_record.py) without the generated
+directory skips that comparison. The last line replays the proofs and checks
+their connection to real numbers.
+
+A new device run needs a checkout of CORE-MATH and a VM.
 
 ```sh
 python3 -B tests/cross/ptx64_lists.py WORK CORE_MATH --blocks 4096 --core-blocks 1024
@@ -331,4 +348,6 @@ python3 -B tests/cross/ptx64_record.py --write CUBINS/log.jsonl OUT/data/index.j
 ```
 
 `CUBINS.tgz` holds the compiled modules of one architecture. The session script stops its VM at the end,
-also after an error.
+also after an error. The last command writes the tracked record for the supplied
+runs. A single-architecture record is partial. Check the complete archive without
+`--write` to require all five builds and the T4 run.

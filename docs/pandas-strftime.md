@@ -1,7 +1,10 @@
 # Dates as text in pandas
 
-A patch to pandas formats each different day only once in `dt.strftime("%b %d, %Y")` and its like, and hands the text to all rows of that day. The texts are the same.
-With 100,000 rows of ten years it is 19.5 to 19.7 times as fast for `%b %d, %Y`, 54.3 to 55.1 for `%B %Y` and 33.5 to 33.9 for `%I:%M %p`, in [two official sessions](#results) against pandas' main.
+A patch to pandas formats each different day only once in `dt.strftime("%b %d, %Y")` and hands the text to all rows of that day. This assumes a stable locale during the call and an [eligible time zone](#what-it-does).
+With 100,000 rows of ten years it is 19.5 to 19.7 times as fast for `%b %d, %Y`, 54.3 to 55.1 for `%B %Y` and 33.5 to 33.9 for `%I:%M %p`, in [two official sessions](#results) against the [development wheel](../benchmarks/pandas-strftime-plan.md) at `da086f86dcfd`.
+For the full date, a user can do better on a complete column. In the
+[separate comparison](#what-a-user-can-write-today), `factorize`
+and `take` cost 72 to 73 ns per row against 88 to 89 with the patch.
 With a day or a week in the format it is slower wherever each day occurs once, from 1,000 rows on: by 1 to 5%, up to 0.2 ms for 10,000 rows. There it looks for equal days and finds none.
 A format that shows no more than the month, the weekday or the time of day can gain there too. In a daily series at midnight, for example, `%I:%M %p` has a single text.
 

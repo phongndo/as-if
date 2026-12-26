@@ -41,17 +41,41 @@ Run `make claim-review` to check every [claim classification](claim-coverage.md)
 and its [inventory](../tools/claims.sha256). See the
 [review procedure](../VERIFICATION.md#reviewing-a-finding) when it reports a change.
 
-Local figures are from a warm checkout on the reference
-host. Hosted figures come from a [CI run](https://github.com/phongndo/as-if/actions/runs/50678814493).
+To follow one question from its statement into executable checks, run
+the [observation studies](methodology.md) first.
+
+```sh
+python3 -BO tools/claims.py --show 124b
+make observations
+```
+
+The [target](../tests/observations/targets.mk) builds the local imports
+of [AsIf.Observations](../AsIf/Observations.lean). It compares the
+[source plan](../tools/replay_shards.py) to Lake's recorded imports and
+requires the checker to report every requested module exactly once.
+An import-only file that is a namespace prefix is checked as source.
+Run `python3 -BO tools/replay_shards.py --observations --list` to see the
+requested names. Independent integer and decision-tree checks then
+compare executable Lean traces with reference calculations.
+The slice excludes Mathlib, the full-library audit and native kernel
+tests. `make observation-oracles` runs the Python checks alone.
+
+For [argmax after softmax](softmax-index.md), `make proof-real` discharges
+the exponential hypothesis. `make softmax-check` compares the C program
+on finite pairs, selected triples and denominator mantissas. The optional
+`make softmax-sweep SOFTMAX_THREADS=4` tests all nonpositive shifted
+arguments on an x86 host with FMA. This last domain is one argument wide.
+
+Wall time varies substantially with proof coverage and cached builds.
 
 | Command | Checks | Cost |
 | --- | --- | --- |
-| `python3 -B tools/links.py` | Relative links and headings | under 1 s |
-| `make bench-test` | Benchmark readers and CI logic | 9 s |
-| `make proof` | Lean build and axiom audit | about 125 CPU minutes, clean |
-| `make replay` | `make proof`, then replay every `AsIf` module. `REPLAY_SHARD=I/N` builds and replays one part, `rest` what the parts leave out | 8 CI jobs and `rest` |
+| `python3 -B tools/links.py` | Relative links and headings | Local files only |
+| `make bench-test` | Benchmark readers and CI logic | No builds or timings |
+| `make proof` | Lean build and axiom audit | Hours from a cold cache |
+| `make replay` | `make proof`, then replay every `AsIf` module. `REPLAY_SHARD=I/N` builds and replays one part, `rest` what the parts leave out | [30 hosted parts](../.github/workflows/check.yml) and `rest` |
 | `make replay-fresh` | `make proof`, then single-process `leanchecker --fresh AsIf` | long, single-threaded |
-| `make evidence` | Archived measurements, offline | 2 min hosted job |
+| `make evidence` | Archived measurements, offline | No new measurements |
 | `make check` | The native suite. Needs AVX-512 with BF16 and VNNI | not timed as a whole |
 
 On Arm64, `make cpu cpu-all page-order` works with Clang and GNU Make.
@@ -65,18 +89,31 @@ proof, and `make proof` builds again every module that it saved.
 ## CI tiers
 
 [What each job establishes](verification-tiers.md) lists the limits. Run a tier
-in a separate clean checkout inside `nix develop`:
+in a separate clean checkout inside `nix develop`. The shard commands here
+select the first part of each job.
 
 ```sh
 python3 -BOu tools/ci.py unit
-bash tools/ci.sh proofs
 bash tools/ci.sh replay --shard 1/30
+bash tools/ci.sh assemble
+bash tools/ci.sh proofs
 bash tools/ci.sh real
+bash tools/ci.sh machine
+bash tools/ci.sh native
 bash tools/ci.sh kernels
+bash tools/ci.sh math64 --shard 1/3
 bash tools/ci.sh evidence
 bash tools/ci.sh sweeps --shard 1/6
 ```
 
+Hosted jobs reuse the [assembled build](verification-tiers.md#jobs). Each
+`verify` suite can start locally without a download. Its first run builds
+the needed modules from source. Use separate builds for baseline and native
+flags. A passing `native` job on a CPU without the required instruction set
+covers only the portable backends.
+
+`make portable-math64` runs all three parts of the larger-domain math tests.
+The local `check` and `portable-kernels` targets include them as well.
 `make llvm-sweeps` runs all 31 exhaustive compiler fixtures and needs no AVX-512.
 On a hosted runner a fixture can take [several minutes](verification-tiers.md#when-native-checks-run).
 
@@ -198,6 +235,16 @@ make rsqrt-cr rsqrt-cr-scalar rsqrt-cr-full force-full
 python3 -BO benchmarks/force_cuda.py --exact
 ```
 
+`make rsqrt-cr-full` repeats the scalar sweep and the first AVX-512
+layout. Read the [all-lane record](rsqrt-cr.md#which-lane-saw-which-word)
+with `python3 -BO tests/oracle/rsqrt_record.py`. To collect all layouts
+and controls on the recorded Zen 5 host, commit the two source files
+locally first and choose an unused path.
+
+```sh
+python3 -B tools/zlock.py --mode build -- python3 -BO tests/oracle/rsqrt_record.py --run build/rsqrt-lanes.json
+```
+
 ### Direct x86 trials
 
 `make bench-direct bench-direct-lifts` checks outputs without timing. To add the
@@ -250,11 +297,14 @@ write a ledger. After an intentional table change run
 After changing the scalar or AVX-512 math header, `make oracle-coverage` fails until
 the [vector sweep](verification-tiers.md#vector-math-is-checked-by-a-record) is repeated and
 archived. The sweep compares all 100 AVX-512 functions with the scalar core on every
-input. It needs AVX-512 and takes hours on all cores.
+input. The writer builds and runs in a private directory on an x86-64-v4 host.
+Choose the worker count for that host. The unarchived `make oracle-vector-sweep`
+also remains available.
 
 ```sh
-make -s oracle-vector-sweep > build/vector.log
-python3 -B tests/oracle/vector_record.py --write build/vector.log
+make oracle-vector-controls
+python3 -BO tests/oracle/vector_record.py --sweep 24
+make oracle-coverage
 ```
 
 The [second reference](math-audit.md#a-second-reference-for-the-other-64-functions) and

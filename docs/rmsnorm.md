@@ -81,6 +81,10 @@ Zen 5 and compares the fixed order with three alternatives:
 One matching row is weak evidence. An earlier Vulkan shader reproduced this
 row and still had
 [three rounding errors](inference-audit.md#three-independent-rmsnorm-failures-clm-016)
-on other inputs. See the [model comparisons](inference-audit.md) and
+on other inputs. At width 576, use only column zero, set the weights
+to one and use epsilon `3727c5ac`. The three input values 11/128,
+18/128 and 41/128 respectively expose square root, reciprocal and
+mean contraction on RADV. The software renderer passed the defective
+shader. See the [model comparisons](inference-audit.md) and
 [replay commands](running.md#sparse-rmsnorm) for the repaired shaders. No
 experiment here shows that device code follows the row for every input.

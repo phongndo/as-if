@@ -6,7 +6,10 @@
 [Plan](../benchmarks/ndimage-lines-plan.md)
 
 `gaussian_filter`, `uniform_filter` and `spline_filter` of SciPy can filter 16 neighbouring lines of an image at once and return the same bits, except which of two
-different NaNs is kept. That holds in all [tests](#tests) on x86-64 with the compiler mode that SciPy sets. All three get faster on ordinary images, `uniform_filter` the least.
+different NaNs is kept. That holds in the [tests](#tests) on x86-64
+with SciPy's `c17` compiler mode. Switching GCC to `gnu17` on x86-64-v3
+can [change the contraction choices](#findings). All three get faster
+on the ordinary images tested, `uniform_filter` the least.
 
 **On a Mac with Apple silicon the last bits of long filters change.** Clang fuses products and sums there, and how it does that depends on its vectorizer. The patch cannot write that in C.
 Three modules ran on an Apple M5: SciPy's 1.18.1 wheel, which Apple's Clang 15.0.0 built, and the same source with and without the patch, both from Apple's Clang 21.0.0.
@@ -52,7 +55,9 @@ for (i = 1; i < length; i++)
         c[i * 16 + k] += z * c[(i - 1) * 16 + k];
 ```
 
-Every line still sees the same operations in the same order. That is why the bits stay the same. [Findings](#findings) has the exception. It is plain C without intrinsics.
+The C loop preserves the order within each line. Equal output also
+depends on how the compiler lowers those operations and on the
+[memory conditions](#what-is-proved). It is plain C without intrinsics.
 
 **Status: accepted by its [plan](../benchmarks/ndimage-lines-plan.md).** Two sessions in the night to 2026-12-24 at revision `3f94daaf`, on CPU 11 and then CPU 14: 4,200 runs of 30 paired blocks, 420 comparisons, none blocking.
 The tables show how many times faster the calls are on one thread: the range of all 24 runs, against the wheel and against its source built here without the patch.
@@ -94,14 +99,20 @@ column share 8 of the 64 sets of the first cache. A row of 2000 takes 125 cache 
 | `zoom` by two to 1080 x 1920 | 1.05 to 1.07 |
 <!-- end of programs -->
 
-**Small arrays gain nothing.** Fewer than 16 lines along an axis take the old code. Calls on 3 elements, 5 x 5 and 7 x 9 ran at 0.97 to 1.0 times the speed of the wheel, one of them up to 1.36 in single runs, and the slowest call of all, a single line of 100,000 `float32`
-in `gaussian_filter`, at 0.965. One of the two controls below 0.95 is a real loss of our build and not of the patch: `minimum_filter1d` on 1 x 100,000 ran at 0.91 to 0.94 of the wheel's speed with the patch, and at 0.94 without it.
+**Small arrays.** Fewer than 16 lines along an axis take the old code.
+Calls on 3 elements, 5 x 5 and 7 x 9 ran at 0.97 to 1.0 times the
+speed of the wheel, one of them up to 1.36 in single runs.
+`gaussian_filter` on a single line of 100,000 `float32` elements
+reached 0.965. Two unchanged controls fell below 0.95.
+`minimum_filter1d` on 1 x 100,000 ran at 0.91 to 0.94 of the
+wheel's speed with the patch and at 0.94 without it.
 The other, `minimum_filter1d` on 64 x 64, had one run at 0.93 and others up to 1.04.
 
 ## Scope
 
-Only three functions change: `correlate1d`, `uniform_filter1d` and the spline prefilter. Everything that is built on
-them gains: `gaussian_filter`, `gaussian_filter1d`, `sobel`, `prewitt`, `gaussian_laplace`, `uniform_filter`, and the first step of `zoom`,
+The patch changes `correlate1d`, `uniform_filter1d` and the spline
+prefilter. Their callers include `gaussian_filter`, `gaussian_filter1d`,
+`sobel`, `prewitt`, `gaussian_laplace`, `uniform_filter`, and the first step of `zoom`,
 `rotate` and `map_coordinates` with order 2 to 5.
 
 **All other filters keep SciPy's own code.** `minimum_filter1d`, `maximum_filter1d` and `generic_filter1d` use the same line buffer. Two
@@ -115,22 +126,37 @@ address, and compares variables of other files by name only. It can miss a chang
 **One limit.** Only full groups of 16 lines take the new code. Fewer lines, what is left over, and lines that do not fit in SciPy's
 buffer (about 32,000 elements) take the old loops.
 
-**Shared memory.** If an output overlaps its input in part, the result depends on how many lines SciPy reads before it writes the first one. The patch reads more lines at a time, up to the next multiple of 16. So it compares
-the address ranges first, unless the whole array fits in the buffer. If the output shares memory with the weights, or with the input and is not the same array, it reads as many lines as SciPy does.
+**Shared memory.** An output overlapping a later input can expose the buffer
+size. This patch rounds the line count up to the next multiple of 16.
+Unless all lines already fit, it checks the address ranges. When it detects
+a partial overlap or an overlap with the weights, it keeps the stock capacity.
+
+The [shifted-row test](../benchmarks/line_codes.py) shows a limit of that
+check. Use a 16 × 2,000 binary32 image with alternating black and white
+rows. Filter horizontally with a reflected window of five. Write one row
+ahead in the same file. The stock call reads 15 rows, writes them and
+reads the last input from the preceding output. With **two virtual
+mappings** of the file, the earlier patch can see disjoint addresses and
+read all 16 inputs first. The last row changes from black to white.
+The [new guard](../benchmarks/scipy_ndimage/capacity.h) keeps the original
+order on separate views of externally owned output storage.
 
 **Left on the table.** One long line could gain too, if `correlate1d` computed several outputs of a line at once. The third version did that. It is not in this patch.
 
 ## What is proved
 
-Both proofs are about the loops as they stand in the C code. They use no law of arithmetic, so they hold for any rounding.
+The proofs model the loop order. They apply to any rounding rule
+provided the grouped and scalar steps implement the same functions.
 
 - **The whole exchange.** [`batch_eq`](../AsIf/Optimizations/LineBatch.lean) follows the loops of SciPy and of the patch: the copies in and out in any order, the ends of the lines in five modes, the three filters and the lines that
-  are left over. Both leave the same array, for any number of lines, any length from 1 on and buffers of any size. Two things must hold: writing an output line changes no later input line, and the elements of the output are
+  are left over. Both leave the same array for any number of lines,
+  positive line length and positive buffer capacities. Writing an output
+  line must change no later input line and the elements of the output must be
   distinct places. That is proved for separate arrays and for an output that is the input.
 - **The scans alone.** [`blocks_eq`](../AsIf/Optimizations/AccumulateLanes.lean) says for any operation and any element type that scans of many lanes, taken in blocks of lanes of any widths, write what one lane after the
   other writes, also in place.
 
-**A condition on the compiler.** For each assignment the code of a group and that of a line must make the same choice: which of two NaNs is kept, and whether product and sum are fused. `fused_differs` in the same file shows a
+**A condition on the compiler.** For each assignment the code of a group and that of a line must make the same choice about which NaN is kept and whether product and sum are fused. [`fused_differs`](../AsIf/Optimizations/LineBatch.lean) shows a
 result that changes otherwise. This is the reason for the two exceptions under [Findings](#findings), other NaNs and the last bits on a Mac.
 
 **Not proved, only tested:**
@@ -196,7 +222,9 @@ proposal for these filters among SciPy's issues and pull requests. That does not
   The new code runs about half as many instructions for each element, so no count of the work gives a limit that would keep the gain and avoid the loss.
 - **Very short lines run slightly more instructions.** `spline_filter` of order 3 on an array of 3 `float32` runs a little more of them, a small part of that for the check for shared memory.
   At 100,000 elements there is no such difference. In the other calls counted, `gaussian_filter` and `uniform_filter` among them, it was smaller. This is a count on x86-64 and no timing.
-- SciPy promises nothing for an output that overlaps its input in part. The patch keeps today's results in all calls tested. It does not cover an output whose own elements share memory, which only tricks like
-  `as_strided` make.
+- The overlap tests in the original study pass. The two-mapping case above
+  falls outside that sample. The reference here is the observed behavior
+  of SciPy 1.18.1. No public guarantee is assumed for partial overlap.
+  Outputs whose own elements share storage are out of scope.
 - The buffer grows from 256 kB or one line to at most about 4 MB, 16 lines of 32,000 doubles.
 - The patch adds 712 lines and removes 15.

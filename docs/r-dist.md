@@ -25,8 +25,9 @@ for (int j = 0; j < 32; j++)
     }
 ```
 
-Each pair still adds its own terms in the order of the columns. So every distance has the **same
-bits by construction**, and the compiler can use vector registers. It is plain C with
+Each pair still adds its own terms in the order of the columns. Equal
+words require the same operations, including contraction choices.
+The compiler can use vector registers. It is plain C with
 `#pragma omp simd`, which R already uses for its matrix products. There are no intrinsics and no
 dispatch on the processor.
 
@@ -100,8 +101,10 @@ The C code and the bit counts are not proved. These are tested:
 | `r_dist_bits.py inside` | Checksums of whole results inside R, both targets and link orders, attributes included. 300 pairs against the distance of the two rows alone | It is a sample |
 | `make check` of R 4.6.2 | Examples, specific and regression tests pass for stock R and for the patch alike, and so do the 23 test files of the stats package | R skips the parts that need recommended packages, which this build does not have |
 
-With `-march=x86-64-v3` GCC fuses the product with the addition in R's loop and in the patch alike, so
-the two agree there as well. The results of R with and without that flag differ from each other, as before.
+With `-march=x86-64-v3` GCC fuses the product with the addition in R's
+loop and in the patch alike. The sampled results agree within that build.
+Fused missing-value arithmetic lies outside the binary64 theorem.
+R's results with and without that flag differ from each other, as before.
 
 These tests need R's sources, so CI does not run them. CI checks the proof and the archived sessions.
 

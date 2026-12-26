@@ -1,4 +1,8 @@
-# Three results for independent review
+# How to review an optimization from its contract to a measurement
+
+The [method](methodology.md) asks what a caller can distinguish and how
+much information determines that answer. This page looks for the places
+where a correct mathematical result can stop applying to a program.
 
 A reviewer can reproduce the main comparisons without training a model,
 downloading weights or trusting a timing printed in a table. Start in the
@@ -9,18 +13,75 @@ distinguishes the code in a theorem from the code in a measurement.
 
 | Research question | Evidence to inspect first | Main open objection |
 |---|---|---|
+| [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
+| [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
 | [Can a proof reach the linked library?](#from-linked-instructions-to-correct-rounding) | A call from entry to return on each CPU model | The instruction models and external calls are trusted |
 | [Can parallel addition preserve an ordered result?](#recovering-a-serial-result-after-parallel-addition) | A three-term counterexample and a bound in representable steps | Rejected rows can erase the entire gain |
-| [Can a proof explain a real library optimization?](#filtering-adjacent-lines-in-scipy) | One compiled loop, its caller and two independent timing archives | The proved compiler and timed compiler differ |
+| [Can a proof explain a real library optimization?](#filtering-adjacent-lines-in-scipy) | One compiled loop, its caller and two timing sessions on one machine | The proved compiler and timed compiler differ |
 
-These are separate proposed papers. The first has the broadest proof coverage,
-the second has the most focused mathematical question, and the third has the
-clearest path to a library change. The comparisons with prior work below
-describe differences a reviewer can check. Priority is open.
+## Check both directions of an information bound
+
+Start with the [BF16 problem](bfone-message.md). Run these checks in the
+pinned environment. The first calculation needs no compiler plugin or
+model weights. The separate C census uses the reference x86 host.
+
+```sh
+make observations
+python3 -BO tools/claims.py --show 124b
+make bfone-recount
+```
+
+**Try to remove a bit.** With both factors fixed, substitute the smallest
+positive subnormal for a zero addend. The two wide results agree. Their
+correctly rounded BF16 results disagree. Read the
+[proof of the collision](../AsIf/Optimizations/BFOne/Observation.lean),
+then check exactly what information the [encoder](../AsIf/Optimizations/BFOne/Message.lean)
+is allowed to see. The one-bit rule uses the result. The 55-symbol rule
+must commit before it sees either factor.
+
+**Challenge the minimum.** Inspect one pair of same-sign nonzero
+addends from the [clique](../AsIf/Optimizations/BFOne/Clique.lean). Compute
+both exact sums with the [integer oracle](../tests/llvm/bfone_message.py).
+They must give the same wide word and distinct target words. Repeat with
+opposite signs. A single pair with different wide words invalidates this
+particular lower-bound witness. The [block proof](../AsIf/Semantics/Block.lean)
+also requires independent lanes.
+
+Now change the cost unit. A [mean predicate](observed-mean.md) has a
+minimum count of static comparisons. A [decoder](index-search.md) has
+an adaptive cost measured against the cheapest certificate for the
+realized scores. The executable checks expose the first ambiguous rank
+and complete probe paths, so the reviewer can test the claimed reason
+for a decision as well as the final bit. None of these counts measures
+elapsed time.
+
+## Try to change the winner
+
+The [peak-only softmax test](softmax-index.md) is a way to check every
+part of the method on one problem. Pick the maximum logit, its first
+position and the length. If the guard accepts, prove that no earlier
+index can tie. If it refuses, select a different earlier winner and ask
+for an actual row realizing it. Repeat without changing the denominator.
+The [integer checker](../tests/observations/softmax_guard.py) tries two
+different constructions. The [proof](../AsIf/Optimizations/SoftmaxCertificate.lean)
+quantifies over all lengths for a serial sum. Check separately the
+[monotonicity of the exponential](../real/AsIfReal/Softmax.lean).
+
+Then change what the implementation sees. Holding a scalar maximum of the
+probabilities fixed still permits an index change. Holding the entire row
+fixed and changing the order of summation can change the denominator. The
+two-candidate reduction needs the denominator of the actual reference
+program whenever the candidates disagree and no stronger fact settles it.
+
+Finally run `python3 -BO tests/inference/softmax_records.py`. The
+[original rows](readout.md) and the synthetic stress test answer different
+questions. The archived maxima make a certificate easy. The rescaled row
+deliberately moves competing logits into the ambiguous range. Neither test
+times a model or samples its input distribution.
 
 ## From linked instructions to correct rounding
 
-**Proposed abstract.** A proof about a mathematical function can leave a
+A proof about a mathematical function can leave a
 compiler and linker between the proved program and its users. We decode the
 linked instructions for x86-64 Linux and AArch64 macOS into a common machine
 model. A symbolic executor produces conditions that Lean checks, including
@@ -59,7 +120,8 @@ comparison](claim-register.md) in CLM-120e also has a different purpose from a
 proof about all calls. Exception flags, NaN payloads and different builds
 remain outside the result.
 
-**Try to break it.** After the build, run
+**Try to break it.** After the proof build, run
+`python3 -B tests/machine/bytes32.py` for the selected binary32 control and
 `python3 -B tests/machine/bytes.py --jobs 1` for the selected larger-domain
 functions. Keep refusals, resource limits and failed proofs in separate
 counts as in [the mutation study](machine-code.md#changed-bytes). The command
@@ -72,13 +134,13 @@ covers numerical specifications and certified implementations in Lean.
 [CORE-MATH](https://core-math.gitlabpages.inria.fr/) provides correctly rounded
 math functions and reference material. [Verified Garbage](https://verified-garbage.dev/)
 provides a precedent for Lean verification across architectures. The question
-for this paper is how much of the argument from **specific linked bytes to
+here is how much of the argument from **specific linked bytes to
 rounding a real function** survives changes of architecture. Count results
 per function and per image, and publish the assumptions with the counts.
 
 ## Recovering a serial result after parallel addition
 
-**Proposed abstract.** Parallel reduction can change a result even when a
+Parallel reduction can change a result even when a
 binary32 square is widened before addition. For nonnegative terms we bound
 the distance between two addition trees in representable steps, including
 across changes in spacing. A compiler can inspect the endpoints of the
@@ -115,6 +177,9 @@ collection of `n` nonnegative terms the bound is `n − 1` steps. Read
 [the distance theorem](../AsIf/Optimizations/OrderDistance.lean) before
 [the compiler guard](../AsIf/Optimizations/OrderedStripes.lean). The guard
 excludes NaNs, observable intermediate results, flags and traps.
+The [weaker Boolean observation](observed-mean.md) can be forced on
+this very triplet even when the mean word cannot. The speed comparison
+below still requires the serial mean word.
 
 **Reproduce CLM-066 and CLM-068.** Use the same proof run as above. Then run
 
@@ -127,9 +192,10 @@ The reader checks the [original](../benchmarks/evidence/ordered.tar.gz) and
 [alternate](../benchmarks/evidence/ordered-alt.tar.gz) link orders. The
 [comparison](ordered-llvm.md#results-and-controls) is baseline time divided
 by candidate time. On the primary capture the plugin achieved 4.705–5.088×
-against eight rows accumulated side by side. With every row ambiguous it
-achieved only 0.173× against those tiles. Keep both results in the abstract
-of any submission that quotes speed. Both describe an operator on one CPU.
+against eight rows accumulated side by side. Against the same guard written
+by hand the range was 0.993–1.005×. With 16 ambiguous rows out of 128
+the plugin reached 0.861–0.871× against the tiles. With every row ambiguous
+it reached 0.173×. These are operator comparisons on one CPU.
 The theorem covers the decision. Matching a loop and selecting the measured
 code are additional obligations.
 
@@ -143,7 +209,7 @@ rows with a range of rejection rates.
 
 ## Filtering adjacent lines in SciPy
 
-**Proposed abstract.** Recurrences restrict which additions may run in
+Recurrences restrict which additions may run in
 parallel inside an image filter. We preserve each line's operation order
 while processing independent lines together. We connect an abstract
 permutation of the loops to a proof about a compiled uniform-filter helper,
@@ -171,11 +237,14 @@ python3 -B tests/machine/lines.py --jobs 1 UniformGroups
 ```
 
 The [changed instructions](machine-code.md#the-uniform-filter-of-scipy)
-gave six failed proofs and two unknowns per architecture. A timeout cannot
-be counted as detection. The [image measurements](ndimage-lines.md)
+gave six failed proofs and two unknowns per architecture. The mutation
+command exits with status 2 when any result is unknown. Inspect each
+outcome because a build failure can give the same status. A timeout
+cannot be counted as detection. The [image measurements](ndimage-lines.md)
 for size-five uniform filtering were 2.68–2.86× at 1080 × 1920 and
 1.53–1.58× at 2000 × 2000 for binary32 inputs. Fewer than 16 lines cannot
-fill one group. The measurements used GCC. The helper proof covers Clang.
+fill one group. Both sessions used the same GCC build on different cores of one machine.
+The helper proof covers Clang.
 [Apple comparisons](../benchmarks/evidence/arm-screens.json) include
 different low bits for long filters. Restrict a first proposal to the
 [uniform filter](upstream/ndimage-lines.md) and validate the actual

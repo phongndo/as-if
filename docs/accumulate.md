@@ -9,10 +9,11 @@
 numpy.cumsum(a, axis=0)
 ```
 
-NumPy stores the rows of an array one after the other. A running sum down the columns
-needs `out[i][j] = out[i-1][j] + a[i][j]`, and NumPy computes it one column at a time. Every
-step jumps over a whole row, so each number costs a cache miss in a large array, and no
-vector instruction can help.
+For an array in C order, a running sum down the columns needs
+`out[i][j] = out[i-1][j] + a[i][j]`. The original loop computes one
+column at a time. Each step jumps over a whole row and depends on
+the previous step. On wide arrays this can leave most of each
+cache line unused until another column is read.
 
 The patch swaps the two loops when that brings neighbours together:
 
@@ -21,13 +22,16 @@ for (i = 1; i < count; i++)                  /* one block of columns, 64 KiB wid
     loop(out[i-1], arr[i], out[i], n);       /* the ufunc's own vector loop */
 ```
 
-Every column still sees the same operations in the same order, so floating-point results are
-the same bits. Nothing is reassociated. The one exception is which of two different NaNs
-survives, see [Findings](#findings).
+Each column keeps its original operation order. Equal result words also
+require the inner loop to implement the same operation for each length
+and stride. The tests found differences in [NaN selection](#findings)
+and in [partially written output after `timedelta64` overflow](#limits).
 
 **Result.** `cumsum(axis=0)` of a 1,000 x 1,000 array is 5.0 to 6.7 times as fast as in NumPy main, and of 1,000 rows with 100
-columns 14 to 16 times. Against pull request 33591, the strongest version we know, the same change gives 2.2 to 2.8 and 4.6 to
-4.9 times. Unmodified library functions gain too: scikit-image's `integral_image` 3.5 to 4.8 times, xarray's `cumsum` over time
+columns 13.6 to 15.5 times. Adding this patch to pull request 33591 gives
+2.2 to 2.8 and 4.6 to 4.9 times the speed of that pull request alone.
+With the allocator settings [below](#measurements), unmodified library
+functions also gain over main. Scikit-image's `integral_image` gains 3.5 to 4.8 times, xarray's `cumsum` over time
 4.0 to 4.1, pandas' `cumsum` 2.3 to 2.5, `threshold_sauvola` 1.4.
 
 ## Measurements

@@ -8,12 +8,12 @@
 [Evidence](../benchmarks/array_tile_evidence.py)
 
 ```sql
-SELECT i FROM t ORDER BY array_cosine_distance(v, q) LIMIT 10;
+SELECT i FROM t ORDER BY array_cosine_distance(v, q), i LIMIT 10;
 ```
 
-Without an index, DuckDB computes one distance per row. Each distance is a sum in index
-order, and strict floating-point rules forbid any other order. So every addition waits for
-the previous one, at two cycles per element, and the vector units stay idle.
+Without an index, DuckDB computes one distance per row. Each distance
+uses sums in index order. Preserving that order leaves a dependency
+between successive additions even when the products can run in parallel.
 
 The rows do not depend on each other. The patch adds 8 rows of `FLOAT` at once with SSE2,
 or 16 with AVX, and each lane of a vector holds the sum of its own row:
@@ -24,14 +24,17 @@ transpose(v);                // v[c] now holds column i + c of all rows
 sum = sum + v[c] * w[c];     // for each column c, in index order
 ```
 
-Every row gets the additions of the scalar loop in the same order. So every result has the
-**same bits by construction**, for all lengths, signs, infinities and subnormals. Only the sign
-and payload of a NaN need a [note](#correctness). There is no guard and no flag.
+Every row gets the additions of the scalar loop in the same order.
+Equal result words require the **same operation at each step**, including
+the same choice about fusing multiplication with addition. The GCC tests
+on targets with FMA need `-ffp-contract=off`. Even then, the sign and
+payload of a NaN can [differ](#correctness).
 
 **Result.** DuckDB finds the ten nearest of 49,152 vectors of width 576 by cosine in half the
-time. The patch is 1.98 to 2.08 times as fast as the faster stock build on plain x86-64 and 2.17
-to 2.20 times with AVX2. No query lost more than 2.6% against a stock build. An open pull
-request to DuckDB changes results. It is up to 1.25 times as fast as the patch for L2 and dot
+time. Against the faster stock build the patch runs 1.98 to 2.08 times
+as fast on plain x86-64 (Clang) and 2.17 to 2.20 times with AVX2 (GCC).
+No query lost more than 2.6% against a stock build. The kernel from
+DuckDB pull request 28386 changes results. It is up to 1.25 times as fast as the patch for L2 and dot
 products, and slower than the patch for cosine on plain x86-64.
 
 ## What the patch does
@@ -66,7 +69,10 @@ The C++ is not proved. It is tested:
 | `array_tile.py duck` | Every row of 2,100 queries, for two targets and two link orders: 14 widths from 1 to 576, null rows, a constant on either side, filters. One error planted at the call site is caught | It is a sample |
 
 These tests need DuckDB's sources or libraries, so CI does not run them. CI checks the proof
-and the archived sessions.
+and the archived sessions. The timed [nearest queries](../benchmarks/array_tile.py)
+return ordered row IDs. Those can agree even when the distances differ.
+The separate [DuckDB tests](../tests/kernels/array_tile.py) compare the
+distances themselves.
 
 **NaN.** Both versions give NaN for the same rows. If two NaNs are added, the hardware keeps
 the first operand, and C++ does not say which one that is. So the sign and payload could
@@ -107,7 +113,7 @@ patch is, with losses above 5% in bold:
 | No array function (control) | 0.99–1.01 |  |  | 0.99–1.01 |  |  |
 
 - **The primary comparison holds.** The lowest 95% bound of its 48 cells is 1.943, and the plan asks for 1.15.
-- **All losses are against `lanes`**, in nine of 22 comparisons. The plan names each of them. No
+- **All losses above 5% are against `lanes`**, in nine of 22 comparisons. The plan names each of them. No
   comparison with a stock build blocks, and no arm moved by more than 1.25 times.
 - With AVX2, Clang fuses each product with its addition. That doubles the latency of the chain, so
   Clang's stock build is a **weak** baseline there and GCC's is the strong one.
@@ -130,8 +136,9 @@ blocks of 64 rows in a stored transposed layout. It reports that transposing dur
 query with gathers was 13 times slower on average on Zen 4. It does not discuss equal bits.
 
 [DuckDB pull request 28386](https://github.com/duckdb/duckdb/pull/28386) keeps one row at a
-time and splits its sum into 16 partial sums. It is open. Its description says that results
-of 16 or more elements can change in the last bits. Its kernel is the `lanes` arm above.
+time and splits its sum into 16 partial sums. Its description says that results
+of 16 or more elements can change in the last bits. The `lanes` arm uses
+its kernel with the original row reader.
 
 ## Path to DuckDB
 

@@ -1,6 +1,6 @@
 # Sampling on a finite grid
 
-CLM-020 concerns the [CPU sampler](../kernels/x86_64/llm_sampling.h).
+CLM-020a and CLM-020b concern the [CPU sampler](../kernels/x86_64/llm_sampling.h).
 The [path study](sampling-paths.md) separates changes in sampled IDs
 from changes in probability. For paged execution see the
 [complete word comparisons](paged-attention.md). For replay see the
@@ -32,10 +32,14 @@ The bound alone says nothing about positive mass.
 Two historical claims need separate corrections.
 
 * `topP_1ulp_drift_flip_counterexample` compares sums of supplied
-  binary32 numbers. The first number (0.375) is smaller than the
-  second (about 0.525). Reversing the addition preserves the rounded
-  sum. The threshold `3f666667` is one word *above* binary32 `0.9f`.
-  No third score, positive selection measure or softmax is derived.
+  binary32 numbers. Adding `3ec00000` to `3f066667` reaches
+  `3f666667`. Lowering the second operand to `3f066666` gives
+  `3f666666`. At threshold `3f666667`, one word *above* binary32
+  `0.9f`, the count rises from two to three. The first operand is
+  smaller than the second. Reversing the addition preserves each
+  rounded sum. No third score, positive selection measure or softmax
+  is derived. The [two-logit example](#a-common-shift-can-remove-a-token)
+  below generates a cutoff crossing from scores.
   The [native test](../tests/kernels/llm_sampling.c) has the same
   limitation and can skip real inference without weights.
 * `top_p_one_ulp_flip_counterexample` uses **natural-number addition**
@@ -43,11 +47,10 @@ Two historical claims need separate corrections.
   weights. This cannot attribute a change to a vendor exponential
   or establish a binary32 normalization result.
 
-The original hash table and speed ratios are archived in the baseline.
-One native loop visits requests in reverse sequential order. The
-whole-project attribution across vendors in the old register is
-**overstated**. A model trace, a device PRNG check and a kernel proof
-answer different questions.
+The historical hash table and speed ratios lack a paired timing
+archive here. The native loop visits requests in reverse sequential
+order. This tests a schedule change without simultaneous workers.
+It cannot detect a concurrent allocator assigning one counter twice.
 
 ## Contract used for the new tests
 
@@ -207,3 +210,8 @@ count, min/max probability-0 words, min/max positive token-1 counts,
 one extremizer, then eight joint counts indexed by the three cutoff
 bits in table order (first bit most significant). A matching histogram
 alone does not establish per-pair equality across CPUs.
+
+[The replay driver](../tests/inference/translation.py) runs the four
+witnesses and three short ranges and checks the retained counts under
+`make smol-translation`. Use `make translation-all` for a fresh C census
+and `make translation-mpfr` for the independent enumeration.

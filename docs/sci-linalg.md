@@ -33,7 +33,11 @@ composes scalar lane formulas. `spectral_psd_mse_three_isa_equiv` feeds a
 power spectrum lane into one squared difference, and
 `flash_bwd_ds_mse_three_isa_equiv` does the same for one backward score
 lane. Both equate the RVV and x86 formulas when the named intermediates are
-finite. NEON does not appear in their conclusions.
+finite. NEON does not appear in their conclusions. Each squared
+difference is for one value, with no mean over a vector. The
+[52,352-word experiment](training-audit.md#independent-operation-level-replay)
+has a separate reference and inputs. Neither composition proves its
+executables across three ISAs (CLM-023b).
 
 ## The compensated dot product
 

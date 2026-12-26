@@ -13,8 +13,8 @@ threshold arithmetic alone gives **1.328–1.354×**.
 ## Operator timing
 
 The [plan](../benchmarks/nms-plan.md) named `sorted_forward_fma`
-before timing. For the six recorded calls per image the unmodified
-torchvision source took **533–672 µs**, versus **39–48 µs** with this
+before timing. For the [six recorded calls per image](../benchmarks/evidence/nms-real.tar.gz)
+the unmodified torchvision source took **533–672 µs**, versus **39–48 µs** with this
 operator on one 9950X core. `sorted_reverse_fma` was faster still. The
 planned candidate runs at 0.752–0.784 of its speed.
 These times include dispatcher calls, tensor allocation, ordering,
@@ -48,8 +48,8 @@ The ranges below summarize the six medians over images and link orders.
 | Library sort → adjacent check, same FMA arithmetic | — | 1.567–1.700 | 1.768–1.931 |
 | Original arithmetic → FMA with guards, adjacent check in both | — | 1.328–1.354 | 1.321–1.388 |
 
-Changing the layout and vectorizing the greedy loop accounts for the
-largest part. On just the five
+[Changing the layout and vectorizing the greedy loop](../benchmarks/evidence/nms-causes.tar.gz)
+accounts for the largest part. On just the five
 proposal calls, with the sort shortcut in both arms, removing the
 conversion of the quotient to double gave **1.317–1.359×** forward
 and **1.249–1.333×** reverse. Replacing the remaining vector division
@@ -104,7 +104,10 @@ Five of six intervals include one. The isolated operator saves about
 half a millisecond per image, while the model takes 2.6–3.4 seconds.
 That gives a sense of scale; neither the operator build nor the calling
 context is identical to the wheel inside the model. There is no evidence
-here for a practically significant detector speedup. The reverse scan
+here for a practically significant detector speedup. The [main](../benchmarks/evidence/detector-main.tar.gz)
+and [alternate](../benchmarks/evidence/detector-alt.tar.gz) layouts cover
+the same three images. These comparisons establish no equivalence bound
+and leave other models and images open. The reverse scan
 was a secondary operator comparison and was only tested for correctness
 in the full model.
 
@@ -125,8 +128,9 @@ in the full model.
   [measurement of runnable wait](../benchmarks/README.md#host-activity)
   on CPU 11. Short interruptions and competition on that CPU could
   escape detection.
-* `python3 -B benchmarks/nms_evidence.py --show` replays seven
-  [archives](../benchmarks/evidence), including all 252 comparisons and
+* The [reader](../benchmarks/nms_evidence.py) runs with
+  `python3 -B benchmarks/nms_evidence.py --show`. It replays seven
+  archives, including all 252 comparisons and
   7,560 paired blocks, without loading the model or LibTorch. Use
   `python3 -B benchmarks/record.py benchmarks/evidence/detector-main.tar.gz --show`
   for one layout's times and intervals. The checker binds the capture

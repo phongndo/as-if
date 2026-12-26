@@ -193,7 +193,13 @@ and a numerical mismatch for each fault.
   Both runs gave the trace hashes that [portable CI](../tools/ci.py) pins
   for x86-64. The [log](../tests/kernels/signed_arm.txt) is tracked
   and [checked](../tests/kernels/signed_record.py) with each
-  `make signed-portable`. An earlier run on an M5 Pro has no log.
+  `make signed-portable`. A previous reader could accept a changed
+  `fmsub` count or a stale source hash followed by the correct one.
+  Regression edits now challenge both counts, duplicate entries,
+  missing mutation results and the two exit records. This checks
+  the transcript against the source and expected observations. It
+  cannot inspect the archived machine code or rerun the Apple CPU.
+  An earlier run on an M5 Pro has no log.
 * These are physical CPU observations. The Lean proofs concern the
   numerical instruction model and lists of summands. C product formation,
   the caller's floating-point environment, allocation, bounds, code

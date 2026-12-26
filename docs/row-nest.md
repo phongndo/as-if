@@ -17,16 +17,21 @@ for (i = 0; i < d; i++) {     // matmul in llama2.c
 Without `-ffast-math` a compiler must add the products of a row in order. So Clang and GCC run
 one chain of additions, each waiting for the last. But rows do not depend on each other. `RowNest`
 runs the chains of up to 16 rows side by side, one row in each lane. Each lane does the additions
-of its row in the order of the source, so the bits stay. Loads along a row become a transpose in
+of its row in the order of the source. Equal rounded steps also require the same
+contraction choices. Loads along a row become a transpose in
 registers. No source change, flag or annotation is needed.
 
 A user would notice the pass in a program that spends its time in plain nested loops like this
 one and is built without `-ffast-math`. A program that may be built with `-Ofast` is faster with that,
 and one that calls a BLAS library has no such nest.
 
-**Result.** On a Ryzen 9 9950X, unmodified llama2.c (stories15M, one thread) writes the same logits **3.7 to 3.9 times as fast
-as the best strict build with AVX2** and 4.0 to 4.1 times with AVX-512. Against plain Clang it is 7.3 to 7.8 times, but plain Clang is
-slow here for a reason of its own. `-Ofast` is faster still: the pass reaches 0.78 to 0.88 of its speed, with exact bits. No loss
+**Result.** On a Ryzen 9 9950X, unmodified llama2.c (stories15M, one
+thread) matched the logits of stock Clang. The pass ran **3.7 to 3.9
+times as fast with AVX2** and 4.0 to 4.1 times with AVX-512 against
+the faster ordered-reduction build. That build can round differently.
+Against plain Clang it is 7.3 to 7.8 times, but plain Clang is slow
+here for a reason of its own. `-Ofast` is faster still, with different
+logits. The pass reaches 0.78 to 0.88 of its speed. No loss
 blocked the [plan](../benchmarks/row-nest-plan.md). [All results](#results).
 
 The idea is old: outer-loop vectorization, and the register tiles of any BLAS. LLVM is working on
@@ -111,7 +116,13 @@ Two sessions of the [plan](../benchmarks/row-nest-plan.md), which was fixed firs
 one thread. The [reader](../benchmarks/row_nest_evidence.py) replays them from the archives, and `--show` prints every comparison. A range covers
 the medians of all cells: three seeds, two link orders, two sessions.
 
-**Whole programs: speed of `pass` against each build.** Only `stock` and `pass` have the same bits by contract.
+**Whole programs.** The [driver](../benchmarks/row_nest.py) compares
+`pass` directly to `stock`. It records differing words from other
+builds in `baseline_other_words` and applies their initial XOR difference
+after timing. Equal harness hashes can therefore mean that another
+build repeated its own distinct output. The [program plan](../benchmarks/row-nest-plan.md)
+uses eight measured tokens of stories15M and checks the tokens and
+last logits during timing. This test does not measure a serving system.
 
 | Program | Target | `stock` | `ordered` | `gcc` | `-Ofast` |
 |---|---|---:|---:|---:|---:|

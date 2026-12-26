@@ -5,8 +5,10 @@ eight-bit activations. The integer sum in a block is exact in any order.
 Rounding starts when block sums are scaled and added in binary32, so that
 order has to be fixed.
 
-No archived timing exists for these kernels. The
-[Q8 and NVFP4 timing studies](../benchmarks/README.md) use other kernels.
+The [column comparison](q4-columns.md) times complete forward passes
+against a packed Q4×Q8 baseline. It does not isolate the leaves below.
+The [Q8 and NVFP4 timing studies](../benchmarks/README.md) use other
+kernels.
 
 ## What Lean proves about the arithmetic
 
@@ -18,6 +20,9 @@ Statements are in [`QuantDot.lean`](../AsIf/Optimizations/QuantDot.lean).
   weights.
 - `int4_int8_block32_bound`: a 32-element block with weights in [-8, 8] and
   activations in [-128, 128] has a dot product in [-32768, 32768].
+  Actual signed codes range from −8 to 7 and −128 to 127 respectively.
+  Taking both minima in all 32 positions reaches 32,768. A signed
+  16-bit accumulator would overflow.
 - `intDot_append`: the dot product of concatenated lists is the sum of the
   parts when the first parts have equal length. It is a statement about
   splitting, not about every reordering.
@@ -72,10 +77,14 @@ On the same CPU fixture a loop that dequantizes and accumulates in binary32
 differs on 1,001 of 1,024 rows, by up to 3,234 ULP. That is a difference
 between two summation orders. Neither is the exact real result.
 
-The JAX projection has one more hazard. On a CPU backend the plain
-expression was contracted into fused operations and differed in
-[794 rows](accelerators.md#physical-v5e-pilot). The TPU run did not show
-that contraction.
+The [JAX comparison](../tests/cross/q4_jax.py) tests separate and
+fused binary32 updates on the same arrays. On the [pinned CPU
+build](inference-audit.md#a-quantized-projection-can-acquire-a-floating-point-contraction)
+both the plain expression and a binary64 product converted back to
+binary32 differed from separate rounding in 794 of 1,024 rows.
+A barrier restored the expected words for this fixture. The
+[TPU run](accelerators.md#physical-v5e-pilot) matched separate rounding
+even without a barrier. The JAX versions also differ.
 
 Replay the CPU checks with `make llm-quantdot packed-gemm-vnni`, the byte
 checks with `make quantdot-text packed-gemm-vnni-text` and the Vulkan checks

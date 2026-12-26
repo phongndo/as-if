@@ -2,7 +2,7 @@
 
 Patches: [argsort](../benchmarks/numpy_argsort/argsort.patch),
 [sort of bytes](../benchmarks/numpy_argsort/bytesort.patch) ·
-Proofs: [argsort](../AsIf/Optimizations/StableArgsort.lean) and [its steps as written in C++](../AsIf/Optimizations/RadixArgsort.lean),
+Proofs: [argsort](../AsIf/Optimizations/StableArgsort.lean) and [the model with finite counters](../AsIf/Optimizations/RadixArgsort.lean),
 [sort of bytes](../AsIf/Optimizations/CountingSort.lean) ·
 [Tests](../tests/kernels/argsort.py) ·
 [Plan](../benchmarks/argsort-plan.md)
@@ -12,49 +12,60 @@ numpy.argsort(a, kind="stable")
 numpy.lexsort((b, a))
 ```
 
-A stable argsort lists the positions of the numbers in ascending order, and equal numbers in the
-order of their positions. Only one list fits that description. So every correct algorithm
-returns the same bytes, and NumPy is free to take the fastest one.
+**CLM-125c.** The Lean model returns the same index permutation as a stable
+sort by the full key, assuming a stable fallback. Equal keys keep the
+incoming order of indices. For `argsort` this is increasing index order.
+For a later key of `lexsort` it is the order from the preceding sort.
+These conditions determine one permutation, even for ties between signed
+zeros or between NaNs. The C++ implementation has separate tests.
 
-It takes timsort for all but `bool` and integers of 8 and 16 bits. That needs about `n log2 n` comparisons, and
+In the NumPy revision studied, stable argsort takes timsort for all but `bool` and integers of 8 and 16 bits. On random data that needs about `n log2 n` comparisons, and
 each of them reads two keys through the list of positions. Many library functions wait for it:
 `pandas.DataFrame.sort_values` with two keys, SciPy's `coo_array.sum_duplicates`,
 `numpy.unique(return_index=True)`, `scipy.stats.kendalltau` and scikit-learn's ranking metrics.
 
-The patch packs each number and its position into one 64-bit word and sorts the words by a few radix
-passes:
+The patch packs a key prefix and the position in the incoming list into
+one 64-bit word. Its passes have this structure.
 
 ```c
-word[i] = leading_bits(key(v[i]) - lowest) << pbits | i;      /* pbits: enough for a position */
-for (p = 0; p < passes; ++p)                                  /* 8 bits at a time, from the low end */
+for (i = 0; i < n; ++i)
+    word[i] = leading_bits(key(v[tosort[i]]) - lowest) << pbits | i;
+for (p = 0; p < passes; ++p) {                               /* 8 key bits at a time */
     for (i = 0; i < n; ++i)
-        next[start[p][digit(word[i], p)]++] = word[i];
+        next[start[p][digit(word[i] >> pbits, p)]++] = word[i];
+    swap(word, next);                                        /* after each pass */
+}
 ```
 
-One million numbers need 32 bits of the key and four passes. No pass reads the keys again. If two keys
-agree in all leading bits that fitted, the patch sorts that run of words again by the whole key.
+The low `pbits` encode the slot in `tosort`. At one million elements that is
+20 bits, leaving an initial sort of at most 32 key bits in at most four
+passes under the patch's policy. The passes read only the words. If some
+bits were omitted, the patch maps slots back to indices and sorts each run
+with the same prefix again by the whole key.
 
 **Exploratory only.** No accepted timing session supports a speed claim.
+The ratios below are historical screens without a retained session archive.
 The [plan](../benchmarks/argsort-plan.md) gives the comparisons and limits.
 The [slow cases](#what-gets-slower) remain relevant even when a faster case
 looks promising.
 
-**Nearly sorted arrays of 512 to 5,000 numbers get slower.** In NumPy the worst of them took 14% longer (0.88 of the speed, for 512 numbers
+**Some nearly sorted arrays of 512 to 5,000 numbers got slower.** In NumPy the worst of them took 14% longer (0.88 of the speed, for 512 numbers
 that go up and then down). In a small C library with the same code 5,000 numbers in 32 sorted parts took 1.4 times as long (0.70), and in 64 parts 1.2 times (0.83). One million numbers in sixteen sorted chunks gain nothing (0.99). The patch
-looks at the array twice before it leaves it to timsort, and the looks take that time.
+can inspect the input twice before falling back to timsort. The screen did
+not isolate the cost of these checks.
 
 ### What gets slower
 
-Sorted chunks put together are what many people use a stable sort for, and arrays of 512 to about 5,000
-numbers of this kind lose. So do others of that length that are nearly sorted. Timsort finds the sorted runs
-and merges them quickly. The patch needs time to see that it should leave the array to timsort. It rarely
-takes the radix passes by mistake: of all arrays that the plan lists for this class, for 2 of 600 with small shifts.
+The same screen found losses for concatenated sorted chunks. Timsort can
+merge the sorted runs. The patch first looks for runs and can miss them.
+In the reported screen it took the radix path for 2 of 600 arrays with
+small shifts.
 
-**Large arrays of sorted chunks can lose too, by the place of the code.** Timsort's merge has the same
+**Large arrays of sorted chunks also showed losses.** Timsort's merge had the same
 instructions with and without the patch. NumPy's own build puts it at byte 48 of a cache line without the
 patch and at byte 16 with it. With these places, arrays of sixteen sorted chunks got up to 10% slower. At
-100,000 numbers the place explains that loss. At one million it explains the loss of the first input, most
-of the second and little of the third:
+100,000 numbers the gap largely disappeared when both builds put the merge
+at the same offset. At one million a gap remained for some inputs.
 
 | Numbers | Input | Speed of the patch over NumPy, NumPy's own places | The same, merge at equal places |
 |---|---|---|---|
@@ -67,50 +78,52 @@ of the second and little of the third:
 
 The last column gives the lowest and the highest ratio at four places. At one million the same library took
 5% to 7% longer in some processes than in others, so single ratios say little there. The medians of the four
-places are 1.01, 0.98 and 0.96. This is a screen on one day and one machine, not an archived result. The
-archived sessions put the merge at the same place in both builds, once at byte 48 and once at byte 16. NumPy
+places are 1.01, 0.98 and 0.96. The [build script](../benchmarks/numpy_argsort/build.sh)
+and [plan](../benchmarks/argsort-plan.md#builds) specify paired layouts
+with the merge at the same place in both builds, once at byte 48 and once at byte 16. NumPy
 could give the merge a fixed place with one line, an alignment attribute of 64 bytes on that function (GCC
 and Clang). In the screen byte 0 was the best place of the four for the two inputs of 100,000 that had lost,
 but the worst for the other one, 6% behind byte 48. The patch does not contain that line.
 
-What a user can do: if the chunks do not overlap, put them together in the order of their first elements.
-Then the array is sorted, and `argsort` takes linear time with and without the patch. NumPy has no option
-that asks for timsort.
-
-Today NumPy takes a radix sort for the stable `argsort` and `lexsort` of `bool` and integers of 8 and 16
+At the tested revision NumPy takes a radix sort for the stable `argsort` and `lexsort` of `bool` and integers of 8 and 16
 bits, which gains nothing from such chunks. For all other types it takes timsort, which merges them. The
 patch changes only the numbers of 32 and 64 bits in the table below. The default `argsort` is another sort
 and does not merge.
 
 ## What stays with timsort
 
-- **Fewer than 512 elements.** With 300 random numbers radix would be 4.3x faster, in a small C library. We
-  do not take that, because arrays of that length made of two sorted halves would lose (0.92), and eleven
-  other shapes too.
-- **Input that is sorted already, reversed, almost sorted or made of a few sorted parts.** Timsort takes
-  linear time there. The patch first compares six pairs of neighbours over the whole length. If all are
+- **Fewer than 512 elements.** A small C library screen reported a ratio
+  of 4.3 for 300 random numbers and 0.92 for two sorted halves of the same
+  total length, with losses for eleven other shapes too.
+- **Input that looks sorted, reversed, almost sorted or made of a few sorted parts.** This is
+  a heuristic. The patch first compares six pairs of neighbours over the whole length. If all are
   in order, or all in reverse order, and the pairs follow each other with at most one exception, timsort
   gets the array at once. If not, 8 or 16 short stretches show whether neighbours mostly go one way. If
   they do, a sample of 32 to 512 elements shows whether the whole array does, but for the borders of its
-  parts, and then timsort gets the array too. A wrong guess costs time and does not change a result.
-- **No memory.** If the allocation fails, the call falls back to timsort, which needs less, and
-  not to an error.
-- **More than 2^32 elements**, because the counts have 32 bits.
+  parts, and then timsort gets the array too. In the model either route
+  gives the same result.
+- **No memory for the temporary words.** The patch returns the result of timsort,
+  which can itself fail.
+- **At least 2^32 elements**, because the counts have 32 bits. The patch
+  also falls back above `NPY_MAX_INTP / 16` to bound the allocation size.
 
 ## Sorting bytes
 
 `numpy.sort` of 8-bit integers has one possible result too, whether stable or not. NumPy has a radix sort for
 them since 2019, but only `kind="stable"` selects it. The default kind compares: the vector code of
 x86-simd-sort and Highway starts at 16 bits. A second patch counts how often each of the 256 values occurs
-and writes each one as often. It needs no memory besides the table of 256 counts, so it cannot fail.
+and writes each one as often. The loop uses a local table of 256 counts.
 
-- `sort` takes this way from 192 elements on, for `int8`, `uint8` and `bool`, in both directions. Shorter
+- The default `sort` takes this way from 192 elements on, for `int8`, `uint8` and `bool`, in both directions
+  after the existing vector dispatch declines the call. The patch's tests order
+  noncanonical `bool` bytes by their raw unsigned value. Shorter
   arrays that are sorted already are faster with comparisons.
 - The default `argsort` does not change. It may put equal bytes in any order, and the order that it gives
   today would change.
-- Not included: `partition`, on which `median` and `percentile` wait. Counting would make them faster (20x for
-  the median of 100,000 random bytes in a small test, 2.9x for smooth ones), but `partition` returns its two
-  parts, and their inner order would change.
+- The patch excludes `partition`, used by `median` and `percentile`.
+  An exploratory test of counting for the median reported factors of 20
+  for 100,000 random bytes and 2.9 for smooth ones. Sorting would change
+  the order within the two parts returned by `partition`.
 
 ## Which types change
 
@@ -120,21 +133,23 @@ and writes each one as often. It needs no memory besides the table of 256 counts
 | `bool`, `int8`, `uint8`, `int16`, `uint16` | Not changed. NumPy has a radix sort for them | Not changed, radix |
 | `float16`, `longdouble`, complex, strings, objects | Not changed, timsort | Not changed, timsort |
 
-Where `longdouble` has 8 bytes, as on macOS with Arm and on Windows, it is the same type as `float64` and takes the same way.
+The `longdouble` row assumes more than eight bytes. When it uses the
+eight-byte binary64 representation, the patch selects the same route as
+`float64`.
 
 The order is NumPy's own. All NaNs are equal and come last, whatever their sign and payload. -0 and +0 are
 equal. NaT comes last. All three also hold for `descending=True`.
 
-**Memory.** For one million `float64` the peak of a call grows from 12 to 16 bytes for each element, the
-result included, and that of `lexsort` from 12 to 24. If one key is far away from all others, the first
-round separates only that one, and the second round runs while the first still holds its words. Then the peak is 32,
-and 40 in `lexsort` if that number is in a later key.
-
-The patch asks `malloc` for one block of 8 bytes for each element, and of 16 if it needs a second round or a
-second key. We do not choose its address. With glibc's defaults the first block of 128 KiB or more begins 16
-bytes into a page, like every other array of that size. After it was freed, blocks up to that size come from
-the heap, at any multiple of 16. In a test, the distance between the input and the result, modulo 4,096
-bytes, moved the time of stock NumPy by 0 to 3%, and the ratio of the two builds hardly.
+**Memory.** In the [patch](../benchmarks/numpy_argsort/argsort.patch),
+`PyMem_RawMalloc` requests 8 bytes per element if the indices are still
+in identity order and have eight bytes each. Then the result buffer
+holds one of the two word arrays. Otherwise it requests 16 bytes per
+element. Counting an eight-byte result, the top-level storage is thus 16
+or 24 bytes per element on this path, before allocator overhead, count
+tables and input copies. For a single distant outlier almost all keys can
+need a second sort while the first allocation remains live. With another
+16 bytes per remaining element those totals approach 32 or 40. This
+example gives no general peak bound for nested repairs.
 
 **New memory costs time.** A program that sorts once gets its memory from the system, page by page, and the
 patch needs more of it than timsort. The [plan](../benchmarks/argsort-plan.md) separates memory reuse from calls
@@ -142,8 +157,10 @@ in processes that give memory back after each call. There is no accepted compari
 
 ## On Arm, a screen
 
-One run on an Apple M5 Pro on 2026-12-23, three inputs for each call, eight pairs, not archived. The same 32,010 random
-answers as on x86-64 are equal to those of stock NumPy, and NumPy's own sort tests pass.
+One run on an Apple M5 Pro on 2026-12-23 used three inputs for each call and
+eight pairs. The account reports 32,010 matching answers and passing NumPy
+sort tests. No log survives here, and the current driver has a different
+default count.
 
 | Call | Speed of the patch over NumPy |
 |---|---|
@@ -156,12 +173,13 @@ answers as on x86-64 are equal to those of stock NumPy, and NumPy's own sort tes
 | `organ`, `tail`, `shuffled` and `parts` with 512 to 5,000 | 0.90 to 0.95 |
 | Two sorted halves of 100,000 | 0.90 to 0.92 |
 
-**Sorted rows lose there and hardly on x86-64.** This processor finds a sorted row of 512 in about 0.27 microseconds, and the
+**Sorted rows lost in this screen.** Sorting a row of 512 reportedly took about 0.27 microseconds, and the
 patch adds 0.04. We did not look into the two halves. The place of the merge may explain them, as above.
 
-**This screen found a mistake.** The first version left out `longdouble` by comparing C types. On macOS and Windows that is
-`double`, so `float64` stayed with timsort and gained nothing, with correct results and passing tests. Now only the size
-decides. The code for Linux on x86-64 did not change by a byte. Windows was not tested.
+**This screen found a mistake.** The first version excluded `longdouble` by
+comparing C types. Where it aliases `double` this also excluded `float64`.
+Matching results alone could not detect the unintended fallback. The patch
+now checks type category and size. Windows was not tested.
 
 ## What is proved
 
@@ -170,35 +188,58 @@ decides. The code for Linux on x86-64 did not change by a byte. Windows was not 
 - `pass_stable`: one radix pass sorts by its digit and keeps the order of equal ones.
 - `passes_stable`: passes from the low digit up sort by all digits together.
 - `repair`: sorting each run of equal leading bits by the whole key gives the stable order by the whole key.
-- `radix_eq`: the passes and the repair together return the list that a stable sort by the key returns.
-- `floatKey_lt`, `dateKey_lt`: the key of a float or a date has the order of NumPy's comparison, for every
-  bit pattern and both directions.
+- `radix_eq` assumes distinct incoming indices, a positive radix and enough
+  digits, a partition that keeps equal prefixes together and a stable
+  full-key sort within each part. Then the resulting list equals a stable
+  sort by the key.
+- `floatKey_lt` and `dateKey_lt` equate key order to the modeled comparison
+  for float words and sign-adjusted 64-bit date words in both directions.
+  `RadixArgsort.intKey_lt` and `dateWord_lt` start from integer and date
+  words before the sign adjustment.
 - `unstable_pass_differs`, `without_repair_differs`: two planted defects give another list.
 
-[`RadixArgsort`](../AsIf/Optimizations/RadixArgsort.lean), from an independent audit, writes the steps of the C++ code: the words, the counters of 32 bits, the insertion sort and the recursion. `argsort_eq` shows
-that they return what a stable sort by the key returns, for positions in any order and any rule that leaves a list to timsort, which is taken as stable.
+[`RadixArgsort`](../AsIf/Optimizations/RadixArgsort.lean) models packed
+64-bit words, counts and scatter positions modulo 2^32, insertion sort
+for runs of up to 16 and recursion on longer runs. `argsort_eq` requires
+distinct indices in any order, keys bounded by a common `top < 2^64`
+and recursion fuel at least the input length. For any prior buffer contents
+and any fallback decision, it proves equality to stable merge sort. The
+model uses that sort for the fallback itself. It keeps the radix path below
+2^32 elements so the counters fit.
 
-[`CountingSort`](../AsIf/Optimizations/CountingSort.lean), for lists of bytes of any length: `counting_unique`
-shows that whatever sorts the list returns what the counting sort returns, and `byteKey_lt` that its order is
-that of signed or unsigned integers, up or down.
+Three examples show why the conditions matter. `without_repair_differs`
+keeps two keys with the same prefix in the wrong order. `insertLate_differs`
+reverses equal keys by changing the tie rule. `narrow_counter_differs`
+wraps a one-bit counter on two equal digits.
+
+[`CountingSort`](../AsIf/Optimizations/CountingSort.lean) proves in
+`counting_unique` that a sorted permutation agrees with counting sort
+for a bounded key with an inverse. `byteKey_lt` gives the signed or unsigned
+order, up or down.
 
 [`SortChain`](../AsIf/Optimizations/SortChain.lean) proves that a chain of stable sorts by single keys, which
-is what `lexsort` runs, is one stable sort by all keys.
+is what `lexsort` runs, is one stable sort by all keys for distinct incoming
+indices and a total preorder for each key.
 
-The proofs do not read the C++ code. They leave out memory, the width of the counters and the choice between
-radix passes and timsort.
+The proofs leave open whether the C++ implements the model, including
+allocation, aliasing when the implementation reuses the index buffer,
+temporary writes of 16 bytes in counting sort and the behavior of timsort.
+They give no bound on how often the dispatch heuristic chooses the faster sort.
 
 ## Correctness
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| Lean, [the method](../AsIf/Optimizations/StableArgsort.lean) and [its steps](../AsIf/Optimizations/RadixArgsort.lean) | The method, the keys and their order for every type, the 32-bit counters, the recursion and the insertion sort. Timsort is taken as stable | The C++ text |
-| `python3 -B tests/kernels/argsort.py keys` | The key in C++: all 2^32 words of `float32`, `int32` and `uint32`, and 40 million pairs of each 64-bit type, in both directions | Other pairs of 64-bit words |
-| `python3 -B tests/kernels/argsort.py` | 20,000 random calls on each build, each with `argsort`, `lexsort` and `unique`, and with `sort` for bytes, also in place, with a stride, and masked: 18 types, axes, strides, byte orders, unaligned data, NaN payloads, both zeros, NaT, sorted parts, outliers. Ten arrays of more than 2^20 elements | It is a sample, on one machine |
-| `python3 -B tests/kernels/argsort.py defects` | Thirteen defects planted in the C++ code must change an answer. An allocation that fails, radix passes from 32 elements on, radix passes for sorted input, and counting from one element on must not | |
+| Lean, [the method](../AsIf/Optimizations/StableArgsort.lean) and [its steps](../AsIf/Optimizations/RadixArgsort.lean) | Model of the key orders, counters, recursion and insertion sort under the hypotheses above | C++ and compiler |
+| `python3 -B tests/kernels/argsort.py keys` | [Adjacent comparisons](../tests/kernels/argsort_keys.cpp) over all 2^32 words of `float32`, `int32` and `uint32`. 40 million biased pairs per type and direction for `float64`, `int64`, `uint64` and `datetime64` | Assumes 64-bit `long`. No separate `timedelta64` pair sweep or exhaustive sorts |
+| `python3 -B tests/kernels/argsort.py` | 20,000 random cases per build by default and ten large cases. Compares digests of `argsort`, `lexsort`, the index and inverse from `unique` and byte sorts over varied layouts and values including NaNs, both zeros, NaT, sorted parts and outliers | Sample. Does not compare the values returned by `unique` |
+| `python3 -B tests/kernels/argsort.py defects` | Thirteen defects must differ from stock. Four changes including forced allocation failure must agree | A subprocess killed by a signal counts as a difference too |
 | NumPy's own tests | Its own cases, and new ones in the patch, which compare with a sort in Python | |
 
-These need a build of NumPy, so `make check` runs only the proof.
+These are checks supplied with the study. There is no retained execution
+record here for the full key sweep. `make numpy-argsort` needs a separate
+[NumPy build](../benchmarks/numpy_argsort/build.sh). Of these checks,
+`make check` runs only the proof.
 
 ## Prior art
 
@@ -227,8 +268,9 @@ in x86-simd-sort and Highway.
   NumPy up to 13% longer when the merge began at another place in a cache line. Any patch moves it by
   accident. [Above](#what-gets-slower) is what this patch did. Another compiler, or another change to the file, can
   turn it around.
-- The patch is for NumPy main at `5515fbb2`. It was tested on x86-64 with Linux and on Arm with macOS. The code
-  uses no vector instructions and assumes nothing about the byte order.
+- The patch is for NumPy main at `5515fbb2`. The study reports tests on
+  x86-64 with Linux and Arm with macOS. Neither establishes big-endian
+  coverage. The source uses no explicit vector intrinsics.
 - One thread, as in NumPy.
 - `sort(kind="stable")` could use the same passes without positions. We did not try it.
 - On x86 without AVX-512 the default sort of 16-bit integers compares too. The patches leave it as it is.

@@ -1,4 +1,4 @@
-# Sorting on XLA's GPU backend by radix, with the same words
+# Radix sorting on XLA's GPU backend
 
 [Patches](../benchmarks/xla_sorts) ·
 [Proof of the chain](../AsIf/Optimizations/SortChain.lean) ·
@@ -7,9 +7,9 @@
 [Evidence](../benchmarks/xla_sorts_evidence.py)
 
 ```python
-order = jnp.lexsort((minor, major))              # a sort by two keys
-table = jnp.sort(x, axis=0)                      # a sort along another dimension
-slope = jax.grad(lambda x: f(jnp.sort(x)))       # a sort that carries positions
+order = jnp.lexsort((minor, major))  # a sort by two keys
+table = jnp.sort(x, axis=0)  # a sort along another dimension
+slope = jax.grad(lambda x: f(jnp.sort(x)))  # a sort that carries positions
 ```
 
 XLA has two sorts for NVIDIA GPUs. NVIDIA's CUB sorts by radix, in a few passes over the data. The other one is a bitonic
@@ -18,14 +18,21 @@ along the last dimension. The three lines above miss that by one detail each, so
 
 **Question.** Can XLA take the radix sort there too and return the same words?
 
-**Result.** Yes, on a Tesla T4 in two sessions and on an L4 in one.
+**Result.** The tested stable sorts matched their expected output
+words. The [first T4 session](../benchmarks/evidence/xla-sorts-release-t4.tar.gz)
+compared JAX expressions on the release. The [second T4 session](../benchmarks/evidence/xla-sorts-main-t4.tar.gz)
+and the [L4 session](../benchmarks/evidence/xla-sorts-main-l4.tar.gz)
+compared HLO from main and from the changed passes. The two T4
+ratios therefore have different baselines. The archived patches
+still have [compilation and wrong-result cases](#limits).
 
 - **T4, 2^22 elements:** a sort by two i32 keys is 4.50 and 4.91 times as fast, the gradient of a sort 3.82 and 3.93 times, and a sort of 8 columns along
   `axis=0` 24.2 and 26.0 times.
 - **L4, 2^22 elements:** two i32 keys are 4.12 times as fast and the gradient 3.19 times. The patch leaves 8 columns alone there, because XLA's own table for
   that card asks for 25 or more. With 25 or 64 columns of 2^18, or 25 columns of 2^20, an i32 sort along `axis=0` was 27.8 to 92.9 times as fast.
-- **A user gets the same today by writing the transpose, so the claim is about the default.** This holds for the other cases as well.
-  [What a user can write](#what-a-user-can-write-today) has the forms. On the L4 the transpose by hand also gains where the patch
+- Users can [transpose by hand or chain stable sorts](#what-a-user-can-write-today).
+  Packing both keys into one word can be faster still.
+  On the L4 the transpose by hand also gains where the patch
   [leaves a shape alone](#nvidia-l4-one-session).
 - **The L4 result is one session on one card, without confirmation.** Nothing that the patch changes was slower than main in it.
 - On the T4 one shape got slower, `2^18 x 2`. The patch declines it now.
@@ -61,7 +68,8 @@ anyway. The real pass acts for:
 
 ## Speed
 
-The ratio is the time of main over the time of the changed form, medians. Main uses the network in every case but the rows. There it
+Each ratio divides the median baseline time by the median candidate
+time. Main uses the network in every case but the rows. There it
 sorts single numbers by radix. The changed form sorts whole rows, by radix from 2^22 elements on and on the network below. An empty cell was not run.
 
 The limits for the sessions with XLA main were set before them: under 2 at 2^22 elements, or under 1.5 for the gradient, a case would have
@@ -257,7 +265,10 @@ twice that before it is declined.
 
 ## Correctness
 
-**Proved** in [Lean](../AsIf/Optimizations/SortChain.lean). A list has exactly one stable sort (`StableSort.unique`). A chain of stable sorts,
+The [proof](../AsIf/Optimizations/SortChain.lean) starts from distinct
+row identities and requires each key order to be transitive and total.
+Many rows may share the same key. The stable result is unique
+(`StableSort.unique`). A chain of stable sorts,
 the last key first, equals the stable sort by all keys, for any number of keys (`chain_eq_lexsort`, and `lexsort_eq_chain` for
 permutations). With the keys in the other order it is false (`wrong_order_differs`). The transpose holds by definition
 (`sortFirst_eq`), so that theorem adds nothing about XLA.
@@ -285,8 +296,12 @@ so the check makes them again with the final passes:
 
 - **Inputs.** Few different values, so that most keys are equal, up to 2^24 elements. Floats have NaN and both zeros. The one input for each
   shape is a sample.
-- **On the cards.** Every arm of the three sessions gave the words that NumPy computed in advance: the known order for sorts, and one tree of additions
-  for rows. Only the rows of the release and of main are free, because their order is their own.
+- **On the cards.** The [reader](../benchmarks/xla_sorts_evidence.py)
+  compares output hashes to the expected sort order or addition tree
+  only for arms with a specified order. For example, at 2^22 elements
+  the release scatter output hash starts with `db7f340c706222`. The
+  stable row version starts with `7f60da16173381`. Main happened to
+  match the latter on both cards.
 - **Zeros and NaN.** Each key keeps its own comparison, with JAX's rules: -0 equals +0, all NaN are equal and last.
 - **Rows keep the words of the form with a stable sort**, one number at a time. They do **not** keep those of release 0.12.2, whose
   sort moves equal keys in an order that nothing defines. XLA main sorts without asking for stability too. The patch asks for it.

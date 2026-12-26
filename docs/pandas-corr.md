@@ -17,13 +17,17 @@ sxx += (x - mx) * dx;  syy += (y - my) * dy;  sxy += (x - mx) * dy;
 Each of the five values depends on itself one row earlier, so a CPU cannot start the next
 row early, and a compiler may not reorder the sums. But the pairs do not depend on each
 other. The new functions run many pairs side by side. Each pair keeps its operations and
-the order of its rows, so every word of the result stays the same, NaN bits included.
+the order of its rows. On the tested build the sampled outputs agreed
+even on NaN bits. Matching operation order alone cannot guarantee
+that another compiler will fuse the same products.
 
 **Status: measured in two sessions.** `corr()` of 100 columns and 2,520 rows is 16 to 22 times as fast as in pandas 3.1.2 if all columns
 miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman of 100 columns and 252 rows with 1% missing is 35 to 42 times
 as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
-**It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson has 0.70 to 0.89 times
+**A selected shape loses.** The original sessions omitted tables with
+many columns populated only in the last rows, such as new stocks,
+standing before the full columns. Pearson has 0.70 to 0.89 times
 the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards, and two more sessions measured it. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried. In tables of 20,000 x 20 whose columns are nearly empty it gained nothing, and in some runs it lost a few percent.
 
 ## Three cases
@@ -61,7 +65,10 @@ do not show that: over 11 tables the second place is as fast as the first or ver
 
 ## What is proved
 
-For any rounding and with overflow:
+The order lemmas use common operations on each side. The [binary64
+result](../AsIf/Optimizations/SharedCorrWords.lean) for masked
+Pearson lanes requires nearest-even rounding, separate multiplication
+and addition, and a retained finite state. Nonfinite lanes fall back.
 
 - `run_eq_columns`: over the same rows the loop splits into one chain per column and one sum
   per pair.

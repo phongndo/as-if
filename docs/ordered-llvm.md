@@ -56,8 +56,10 @@ Its key ingredient is [the bound in representation steps](../AsIf/Optimizations/
 for **any** two nonnegative trees on the same terms. Both the serial
 and speculative sum lie inside the tested interval. Rounding after
 division by the same positive count and narrowing preserve order there.
-The theorem covers signed input zeros, subnormals, infinities and
-overflowing squares. It excludes NaNs. On the tested machines a NaN
+The theorem assumes fewer than 2⁶⁴ inputs and covers signed input
+zeros, subnormals, infinities and overflowing squares. Its length
+bound differs from the narrower count gate for the fast path.
+It excludes NaNs. On the tested machines a NaN
 or infinity in the sum takes the original path. NaN tests compare
 class only.
 

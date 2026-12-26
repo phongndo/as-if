@@ -7,8 +7,15 @@ between continuations of the **same** answer. This is an adversarial
 numerical example with no measured effect on task quality.
 
 [Capture and replay](running.md#inkling-2-mini) ·
-[Full measurements and file commitments](../tests/inference/inkling/study.json) ·
+[Recorded summaries and file commitments](../tests/inference/inkling/study.json) ·
 [Reconstruction](../tests/inference/inkling/study.py)
+
+The tracked summary records the measured contrasts. Regenerating the
+full logits and serialized states needs the model and the Apple
+environment. `make inkling-portable` exercises [synthetic state
+controls](../tests/inference/inkling/test_state.py) and
+[observation checks](../tests/inference/inkling/test_observation.py)
+without running the original device experiment.
 
 ## What ran
 
@@ -161,6 +168,7 @@ Metal. Reading all 15 layer roles changed logits and outgoing states
 at both steps on both sides of the boundary. Even placing graph cuts
 without copying data reproduced this change. Among the singleton cuts
 only those at `ffn_moe_probs_biased` and `ffn_moe_argsort` did so.
+The tested CPU cuts preserved the observed outputs and states.
 The full-cut log loaded separate sort pipelines. The restricted log
 loaded `kernel_topk_moe_f32`. Pipeline loading alone cannot establish the
 instructions executed.

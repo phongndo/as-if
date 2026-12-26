@@ -33,7 +33,7 @@ with their separate scopes.
    [`nvb.tar.gz`](evidence/nvb.tar.gz) the first comparison of each group
    (`c_stock8` against `c_auto8`, hot) still drifts: both arms take about 30%
    less time at block 30 than at block 1. In its six series the median ratio
-   was 1.050–1.062 over the first ten blocks and 1.020–1.040 over the last
+   was 1.045–1.062 over the first ten blocks and 1.020–1.040 over the last
    ten. Inspect the series, not only its median.
 6. Pairing. Alternate the two arms in random order within each block and
    save the seed. Plan at least 30 blocks, three seeds and two link orders per
@@ -106,9 +106,9 @@ percentile interval from 10,000 block resamples.
 - A second session can fall outside that range. With identical machine code,
   [36 of 225 comparisons](../docs/retime.md) had disjoint ranges. Repeat a session
   before relying on a small gain.
-- Archives span 33 revisions and three cores (CPUs 11, 14 and 15) of one Ryzen
-  9 9950X. Compare within a study. Do not multiply or rank ratios from
-  different studies.
+- Check the revision, CPU and thread placement in each [archive](evidence).
+  A single pinned CPU and a team of workers have different scheduling costs.
+  Compare within a study. Do not multiply or rank ratios from different studies.
 - The result covers the tested CPU, inputs, compiler and link orders.
 
 ## Host activity
@@ -152,8 +152,12 @@ that the binaries ran or that a time is genuine.
 
 `python3 -BO benchmarks/archives.py` compares every file under
 `benchmarks/evidence/` with [the inventory](archives.sha256). Changes to it and
-to `tools/evidence.sha256` need review with the study. Inspect a proposed
-change with
+to the [reader inventory](../tools/evidence.sha256) need review with the
+study. A reader line gives the SHA-256 of its complete stdout, its exact
+command and optionally the IDs it checks. Two spaces separate fields.
+`python3 -BO tools/claims.py --replay 008d` runs the matching commands
+after checking the review and archive inventories. Inspect a proposed
+change to the archive inventory with
 
 ```sh
 python3 -BO benchmarks/archives.py --list | diff -u benchmarks/archives.sha256 -

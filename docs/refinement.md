@@ -7,6 +7,11 @@ and poison. A rewrite that reads an input twice can then return a value that
 the original could not. This page asks [Alive2](https://github.com/AliveToolkit/alive2)
 whether the output of a pass refines the original.
 
+For an example where each defined comparison is correct but the loop
+can still return an impossible bit, see [choice sharing](choice-sharing.md).
+That model asks which observations need one source witness. The solver
+experiments here concern the concrete IR at the listed constants.
+
 No query refuted a fold. At the listed constants:
 
 * **`as-if` and `as-if-cuts`** are proved as a whole in binary16, BF16, binary32 and

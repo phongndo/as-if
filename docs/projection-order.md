@@ -94,6 +94,12 @@ suffice to explain the differences without invoking changes to the
 weights, data types or nonlinearities. The data do not uniquely
 determine a program.
 
+The tracked device log identifies the captured arrays by digest.
+Repeating this all-row check needs the BF16 weights and saved query
+vectors. `make reduction-order` exercises the [synthetic probe
+suite](../tests/cross/trees.py). It cannot regenerate those model
+outputs from the log.
+
 ## How many sparse tests does a fixed tree need?
 
 Consider an unknown full rooted binary tree on a **known** set of `n`
@@ -160,9 +166,10 @@ four labels attain the bound for every tree, the joint minimum for active
 labels, and the numerical probes with one-bit answers. None of these was
 found elsewhere. Priority is unresolved.
 
-[Steel (1992)](https://www.math.canterbury.ac.nz/~m.steel/Non_UC/files/research/complexity.pdf)
-is cited for the `n−2` size of minimal defining sets of rooted triples. The
-paper could not be retrieved for checking, so its Theorem 3 is unverified.
+[Steel (1992), corollary to Theorem 3, p. 111](https://www.math.canterbury.ac.nz/~m.steel/Non_UC/files/research/complexity.pdf#page=21)
+shows that a set of rooted triples defining a rooted binary phylogenetic
+tree contains a defining subset of size `n−2`. The four-label budget here
+requires a separate argument about which restrictions can be grouped.
 [FPRev](https://www.usenix.org/system/files/atc25-xie.pdf) reconstructs
 unknown reduction orders via floating-point probes, including work
 on multiway operators. Here the proposed binary tree is supplied and only
@@ -172,7 +179,7 @@ its identity is checked.
 
 The [physical T4 experiment](../tests/colab/sparse.cu) at `bbcf04ef`
 used cuBLAS 130101, default math mode, with both shapes above.
-The [retained outputs](../benchmarks/evidence/cubic/) matched every
+The [retained outputs](../benchmarks/evidence/cubic/asif-scores.00) matched every
 one of the 7,748,736 predicted score words across three matrices.
 The minimal midpoint and off-midpoint examples both split as predicted.
 The final matrix changed the unique winner from row zero to row one
@@ -184,5 +191,7 @@ A runtime might use these tests to rule out a proposed common reduction
 order before specializing a kernel. Passing the probes alone cannot
 license a batch-dependent substitution. Showing that every row uses
 the same read-once binary tree is an independent obligation. The
-[device replay](../benchmarks/cubic.py) checks even nonwinning scores,
-the two matrix offsets and the complete decision matrix.
+[offline replay](../benchmarks/cubic.py) checks the
+[device log](../benchmarks/evidence/cubic/t4.txt), even the nonwinning
+scores, both matrix offsets and all 17 winner records for the decision
+matrix. `make evidence-math` exercises that reader without a GPU.

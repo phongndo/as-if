@@ -1,11 +1,13 @@
 # Exact non-maximum suppression on the CPU
 
-On the three captured images, the [paired measurements](nms-results.md)
-show a 13.54–13.96× improvement for the six NMS calls in each image
-and less than 0.1% in median speedup for Faster R-CNN as a whole. The
-torchvision operator is scalar. Scanning with vectors gives 6.74–7.27× of the
-gain and skipping the sort 1.57–1.70×. The new threshold arithmetic gives
-[1.33–1.35×](nms-results.md#what-accounts-for-the-speedup).
+On three captured images the [forward scan](nms-results.md) ran
+13.54–13.96× as fast as scalar torchvision for the six NMS calls.
+The reverse scan ran faster still. Separate pairings gave 6.74–7.27×
+for changing the layout and vectorizing, 1.57–1.70× for skipping
+the sort and [1.33–1.35×](nms-results.md#what-accounts-for-the-speedup)
+for the threshold arithmetic. These ratios have different controls and
+do not multiply. Against the installed wheel, the same images showed
+no practical gain for Faster R-CNN as a whole.
 
 An IoU threshold is a runtime double in torchvision. The CPU operator
 divides in the boxes' precision and only **then** promotes the result.
@@ -35,7 +37,9 @@ hit predicate. NaN inputs can make operand order significant.
 
 `correct` changes the flag layout from original ID to score position.
 It proves equality of **the whole ordered list**, for every input
-length and every positive mask width. The packed loop ORs a full mask
+length and every positive mask width. The packed and scalar hit tests
+must agree for each pair of positions `a < b < n` in the supplied order.
+There is no such premise for the diagonal or padding. The packed loop ORs a full mask
 per group, beginning with the group containing the anchor. It may
 compare already dead entries, earlier positions, the anchor itself
 and padding in the final group. The proof identifies the future bits

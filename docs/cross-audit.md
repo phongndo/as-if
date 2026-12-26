@@ -5,13 +5,13 @@ hypotheses. Those theorems fix one order of operations. They do not make
 arbitrary calls to the three leaves interchangeable. NaN bits can differ, and
 a RISC-V call may process fewer elements than another valid implementation.
 
-The [probes](../tests/cross) run the original assembly. The recorded words are
+The [word probe](../tests/cross/dot2.c) runs the original assembly. The recorded words are
 for a [Ryzen 9950X](../tests/cross/zen5.words), an
 [Apple M5 Pro](../tests/cross/m5.words) and
 [emulated RV64GCV](../tests/cross/rvv.words). See the
 [run guide](running.md#cross-cpu-probes). No physical RISC-V result exists.
-A broader QEMU test [compares every Arm and RISC-V leaf with scalar C](multi-arch.md#execution-under-qemu),
-but it compares NaNs by class and would not show the differences below.
+A broader QEMU test [compares 41 entry points per target with scalar C](multi-arch.md#execution-under-qemu).
+It compares NaNs by class, so the differing NaN words below can pass.
 [TwoSum](addition-errors.md) has a related counterexample with finite inputs.
 
 ## Which bits agree in a compensated dot?
@@ -89,5 +89,15 @@ any choice within the architectural bounds.
 - `squares_difference` proves the 128-bit row of the table: for a request of
   5, two legal lengths leave different words in the fourth lane.
 
-The other leaves have no theorem for the shorter lengths. The QEMU test runs
-all of them under both policies.
+There is a second route for functions that return two words per lane.
+[`PairExecution.lift`](../AsIf/Optimizations/PairExecution.lean) uses
+`capacity` with disjoint output ranges for the chosen length. The `rvv`
+theorems for [TwoSum](../AsIf/Optimizations/TwoSumExecution.lean) and
+[TwoProd](../AsIf/Optimizations/TwoProdExecution.lean) use it to cover
+every legal length. Neither function reports the length it selected.
+
+Do not infer this extension for other leaves from the emulator. The QEMU
+suite runs the original code under both policies. Its [norm probe](../tests/cross/leaves.c)
+checks the masks up to the returned length. A different positive length
+with internally consistent masks could pass that comparison. The separate
+`vl.c` experiment checks lengths and stores for the first RMSNorm pass.

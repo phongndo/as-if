@@ -2,19 +2,49 @@
 
 [Claim register](claim-register.md) · [Research guide](README.md) · [What a passing check establishes](verification-tiers.md)
 
-Small inputs that refute a natural but false statement, and checks that once
-passed without doing their work. The original failures were found by reviewing
-revision `75a79f76`. Words are hexadecimal encodings.
+These examples test a natural shortcut or the detector used to justify
+it. The original arithmetic review covered revision `75a79f76`. The
+[review starting at `08753d34`](claim-register.md) added the cube and
+binary64 cancellation examples. The [coverage index](claim-coverage.md)
+gives a separate challenge for each current claim. Words are hexadecimal
+encodings.
+
+## A caller can observe a failure
+
+Run `python3 -BO tests/observations/sharing.py`. Its
+[call tests](../tests/observations/sharing.py) compare every pair of
+relations on one-bit inputs with one-bit source returns and an optional
+target failure. A pooled check accepts negation in place of identity.
+Discarding failures accepts a call that can abort instead of returning.
+An empty set of executions satisfies inclusion vacuously. The
+[method](methodology.md) gives the additional obligations and an
+example where the machine contract allows aborts.
+
+## What a correct winner can hide
+
+| Tempting conclusion | How to disprove it | Check |
+| --- | --- | --- |
+| The two largest logits and the peak probability determine the winning index | Change only a third, losing logit. One rounded sum changes by one step, and division introduces a tie | [Three-class example](softmax-index.md) |
+| A peak of exactly +1 makes it safe to omit normalization | Use its predecessor and a third value eight words below one. The spacing below −1 is different | [Peak boundaries](../tests/observations/softmax_guard.py) |
+| Keeping a single candidate position suffices with a known subtotal | Continue a prefix with either of two common suffixes. One asks for the first wide hit and one the first narrow hit | [Prefix lower bound](../AsIf/Optimizations/SoftmaxLower.lean) |
+| A matching winning token and cache validate a table of logits | Substitute a gate-only calculation for the all-batched calculation. The output IDs and caches agree but several reported score words change | [Readout records](../tests/inference/softmax_records.py) |
+| A correct answer establishes that the assumed score intervals were valid | Fit intervals on unedited final scores and apply them to the edited rows. Check the whole vector for containment | [Archived score checks](../tests/inference/head_query_records.py) |
 
 ## Arithmetic
 
-All rows use nearest-even rounding with gradual underflow. Each was recomputed
-on 2026-12-21 from the definition of rounding, with exact integers and none
-of the repository's code.
+Run `python3 -BO tests/observations/counterexamples.py` from the repository
+root. The [standalone replay](../tests/observations/counterexamples.py)
+derives both columns from exact rationals and checks the printed inputs
+and outputs. It rounds a square root by squaring the midpoint. The
+arithmetic uses gradual underflow and nearest-even rounding except for
+the [upward FMA in the reciprocal iteration](staged-root.md). This checks
+each proposed shortcut independently of the C and Lean implementations.
 
-| False statement | Input | It gives | Correct |
+| False statement | Input | Competing calculation | Reference |
 |---|---|---|---|
 | Rounding twice equals rounding once in a BF16 FMA ([study](odd.md)) | `3fc0 × 3f83 + 1780` | `3fc4` | `3fc5` |
+| Two binary32 multiplies always give correctly rounded `powf(x, 3)` ([study](math64-lean.md)) | `x = 3f80049f` | `3f800ddd` | `3f800dde` |
+| A binary64 multiply followed by an add always gives the result of `fma` ([study](math64-lean.md)) | (1 + 2⁻⁵²) × (1 − 2⁻⁵²) − 1 | `0000000000000000` | `b970000000000000` |
 | `RN(√x) < y` equals `x < RN(y²)` ([study](root.md)) | `x = 40100001`, `y = 3fc00001` | true | false |
 | `RN(1/RN(√x))` equals `RN(1/√x)` ([study](rsqrt-cr.md)) | `x = 3f800001` | `3f800000` | `3f7fffff` |
 | Widening the squares to binary64 gives the rounded norm ([study](hypot-audit.md)) | `4b100bfd`, `454007fe` | `4b100bfe` | `4b100bfd` |
@@ -25,12 +55,27 @@ of the repository's code.
 | The order of a widened sum of squares does not change the narrowed mean ([study](ordered-mean.md)) | `3f800000`, `3a5b6186`, `323504f4`, first term moved last | `3eaaaab2` | `3eaaaab3` |
 | `E[x²] − E[x]²` is a safe variance ([study](layernorm.md)) | 4096 and 4097 | 0 | 1/4 |
 | Two libraries that agree on every quantized byte agree on the dot ([study](inkling-dot.md)) | products 341376, 2⁻¹⁰ and −341376 in lanes 0, 16 and 32 | Arm order `00000000` | x86 order `3a800000` |
+| Finite binary32 pixels keep the rolling mean in finite binary32 range ([study](ndimage-lines.md)) | size 5, reflect, 11q, 27q, M, M, M | `47efffffe0000002` | `47efffffe0000000` |
 
-In the FMA, sum and variance rows, "correct" means the serial or exact result
-that the program was asked to preserve. In the last row neither order is
-privileged.
+In the last row, q = 2⁷² and M is the largest finite binary32 number.
+Reflection makes the last exact window five copies of M. The rolling
+algorithm rounds the incoming-minus-outgoing difference and the update
+separately in binary64. Its last quotient exceeds M by two binary64
+steps. Both entries in that row are **before** conversion to binary32.
+Preserving the rolling order and proving a bound on its result are
+different obligations.
 
-Two more failures need a larger setting:
+For `powf`, the exact cube lies above the midpoint between the two words.
+Rounding the square first moves the final product below it. For `fma`,
+the exact product is 1 − 2⁻¹⁰⁴. Rounding it to 1 before adding −1 gives
++0. Fusing the operations preserves the exact difference −2⁻¹⁰⁴.
+
+In the root comparison the competing calculation squares the threshold.
+The inverse-root row takes a single rounding of the real reciprocal root
+as its reference. Code whose contract requires the staged result must
+preserve the other column. In the final row neither order is privileged.
+
+The next two studies test an error bound and count how often a shortcut fails.
 
 - An endpoint test for a parallel sum can accept a wrong answer when the
   radius is rounded first and the result overflows

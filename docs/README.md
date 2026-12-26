@@ -1,14 +1,24 @@
 # Research guide
 
-Start with [one bit that a tensor runtime can lose](bf16.md). It shows a
-contract, a proof, the machine code and an exhaustive run on one small
-example. Then look up any result in the [claim register](claim-register.md),
-which gives its status, its limits and the command that checks it.
+Start with [what information determines the answer](methodology.md).
+An optimization changes how much a program computes or retains. The
+contract says which changes the caller can detect.
 
-Each study states its own assumptions. A result about one kernel does not
-extend to a whole model.
+| Question | Study | How to challenge the claim |
+| --- | --- | --- |
+| What must a producer retain? | [BF16 side information](bfone-message.md) | Merge two messages and demand the right word for both inputs |
+| When is a fallback necessary? | [Deciding a predicate on a serial mean](observed-mean.md) | Find an interval whose endpoints agree but whose interior disagrees |
+| Which uses must agree? | [Choice sharing](choice-sharing.md) | Change one dynamic choice and try to produce a bit the original loop could never return |
+| When does the peak suffice? | [Argmax after softmax](softmax-index.md) | Hold the maximum logit and its first position fixed, then change the first maximum of the probabilities |
+| Which exact values must be read? | [Index search](index-search.md) | Change two scores together or force an extra probe |
+| What if rows have different costs? | [Weighted index search](weighted-index.md) | Charge the most expensive price for a needless probe |
+| What if the price is revealed after payment? | [Price feedback](price-feedback.md) | Insert another price between two menu entries and test the stopping rule |
+| What if we know a distribution? | [Expected query cost](index-distributions.md) | Keep the intervals and correlate the replies |
+| Which model assumptions survive on a device? | [Metal softmax](softmax-metal.md) | Move a boundary by one binary32 step and check every tied lane |
+| Does the contract reach a real machine? | [BF16 conversion](bf16.md) | Test a subnormal and inspect which function ran |
 
-For independent review, start with [three research questions](research.md).
+The [worked reviews](research.md) connect the method to compiled
+libraries, ordered sums and application measurements.
 The proposed changes for [LLVM](upstream/ordered-reduction.md),
 [SciPy](upstream/ndimage-lines.md) and [llama.cpp](upstream/gguf-iq.md)
 include the remaining tests for each recipient.
@@ -18,7 +28,7 @@ include the remaining tests for each recipient.
 | Page | Contents |
 |---|---|
 | [Coverage by claim](claim-coverage.md) | What the proof covers, what ran, what was timed and how to challenge it |
-| [Claim register](claim-register.md) | Every claim with its status, limits and replay command; negative results; prior art |
+| [Claim register](claim-register.md) | Statements, limits, replay commands, negative results and prior work |
 | [Counterexamples](review.md) | Small inputs and weak tests that refuted earlier claims |
 | [Verification scope](../VERIFICATION.md) | What a proof, a sweep and a hardware run each establish |
 | [Run the checks](running.md) | Commands by topic |
@@ -100,7 +110,7 @@ include the remaining tests for each recipient.
 | [Stable argsort in NumPy](stable-argsort.md) | A stable order is unique. So how fast can another algorithm find it, and what does that do for pandas, SciPy and scikit-learn? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
 | [Correlation in pandas](pandas-corr.md) | Can `DataFrame.corr` share work between pairs of columns and return the same bits? |
-| [Blocks of rows in LightGBM](lightgbm-predict.md) | Can `predict` take many rows through a tree together, without branches, and return the same bits? Yes, but the patch failed its confirming run twice |
+| [Blocks of rows in LightGBM](lightgbm-predict.md) | Why sampled agreement missed a signed counter overflow and the patch failed confirmation |
 | [Dates that are not ISO in pandas](pandas-dates.md) | Can `to_datetime(format=...)` read such strings without a regular expression and return the same results? |
 | [Dates as text in pandas](pandas-strftime.md) | Can `dt.strftime` with names of months and days format each day once and return the same texts? |
 | [Ranking metrics in scikit-learn](sklearn-ranking.md) | Can the ranking metrics work on blocks of rows and return the same bits? |
@@ -109,7 +119,7 @@ include the remaining tests for each recipient.
 | [Lines side by side in SciPy](ndimage-lines.md) | Can the 1-D filters of `scipy.ndimage` take 16 lines at a time and return the same bits on x86-64, apart from which of two NaNs survives? |
 | [Images packed into bits in SciPy](morphology-bits.md) | How much faster are the binary functions of `scipy.ndimage`, such as erosion and filling holes, on 64 elements at a time, with the same bytes as the result? |
 | [Output pixels side by side in SciPy](ndimage-zoom.md) | Can `zoom`, `rotate` and `map_coordinates` of `scipy.ndimage` compute several output pixels at a time and return the same bits? |
-| [Boolean distances in SciPy](boolean-distances.md) | Can `pdist` and `cdist` count rows of zeros and ones 64 columns at a time and return the same bytes? Yes in every comparison, but the patch failed its confirming run twice, because tiny calls got slower |
+| [Boolean distances in SciPy](boolean-distances.md) | Which value and error outcomes agree, and why small tables defeated the performance claim |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors, number for number? |

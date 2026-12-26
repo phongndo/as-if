@@ -2,9 +2,11 @@
 
 A packed [Inkling expert dot](inkling-dot.md) decodes nibbles with
 a repeated table. On Zen 5, an opt-in compiler pass can remove each mask and
-replace its shuffle by a full-width byte permute. The gain over stock Clang
-is about 1.02–1.04× on reused weights after warm-up and at most 1.007× on
-streams. It matches handwritten intrinsics. Other CPUs are untested.
+replace its shuffle by a full-width byte permute. On reused gate/up
+weights in the eight-lane order the stock Clang to plugin time ratio
+was 1.038–1.052×. Both arms were still speeding up. Streaming the same
+projection gave 1.004–1.007×. The plugin showed no advantage over
+handwritten intrinsics. Other CPUs are untested.
 
 The replacement itself is known. A [Stack Overflow answer](https://stackoverflow.com/a/53823757)
 notes that VPERMB ignores the high bits of the selector while PSHUFB zeroes
@@ -79,7 +81,9 @@ The [plan](../benchmarks/byte-plan.md) and
 [driver](../benchmarks/nv_byte.py) were frozen at `0a7d70dc`.
 The [same CPU setup and raw output contracts](inkling-dot.md#what-was-faster)
 apply. Both sides use the same packed weight records, 16 rows per
-tile and per-call activation preparation. Packing is excluded.
+tile and per-call activation preparation. “Eight” and “four” below
+name the [accumulation orders](inkling-dot.md#arithmetic-contract),
+with eight or four accumulators per output. Packing is excluded.
 A stream reads 64 separately backed copies of one matrix. These
 are kernel costs on the 9950X, independent of model routing.
 
@@ -111,8 +115,10 @@ separate bootstrap intervals. Only the first row is primary.
 The primary times were 38.29–40.03 µs versus 36.43–38.22 µs.
 **Both arms were still speeding up.** Each fell from about 47 to 33 µs over
 the 30 blocks. The ratio was 1.045–1.062 in the first ten blocks and
-1.020–1.040 in the last ten. The later figure is the better estimate. The
-cause of the drift is unresolved. The plugin itself took 32.28–32.83 µs in
+1.020–1.040 in the last ten. No stable interval was established.
+The [first](../benchmarks/evidence/nvb.tar.gz) and
+[reversed](../benchmarks/evidence/nvb-alt.tar.gz) layouts leave the
+cause of the drift unresolved. The plugin itself took 32.28–32.83 µs in
 the separate identical-code control.
 Four of 180 primary blocks lost. After calibration, 222 of the 360
 primary arm times and 430 of 8,640 overall were below the 0.5 ms target

@@ -1,7 +1,11 @@
 # Two missed rounding boundaries in binary32 exp2
 
-**Refuted** for CLM-025's inherited claim of zero errors in `exp2f`.
-Both results were independently found by a directed enclosure scan on z.
+The [inherited zero-error claim](math-audit.md#clm-025-correct-rounding-on-the-inherited-scalar-implementation)
+fails on two inputs. At both, the implementation and its binary64 reference
+agreed on the **wrong** binary32 word under round-to-nearest, ties to even.
+A [directed enclosure scan](../tests/oracle/evidence/exp2f-961119af.txt.gz)
+on z exposed the errors. The corrected implementation is covered separately
+by CLM-025a and CLM-025h in the [register](claim-register.md).
 Both inputs were already known in [CORE-MATH](https://core-math.gitlabpages.inria.fr/).
 The locally available [exp2f source, revision df4d068f](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/exp2/exp2f.c#L122)
 handles them explicitly. This is a counterexample to this project's validation
@@ -14,22 +18,25 @@ method. No priority is claimed for the inputs.
 
 For both inputs the exact result is just above a binary32 midpoint.
 Each binary64 result **is** the midpoint. The lower neighbor has an even
-significand. The inherited [test](../tests/kernels/math_core_cr.c)
+significand. At `75a79f76` the [test](../tests/kernels/math_core_cr.c)
 used `(float)exp2((double)x)`. Even a correctly rounded binary64 library
 will select the wrong neighbor via this route. The candidate itself uses
 two binary32 words. Before scaling, `asif_exp2_df_core` returned
 `(0x1.008708p+0, 0x1p-24)` with exponent 0 and
 `(0x1.f58d6p+0, 0x1p-24)` with exponent −1. These too give the
 midpoints. Neither input was in the correction table. Hardware FMA and
-gradual underflow do not prevent this loss. On z, direct system
-`exp2f` got both right.
+gradual underflow do not prevent this loss. The study also reports
+correct results from the system `exp2f` on z. The archived mismatch
+log contains only the candidate and reference words.
 
 ## Evidence and replay
 
 The original header SHA-256 is
 `2722a27af521a4303543d713500f36e14fd9b30cc96f1b07095e1ec3c7b2a8c1`.
-To reproduce the failures in this checkout, use the unchanged baseline
-header with [the minimal row](../tests/oracle/exp2_row.c).
+With that revision in local Git history, use the unchanged baseline
+header with [the minimal row](../tests/oracle/exp2_row.c). Inspect the
+printed words as well as the exit status. The failure should show both
+inherited words from the table above and `P[1,0]` equal to `3efd5c73`.
 
 ```sh
 mkdir -p build/exp2-old
@@ -47,51 +54,69 @@ normal. The [full scan](../tests/oracle/evidence/exp2f-961119af.txt.gz)
 uses the unchanged exp2 implementation in `961119af`, Clang 23.1.5,
 [the scalar flags](math-audit.md#full-scalar-sweeps-on-z) and binary
 `6e1ff12bd9e927841c6368ae9d4dc3544325c9f2cebc687a71783a0a8fbb2129`.
-The archive prefixes each range's output with its zero-based index
-and a tab. Range i contains the 2²³ consecutive raw words starting at
+The archive prefixes the first line of each range with its zero-based
+index and a tab. Range i contains the 2²³ consecutive raw words starting at
 i·2²³. All 512 were checked, with two discrepancies, zero unresolved
 inputs and zero signaling outputs. The equivalent sequential command
 at that revision is `build/oracle exp2f 0 100000000`. It reports failure,
-as it should. The same two words failed in targeted runs on Ryzen 9950X
-scalar and AVX-512 and physical Apple M5 Pro scalar, NEON and Metal.
-Only the x86 scalar result above covers the full domain.
+as it should. The contemporary notes also report the same two errors
+in targeted Ryzen 9950X scalar and AVX-512 and Apple M5 Pro scalar,
+NEON and Metal runs. The archived failing scan covers x86 scalar only.
 
 ## Consequence for model execution
 
 The positive input cannot occur after subtracting an actual row maximum.
-The negative input can. In [the training fixture](../tests/kernels/scilin_det_train.c),
-take two tokens and 64 channels. Set Q[1,0], V[0,0] and dO[1,0] to one,
+The negative input can. Construct a two-token example with 64 channels
+using the operation order in [the training fixture](../tests/kernels/scilin_det_train.c).
+Set Q[1,0], V[0,0] and dO[1,0] to one,
 K[0,0] to `be28e497` and everything else to zero. The two scores in row
 one are `bcf3a937` and zero after the binary32 scale `3e38aa3b`. Both
 weights lead to denominator `3ffd6358` and reciprocal `3f0151c6`.
 The fixture multiplies by that rounded reciprocal. P[1,0], O[1,0] and
 dV[0,0] therefore change from `3efd5c73` to `3efd5c74`. The other
-factors in the two dot products are just zeros and ones. This demonstrates
-an observable change under a fixed operation order, without asserting that
-the overall attention formula is correctly rounded.
+factors in the two dot products are just zeros and ones. The
+[row test](../tests/oracle/exp2_row.c) evaluates the score, exponentials,
+sum and one probability. It prints that probability under all three
+names. The two dot products follow by substitution. The training fixture
+itself uses 64 pseudorandom tokens. This example gives no frequency
+estimate or evidence about training quality.
 
 ## Correction
 
-The scalar and Metal tables now contain the two missing words and their
-64-bit membership filters have been recomputed. AVX-512 and NEON use the
-same filter and scalar fallback. The JAX table includes the pair. The
-standalone CUDA suite is regenerated with the matching six-function
-prefix of the header. Its host-only check exercises RoPE. Neither a JAX
-source edit nor the host check establishes physical CUDA or TPU behavior.
+The [scalar](../kernels/x86_64/math_core_cr.h) and
+[Metal](../kernels/metal/asif_math_core_cr.metal) tables contain the
+two missing words. [AVX-512](../kernels/x86_64/math_core_avx512.h) and
+[NEON](../kernels/aarch64/math_core_neon.h) use a membership filter and
+scalar fallback. The [JAX](../kernels/tpu/asif_scilin_tpu.py) and
+[standalone CUDA](../kernels/cuda/asif_math_sci_cuda.cu) tables also
+include the pair. For separate execution evidence see
+[what the vector and device sweeps observe](math-audit.md#what-the-vector-and-device-sweeps-observe).
+The CUDA sweep there concerns the scalar header compiled for CUDA.
 
-The older scalar and CUDA count comparisons now substitute the two direct
-MPFR results when a binary64 proxy would fail. They remain proxy checks.
+The older scalar and CUDA count comparisons now substitute the direct
+MPFR results for these two inputs. Other inputs still use a proxy.
 The independent tests use the directed enclosures, plus the MPFR graph
-check. The updated scalar and AVX-512 regression corpus, including both
-cases, runs under `make oracle-regression`. The extra inputs also change
-the older stratified hash, which includes the correction table itself.
+check. The [regression vectors](../tests/oracle/regression.vectors) begin
+with the two direct results. [`make oracle-regression`](../tests/oracle/targets.mk)
+runs the row and scalar cases and adds AVX-512 on x86-64.
+The older stratified hash changes because it includes the correction
+table itself.
 
-The corrected regression run on z and on the Apple M5 Pro produced the
+The historical corrected regression on z and on the Apple M5 Pro reported the
 expected row word `3efd5c74`. On the larger corpus (input SHA-256
 `51699b273d22e0cd62d964c7c8be8a176cd0afa5ab4c94c6dd66d93dd6e5cdfb`),
 AVX-512, Apple scalar, NEON and Metal each agreed on 181,528 cases.
 The M5 run used [the same script](../tests/oracle/check-apple.sh) and
-the vectors from z. This is differential evidence.
+the vectors from z. The count and digest describe that sample. The script
+alone cannot recover the old stream or its device logs.
+
+The [corrected scalar ledger](../tests/oracle/evidence/full/exp2f.gz)
+at [`4b93645a`](../tests/oracle/evidence/full/index.tsv) records a separate
+exhaustive run on z under the same scalar flags. All 2³² inputs agreed
+with the oracle, including 562,998,112 cases requiring refinement.
+The [reader of the result words](../tests/oracle/check.cpp) compares
+non-NaNs bitwise and counts signaling outputs separately. NaN payloads
+are outside the comparison.
 
 ## Independent proof of the two rounding errors
 
@@ -130,9 +155,13 @@ supplied integers. [Its replacement](../AsIf/Optimizations/Exp2m1Log2p1Compare.l
 uses the [rational cuts](../AsIf/Optimizations/Log2Boundary.lean).
 For input `4ebd09e3` it derives `41f48013` directly, or
 `403e900270000000` at binary64 and then `41f48014` when narrowed.
-`build/oracle log2p1f 4ebd09e3` independently reproduced those words.
-The statement assumes a correctly rounded binary64 operation when
-interpreting the two-stage result. An arbitrary platform libm may differ.
+For a separate comparison, `build/oracle log2p1f 4ebd09e3` prints
+the direct and narrowed words when both enclosure endpoints agree.
+The two-stage result assumes a correctly rounded binary64 operation.
+An arbitrary platform libm may differ.
+In the same module `log2p1_shifted_pole_exact` assumes the domain and
+endpoint laws in `ShiftedPoleMonotone`. It supplies no independent
+check of those hypotheses for a kernel.
 
 ## Thresholds for exp2m1
 
@@ -155,13 +184,6 @@ separate the adjacent inputs on either side of the overflow cut.
 These are proofs about the rounded mathematical values. They do not
 verify the approximation, memory operations or compiler rewrite.
 
-A [separate full rerun](../tests/oracle/evidence/full/exp2f.gz) at
-`4b93645a` on z verified the corrected scalar implementation under
-the same flags. All 2³² inputs agreed with the independent reference,
-including 562,998,112 cases requiring refinement. This is an exhaustive
-test of one compiled program. The proof covers the hard inputs
-described above.
-
 ## Certifying the stored base-two corrections
 
 [BaseTwoTables](../AsIf/Optimizations/BaseTwoTables.lean) checks every
@@ -173,3 +195,14 @@ every pair in the list. Replacing `3f804385` with `3f804384` in a copy
 of the generated module caused kernel rejection. These results say
 nothing about how execution reaches a table entry. The source comparison,
 disabled-table experiment and runtime tests check different obligations.
+
+## Which proof covers the scalar program?
+
+The [generated scalar definition](math-core-lean.md#from-c-to-lean) has a
+separate proof. [`exp2f_correct`](../real/AsIfReal/Exp2.lean) gives the
+nearest-even result for real 2^x at every finite binary32 input.
+[`exp2m1f_correct`](../real/AsIfReal/Exp2m1.lean) covers finite inputs
+and [`log2p1f_correct`](../real/AsIfReal/Log2p1.lean) assumes a finite
+input above −1. [`Spec32`](../real/AsIfReal/Machine/Spec32.lean) handles
+the remaining input classes. These results trust the translation from C.
+They do not certify the historical executable or the attention graph.

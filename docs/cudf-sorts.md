@@ -6,8 +6,8 @@
 [Evidence](../benchmarks/cudf_sorts_evidence.py)
 
 ```python
-df.sort_values(by=["a", "b"])   # a sort by several columns
-s.sort_values()                 # a sort of floats, or of a column with nulls
+df.sort_values(by=["a", "b"])  # a sort by several columns
+s.sort_values()  # a sort of floats, or of a column with nulls
 ```
 
 cuDF is the data frame library of NVIDIA's RAPIDS. It has a radix sort for one numeric column without nulls. Several columns, or one column with nulls, go to a merge sort of row
@@ -19,7 +19,10 @@ as fast as what a user can already write with CuPy.
 **Result.** Yes, in three sessions on one kind of card, a Tesla T4. **The arms are kernels that stand for a change in libcudf. libcudf itself was not built with it.** They run in Python around the released
 libcudf 26.12.0 and its own radix sort, and replace a function of cuDF for the time of a call.
 
-- Two i32 keys, 2^22 rows: 4.60 to 4.68 times as fast as the release, and 1.15 times as fast as both keys packed into one int64 by a user.
+- For two i32 keys at 2^22 rows the kernels ran 4.60 to 4.68 times as
+  fast as the release. Only the [third session](../benchmarks/evidence/cudf-sorts-limits-t4.tar.gz)
+  tested the faster user alternative of packing both keys into one
+  int64. The 1.15× result against that alternative has no repeat.
 - One f64 key: `sort_values` 2.22 to 2.25 times and `argsort` 3.61 to 3.71 times as fast as the release, `sort_values` 1.31 times as fast as a key that a user makes with CuPy.
 - One f32 key with nulls: `sort_values` 2.68 to 2.78 times as fast.
 - With the size limits below, no sort took over 2% longer than the release at any measured size, from 2^14 - 1 rows on.
@@ -238,7 +241,7 @@ Kernels, cases, inputs, expected words, rules and times stayed as they were. The
 
 - One kind of card, a Tesla T4, and one day. Whether the three sessions had the same card is not known. The packages are those for CUDA 12.
 - **Why several keys gain so much was measured in three sessions and is not explained.** Our model said 1.5 to 2.4, from cuDF's own timings of one column. We tried sorted input to tell slow reads from a slow comparator, and that test cannot decide it. So we cannot say what another card gives.
-- The arms are Python around the release's own kernels. A change in C++ would save some fixed time. It may need other limits, and it was not built.
+- The arms are Python around the release's own kernels. How a C++ implementation would affect dispatch costs and size thresholds remains unmeasured.
 - Radix sorts need a second copy of key and row number. The memory of the arms was not measured.
 - No whole program was timed. Below 2^14 rows nothing changes and nothing was measured but the row next to it.
 

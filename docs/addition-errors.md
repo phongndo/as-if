@@ -25,6 +25,10 @@ threshold. Now v = +∞, p = −∞ and r adds opposite infinities.
 This example disproves unconditional equality of output **bits** across
 the physical CPUs even with only finite inputs and a finite high result.
 A deterministic choice of NaN in a model can conceal the sign difference.
+The [probe](../tests/cross/twosum.c) prints both operand orders for this
+case. Swapping changes which operand is subtracted from the high sum.
+The high word stays fixed and the residual becomes the representable
+`−δ/2`. Checking only the high word would miss the failure.
 
 ## A family of failures
 
@@ -44,7 +48,10 @@ all swapped orders the signed error was exactly the required half
 step. Both controls had exact sums and zero errors. The same tests
 passed on the two CPUs and all six emulated configurations in the
 [cross-CPU replay](running.md#cross-cpu-probes). No physical RISC-V
-execution is inferred. The following proof establishes completeness.
+execution is inferred. For forward errors the test checks the exponent
+and quiet bit with mask `0x7fc00000`. It prints the raw words for `i = 0`
+but does not require one NaN sign or payload across the family.
+The following proof establishes completeness.
 
 ## Are there other finite-sum failures?
 

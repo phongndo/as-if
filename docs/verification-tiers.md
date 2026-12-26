@@ -1,9 +1,11 @@
 # What a passing check establishes
 
 The [hosted workflow](../.github/workflows/check.yml) runs on Ubuntu 24.04
-x86-64. Its `check` job passes only if `unit`, `validate` (two suites), `replay`, `proofs`,
-`real`, `sweeps` (six shards) and `cross` all succeed. The [runner](../tools/ci.py)
-drives `make` and rejects missing, skipped, ignored or changed work.
+x86-64. Its `check` job requires `unit`, `validate` (two suites), `math64` (three
+shards), `replay`, `assemble`, `verify` (four suites), `sweeps` (six shards) and `cross`.
+The [runner](../tools/ci.py) traces `make`, checks [completion
+records](../tools/ci_receipts.py) under their own targets and rejects
+missing checks, unexpected skips and ignored failures.
 [The run guide](running.md#ci-tiers) gives the local equivalents.
 
 ## Jobs
@@ -12,26 +14,79 @@ drives `make` and rejects missing, skipped, ignored or changed work.
 |---|---|---|---|
 | `unit` (5 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. The [coverage index](claim-coverage.md) accounts for every claim and study page. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
 | `replay` (30 parts, 120 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
-| `proofs` (120 min, after `replay`) | `portable-proof`, `make replay` for the rest, and `check` when the CPU allows | With the modules that the parts hand over, all of `AsIf` builds without warnings and the [axiom audit](../tests/Audit.lean) passes. The kernel replays the modules that no part had and the generated BF16 certificates, and object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
-| `real` (180 min, after `replay`) | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. They hold the theorems that the math core rounds correctly, and one on the margin of a cache in llama.cpp. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
-| `validate`, `kernels` (60 min) | `portable-kernels` for baseline x86-64 | Portable C, compiler passes on fixtures and Vulkan shaders on llvmpipe agree with their references on the planned inputs. Scalar BF16 conversion covers all 2³² words. | Behavior of AVX-512 code, physical GPUs or other drivers. |
-| `validate`, `evidence` (60 min) | 64 readers | Archived bytes, schedules and recomputed statistics match [pinned digests](../tools/evidence.sha256). | That a measurement happened or is accurate, or that current sources reproduce it. |
+| `assemble` (120 min) | `make proof-coverage` on the combined replay artifacts | All modules import through the library root. Lake completes the build and the [axiom audit](../tests/Audit.lean) passes. | Kernel replay of modules outside the parts. |
+| `verify`, `proofs` | `portable-proof` and `make replay REPLAY_SHARD=rest` | The kernel replays the modules that no part had and the generated BF16 certificates. Object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
+| `verify`, `real` | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
+| `verify`, `machine` | `make portable-images` | Changes to [selected machine-code proofs](machine-code.md) have the expected diagnostic or pass as predicted. | That every change fails for the right reason. Some original choices hit limits and are reported separately. |
+| `verify`, `native` | `check` outside `portable-images` and `portable-math64` on supported CPUs. Otherwise only `portable-backends`. | The run log identifies which native tests ran. Model checks of [PTX](machine-code.md) and TPU code run on either path. | Any native execution on an unsupported runner, or measurements on accelerator hardware. |
+| `validate`, `kernels` (60 min) | Baseline x86-64 targets of `portable-kernels` outside `portable-math64` | Portable C, compiler passes on fixtures and Vulkan shaders on llvmpipe agree with their references on the planned inputs. Scalar BF16 conversion covers all 2³² words. | Behavior of AVX-512 code, physical GPUs or other drivers. |
+| `math64` (three shards, 120 min each) | `oracle-math64` with sanitizers in a separate build, then result faults and environment checks in dedicated shards | The [sampled comparisons](math64-lean.md), per-program counts, positive mutation diagnostics and completed calls match the [required records](../tools/ci.py). | Exhaustive coverage, or correctly rounded outputs in other rounding modes. |
+| `validate`, `evidence` (60 min) | Every [listed reader](../tools/evidence.sha256) | Archived bytes, schedules and recomputed statistics match pinned digests. | That a measurement happened or is accurate, or that current sources reproduce it. |
 | `sweeps` (six shards, 45 min each) | `make llvm-sweeps` in parts | In 31 fixtures, code compiled with an as-if pass agrees with an unfolded scalar reference on every binary32 input. | Thresholds outside the fixtures, the accuracy of the reference, or arbitrary libm calls. |
 | `cross` (15 min) | [`run-rvv.sh`](../tests/cross/run-rvv.sh), [`leaves.py`](../tests/cross/leaves.py) | All 41 leaves match scalar C under QEMU, for RV64 at VLEN 128, 256 and 512 with two `vl` policies and for AArch64. The driver blames the right leaf for each of 180 and 183 single-instruction mutants. | Behavior on physical RISC-V or Arm hardware, inputs outside the driver, or timing. |
 
-No job builds all of `AsIf`. In a [run of 2026-12-22](https://github.com/phongndo/as-if/actions/runs/51269478060)
+No single job builds all of `AsIf` from scratch. In a [run of 2026-12-22](https://github.com/phongndo/as-if/actions/runs/51269478060)
 with 52 of the 100 [math core proofs](math-core-lean.md), eight parts built 1,173 different
 modules in 310 thread minutes, each counted once, and seven parts were cancelled at 60
-minutes. Six of the eight had built one module at a time, so there are now 20 parts that
-build three at once. The job `real` was added after that run.
+minutes. Six of the eight had built one module at a time. The current
+[workflow](../.github/workflows/check.yml) distributes the work over 30 parts
+and gives each three Lean build threads. The job `real` was added after that run.
 
-`make portable-proof` checks x86 vector code without executing it: object and
-linked bytes, plus a replay of [recorded Zen 5 outputs](../tests/isa/zen5.vectors)
-against the Lean model.
+The [combined proof job](https://github.com/phongndo/as-if/actions/runs/51768577089/job/160423943768)
+spent about 38 minutes assembling and auditing the build, 37 on portable
+checks and 37 replaying the remaining modules. It timed out in machine-code
+tests. The four `verify` suites now start from the same assembled build,
+rerun the audit and each have 180 minutes. The aggregate job requires
+success from the assembler and the entire matrix. An assembly artifact
+alone cannot substitute for replay.
+
+Each numbered job [stages](../tools/lean_artifacts.py) only the outputs
+it owns. It records the modules actually replayed and the hashes of all
+project objects they imported, including imports built by other jobs too.
+Assembly checks those hashes for agreement before installing any file.
+Lake then builds the remaining modules. Each consumer checks the resulting
+inventory before and after its suite. The [handoff tests](../benchmarks/test_lean_artifacts.py)
+include two different objects for the same import. These checks still
+trust the builders and the Lean toolchain.
+
+The workflow retains both build handoffs for one day. If a download
+expires, rerun the workflow from its producers. Retrying a consumer alone
+cannot recreate its inputs. Check the disk usage recorded at assembly
+and before verification when diagnosing a failure during the Mathlib
+download.
+
+`make portable-proof` checks object and linked bytes and replays
+[recorded Zen 5 outputs](../tests/isa/zen5.vectors) against the Lean model.
+It also runs the [observation studies](methodology.md) and their independent
+readers. Neither needs native AVX-512.
+
+## Larger-domain math tests
+
+The [kernel job](https://github.com/phongndo/as-if/actions/runs/51768577089/job/160040264202)
+reached the time limit while testing rounding modes. A [proofs
+job](https://github.com/phongndo/as-if/actions/runs/51669410391/job/160221367893)
+had already timed out in the same suite while testing result mutations.
+Local `make check` and `make portable-kernels` both still include
+[`portable-math64`](../tests/oracle/targets.mk). Hosted CI assigns each of
+its checks to exactly one of the three required `math64` jobs. The
+[plan checks](../benchmarks/test_ci.py) compare the union of the hosted
+targets with the Make dependencies and reject missing or duplicate work.
+
+The [mode driver](../tests/kernels/math64/modes.h) checks the processor's
+rounding behavior and counts completed calls by function and environment.
+Rounding both signs of one third fails to distinguish nearest from toward
+zero. One tenth separates them. The [controls](../tests/kernels/math64/mode_controls.py)
+repeat a mode, omit a mode, drop a counter increment and leave the wrong
+control word active at a call.
+
+The [detector ledger](math64-lean.md#what-detected-each-fault) names
+the edit and diagnostic for every fault. Several edits leave every
+numerical result correct. A numerical mismatch, a failed fast-path
+guess, a leak and a watchdog each have their own acceptance rule.
 
 ## When native checks run
 
-The `proofs` job runs `make check` only if every CPU in `/proc/cpuinfo` lists
+The `native` suite adds the remaining targets of `check` only if every CPU in `/proc/cpuinfo` lists
 all features in `FEATURES` in [the runner](../tools/ci.py), including
 `avx512_bf16` and `avx512_vnni`. Otherwise it prints a warning, lists the
 omitted targets and can still pass. Hosted runners vary. The run at
@@ -67,11 +122,11 @@ function. Among other archives it checks:
 - The interval ledgers for the 100 *scalar* functions, each covering every
   binary32 input of one recorded binary.
 - The [record of the vector sweep](../tests/oracle/evidence/avx512-full.json),
-  made on 2026-12-21 with no difference.
-  [`vector_record.py`](../tests/oracle/vector_record.py) requires a zero-mismatch
-  line for each function and source hashes equal to the current files. A change to
-  a swept source therefore fails until a new sweep is archived. The check cannot
-  show that the sweep ran, and it does not notice a new compiler.
+  and the [two vector widths in vmath](../tests/oracle/evidence/vmath-full.json).
+  The [shared recorder](../tests/oracle/sweep_record.py) ties a new run to an
+  isolated build, command lines, source hashes, compiler and CPU. The readers
+  check the archived counts and current sources. They do not rerun the sweep
+  or establish that another compiler would produce the same result.
 - The records of the [NEON, Metal and CUDA runs](../tests/oracle/evidence/ports-full.json)
   and of the [second reference](../tests/oracle/evidence/second-full.json), with the
   same limits.

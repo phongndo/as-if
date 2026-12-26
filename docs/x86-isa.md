@@ -47,6 +47,13 @@ give other results in other modes:
 | `3f800001` | `5f80`, round up | `3f7fffff` | `3f800000` | `3f800000` |
 | `00000001` | `1fc0`, DAZ set | `64b504f3` | `7f800000` | `ffc00000` |
 
+Both MXCSR settings violate the [state invariant](../AsIf/X86/ISA/State.lean).
+`make x86-isa` exercises the
+[instruction harness](../tests/isa/x86_capture.py) under the default mode.
+It does not repeat the two altered-MXCSR leaf runs above. In particular,
+clearing mask `0xe040` constrains rounding and subnormal handling but does
+not establish that all exceptions are masked.
+
 ## Zen 5 hardware differential validation
 
 [The retained capture](../tests/isa/zen5.vectors) came from a Ryzen 9

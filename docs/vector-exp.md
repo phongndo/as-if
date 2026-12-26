@@ -45,6 +45,13 @@ one. Results support specific binaries, calling shapes and lane layouts.
 Other library versions, all possible lane combinations and the full
 source-to-machine semantics remain open.
 
+The timing names distinguish these contracts. `fma8` is the
+[32-factor cubic](../kernels/x86_64/expf_fma.h) matching the scalar FMA
+dispatch, including its 170,648 differences from nearest rounding.
+`rn8x8` is an [eight-factor degree-six fit](../kernels/x86_64/expf_round.h)
+for the direct-rounding contract. Neither comparison licenses using one
+of these implementations as a bitwise substitute for the other.
+
 ### Reference and coverage
 
 At each of 553,648,128 encodings with magnitude in [2⁻²⁶,128), the
@@ -277,6 +284,15 @@ Inkling 2 Mini inputs used fixed captured words. Other arrays were
 seeded. Each configuration used 30 randomized paired blocks after
 calibration and warmup. Identical outputs were required within each
 comparison, including all six padded elements on the captured arrays.
+
+The [replay script](../benchmarks/exp_evidence.py) reads four sets of
+paired blocks from [Clang](../benchmarks/evidence/xp-clang.tar.gz),
+[Clang with reversed link order](../benchmarks/evidence/xp-clang-alt.tar.gz),
+[GCC](../benchmarks/evidence/xp-gcc.tar.gz) and
+[GCC with reversed link order](../benchmarks/evidence/xp-gcc-alt.tar.gz).
+Run `python3 -BO benchmarks/exp_evidence.py --show` to inspect the separate
+medians, and `make expf-ledger` to check the word-comparison records.
+The 4,096-input ranges require all four archives and all three seeds.
 
 Below, ratios are baseline time divided by candidate time. Each range
 spans the twelve separate paired medians. The last column spans the

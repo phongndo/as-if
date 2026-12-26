@@ -13,11 +13,14 @@ by a single narrowing is correct for every input. The other is a set of short
 binary32 corrections. Some work for **any** estimate within an error bound.
 Others need a check of the particular estimate function.
 
-* On Zen 5 the 16-lane kernel is 4.428–4.490× as fast as widening on a hot map
-  and 1.267–1.273× on a stream. Widening is a weak baseline. An earlier kernel
-  of this project is faster on the hot map.
-* On a Tesla T4 a tiled particle calculation ran about 1.2× faster. A
-  streaming map gained nothing.
+* On Zen 5 the [16-lane kernel without exponent reduction](#cpu-performance-across-workloads)
+  reached 0.939–0.952× the speed of the reduced kernel on a hot map.
+  Against the weaker serial widening baseline it reached 4.428–4.490×
+  on a hot map and 1.267–1.273× on a stream. The streamed comparison
+  against the reduced kernel is missing.
+* On a Tesla T4 the [normal-only upward variant](#tiled-force-calculation)
+  reached 1.244× the CUDA intrinsic’s speed in one tiled force test.
+  An earlier streaming map gained nothing.
 
 Throughout, U is 2⁻²⁴. RN is nearest-even with gradual underflow.
 RU rounds toward positive infinity. Inside one rounding, a product
@@ -108,6 +111,14 @@ passed, including subnormals. Only the two assembly leaves have a byte
 proof. The [timed vector kernels](../benchmarks/direct_x86.c) are
 separately compiled intrinsics.
 
+`make wide-root-text` checks the object, linked and mapped bytes.
+The [driver](../tests/kernels/wide_root.cpp) then runs both leaves on
+all positive subnormals, the interval [1,4) and selected lanes across
+all normal exponents. It checks only positive finite lanes.
+`make wide-root-full` additionally visits every positive finite word
+in contiguous groups. Both modes require masked exceptions as well as
+nearest rounding with DAZ and FTZ clear.
+
 The product arrangement is prior work. It appears in
 [CORE-MATH rsqrtf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/rsqrt/rsqrtf.c).
 The proof above only addresses nearest-even on positive finite
@@ -131,7 +142,8 @@ the arithmetic kernels.
 
 ## Corrections for an estimate accurate to 2.5 U
 
-Start with the same four rounded operations.
+For positive finite binary32 x and g with `|g√x − 1| ≤ 2.5 U`,
+start both corrections with the same four rounded operations.
 
 ```
 s = RN(x g)
@@ -158,8 +170,8 @@ different dependencies in the two rows.
 [LateIEEE.positive](../AsIf/Optimizations/LateIEEE.lean) and
 [HalleyIEEE.positive](../AsIf/Optimizations/HalleyIEEE.lean) prove
 these binary32 word statements. The latter also handles a possibly
-tiny product in u. For the second row the exact uniform radius is
-**open**. It is the positive b for which
+tiny product in u. For the second row the sharp uniform error bound
+excludes its endpoint. That endpoint is the positive b for which
 `(1 + bU)² = 4 × 24392134 × 19677504² / 2^75`,
 between 2.557827240765626 and 2.557827240765627. At equality
 `x = 403a18e3`, `g = 3f1620a0` gives `3f16209f`, one step high.
@@ -232,9 +244,12 @@ Why test 127 exponent shifts of each representative? No scaling law
 for the estimate was assumed. [LinearProbe](../AsIf/Optimizations/LinearProbe.lean)
 proves a lower bound for passing lists of direct lane tests with
 these hypotheses. Every subset of the listed inputs can fail.
-A device that works everywhere else can change its seed on a single
-omitted input and still satisfy the bound. This is a worst-case
-statement over mathematical functions. A documented relation
+For example, omit `000ed323`. One can change the seed only there,
+keep the error bound and fail that input. Under the PTX bound,
+[`minimum` and `normal_minimum`](../AsIf/Optimizations/LinearPTX.lean)
+give 511 probes over positive finite words and 508 for positive
+normals alone. These are worst-case minima for passing lists of lane
+tests on deterministic functions. A documented relation
 between estimates could reduce the minimum. An empirical match
 on the probes alone gives no such relation elsewhere.
 
@@ -277,6 +292,12 @@ groupings. Assume DAZ and FTZ off. The
 distinguishes `VRSQRTPS`, which treats denormal inputs as zero, from
 `VRSQRT14PS`, which can accept them with DAZ disabled.
 
+The [current targets](../tests/oracle/targets.mk) build these drivers
+with Clang. `make direct-full` checks results over all words.
+`make direct8 direct16` checks the hardware seed bounds over [1,4).
+It also checks kernel outputs on tails and selected mixed inputs.
+The GCC result above belongs to the earlier build.
+
 ### Skip exponent reduction on x86
 
 For AVX2 the same five rounded operations of the cubic prefix work
@@ -313,6 +334,12 @@ support the seed hypotheses on this CPU. Lean does not prove the
 implementation of either estimate instruction or the compiler's
 lowering of the intrinsics.
 
+`make unscaled-full` checks both widths. The corresponding word
+theorems [`UnscaledCubic.lifted`](../AsIf/Optimizations/UnscaledCubic.lean)
+and [`Plain14.positive`](../AsIf/Optimizations/Plain14.lean) assume
+relative error at most 3/8192 after the AVX2 lift and 2⁻¹⁴ for the
+AVX-512 input, respectively.
+
 ### CPU performance across workloads
 
 Serial widening uses a packed double square root and a divide, so it is a weak
@@ -331,7 +358,10 @@ The explicit serial loop was the faster widening baseline on the
 AVX-512 hot map. Its median time across the six paired comparisons
 was 0.275 ns per element versus 0.062 for the unscaled kernel.
 
-The primary comparison used 4,096 ordinary inputs and width 16.
+The [forward](../benchmarks/evidence/dx16-core.tar.gz) and
+[reverse](../benchmarks/evidence/dx16-core-alt.tar.gz) layouts both
+pair the unscaled kernel separately with each baseline. The primary
+comparison used 4,096 ordinary inputs and width 16.
 Each cell is a median of 30 paired time ratios with a 95% paired
 bootstrap interval. Each layout was run once. Intervals measure
 within-session variation and do not cover machine-to-machine variation.
@@ -356,8 +386,9 @@ width-specific algorithm from the preceding section.
 | 1,024 softened particles | 1.789–1.794 | 1.012–1.017 | 1.655–1.659 | 1.155–1.157 |
 
 The older reduced positive path remains faster on the 16-lane hot
-map. The unscaled path wins on the dependent workload and narrowly
-on the particles. Overlapping the two double operations helped the
+map. At that width the small gains over the reduced path on dependent
+channels, triples and particles need a [second session](retime.md)
+before they can support a performance decision. Overlapping the two double operations helped the
 dependent baseline, yet the candidate still won by 1.278–1.280× at
 width 16. For the hot map, scalar CORE-MATH at `df4d068f` took about
 2.20 ns per element in the separate call loop. It supports a broader
@@ -407,6 +438,11 @@ positive finite input. NaNs are compared by quiet class. Discarded
 lanes can still affect flags. No change to the floating environment
 or the nontrapping, value-only contract is required.
 
+`make direct-lifts-full` repeats the value and seed checks with Clang.
+For positive subnormal x the subtraction gives exactly x × 2²⁴.
+The [staged square-root lift](staged-root.md#removing-subnormal-inputs-to-square-root)
+uses a different exponent adjustment with scale 2¹²⁶.
+
 The [follow-up](../benchmarks/direct-x86-plan.md#follow-up-on-avx2-subnormal-operands)
 at `0017692c` used the same CPU, Clang, controls and paired protocol.
 The map disassembly contains `VCVTDQ2PS` or `VORPS` and `VADDPS`
@@ -434,7 +470,8 @@ the comparison. No assist counters were measured.
 One subnormal at the start of **each** eight-lane vector was enough
 to see 2.71–3.16× for conversion against multiply. With only 2–3
 such lanes in the whole array the ratio fell to 1.013–1.031.
-All-normal ratios ranged from 0.998 to 1.002. If the caller already
+For conversion on all-normal inputs the ratios ranged from 0.998 to
+1.002. If the caller already
 guarantees positive normal inputs, omitting the wrapper is faster
 still. These hot maps give no estimate of subnormal prevalence or
 speedup in applications.
@@ -443,7 +480,8 @@ speedup in applications.
 
 The [three-point obstruction](../AsIf/Optimizations/RootAffine.lean)
 targets `u=round(a r+b)` with a common pair of binary32 coefficients,
-then `RN(g+g u)`. The following seeds have relative error below 1.809 U.
+then `RN(g+g u)`. These three input and seed pairs use two distinct
+input words. Each seed has relative error below 1.809 U.
 
 | Point | Input | Seed | Required result |
 | --- | --- | --- | --- |
@@ -491,8 +529,9 @@ output files were lost.
 * **Force, `601569a8`.** The
   [retained run](../benchmarks/evidence/force/t4.txt) checked every
   normal input for the upward, all-nearest and linear normal-only
-  kernels. It also passed the 767-input and 762-input qualification
-  checks. The observed estimates scaled exactly by powers of two
+  kernels. It also passed the [767-input and 762-input qualification
+  checks](../benchmarks/evidence/force/asif-force-check.00).
+  The observed estimates scaled exactly by powers of two
   across those particular lifts. Deliberately substituting all 1,152
   forbidden input/estimate combinations, including 1,143 normal
   combinations, gave the expected one-step deficits.
@@ -526,7 +565,8 @@ GPU arrays were retained. The 32-bit position mixer is
 [Chris Wellons's lowbias32](https://github.com/skeeto/hash-prospector/blob/master/README.md).
 
 At 40,960 particles, tile 128, unroll four, ratios divide intrinsic
-time by candidate time **within each shuffled block**. Event times
+time by candidate time **within each shuffled block** in the
+[force records](../benchmarks/evidence/force/asif-force-times.00). Event times
 are separate medians. The primary comparison was the normal-only
 upward variant. The intervals resample 90 blocks from three seeds
 within one allocation and one build. They omit between-machine variation,
@@ -550,7 +590,8 @@ with tile 128 and 2.700 → 2.109 ms with tile 256, paired ratios 1.287 and 1.28
 with no losing block. At 4,096 particles the ratio was 2.195 (0.308 → 0.140 ms).
 These shared cloud measurements do not extend to other workloads or devices.
 
-In the earlier direct experiment the primary four-chain test
+In the [earlier direct experiment](../benchmarks/evidence/direct/asif-direct-times.00)
+the primary four-chain test
 gave 1.472× [1.469, 1.475] for the general upward sequence. Repeated
 roots converge near one. The streaming map (1.000×), mixed map
 (1.000×) and three-component normalization (0.999×) showed little
@@ -579,7 +620,9 @@ executed by the driver outside the proof.
 
 ### Register mutations in the T4 readers
 
-A replay that follows only arithmetic can miss a discarded write. Rename `R7`
+The original listing readers accepted discarded results and an overwritten
+counter. To challenge the [pointwise listing](../benchmarks/evidence/direct/asif-direct-code.00)
+or the [force listing](../benchmarks/evidence/force/asif-force-code.00), rename `R7`
 in pointwise arm 2, or `R33` in force arm 2 with tile 128 and unroll 4,
 consistently to `RZ`. On sm_75 this is the
 [zero register](https://www.pnfsoftware.com/blog/reversing-nvidia-cuda-sass-code/),
@@ -593,8 +636,10 @@ The [chain](../benchmarks/test_direct.py) and
 archive digest bypassed. Both checkers reject them. They restrict modeled writes
 to ordinary registers of the right kind and width, reserve the integer counter,
 and require each chain to start with its input in the assigned register. The
-retained listings pass. The mutations change disassembly text. They were not
-assembled or run on the GPU.
+retained listings pass. `make bench-test` runs the mutation controls.
+`make evidence-math` replays the retained device and x86 records.
+The mutations change only disassembly text. They were neither assembled
+nor run on the GPU.
 
 ## Prior work and open comparisons
 
@@ -621,10 +666,12 @@ and Halley refinement and hard-case searches are established techniques.
 
 * [Borges](https://arxiv.org/abs/2112.14321) analyzes a compensated Newton step
   and an extra Halley correction.
-* [Borges, Jeannerod and Muller, ARITH 2022](https://inria.hal.science/hal-03728088)
-  study correctly rounded algorithms. An earlier reading recorded that they
-  single out `12196067 × 2^-22`, the input `403a18e3` above. The paper could not
-  be retrieved again, so this is unverified.
+* [Borges, Jeannerod and Muller, ARITH 2022, §V-A2](https://inria.hal.science/hal-03728088/document#page=8)
+  identify `12196067 × 2^-22` (`403a18e3`) as the unique binary32 input
+  in `[1,4)` giving equality in their comparison of rounded residuals.
+  They show their estimate is already correctly rounded in that case.
+  The input was known. The comparison in that paper and the seed
+  intervals here ask different questions.
 * A [public 2025 CUDA discussion](https://forums.developer.nvidia.com/t/frsqrt-rn-is-not-accurate-0-5ulp-i-found-a-number/354143)
   records the same input and conflicting reports. The T4 results here agree
   with `3f16209e` and show no failure there.

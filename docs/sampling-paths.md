@@ -179,6 +179,16 @@ The full Qwen3 model was evaluated on the Ryzen. A difference between
 these counts and the table under independent draws is expected. Neither
 calculation is a statistical estimate over prompts or a PRNG quality test.
 
+For a local check, `make smol-seeds` builds the enumerator, runs small
+samples and verifies the retained counts. It does not enumerate 2³²
+seeds again. After that target, use
+`python3 -BO tests/inference/seeds.py --sweep build/held-seeds`
+with a fresh output directory for the full domain. Reusing a directory
+resumes its completed partitions. The [fresh-draw calculation](../tests/inference/joint.py)
+uses the same tables and no seeded generator. At four tokens its
+35.636553% same-draw disagreement and 6.143355% string TV have a
+different sample space from 1,530,561,286 mismatches in 2³² seeds.
+
 ### Holding punctuation fixed
 
 After the prefix `14283 518 432`, the first plan allocates draws in

@@ -6,6 +6,9 @@ The [math core](math-core-cr.md) has 100 binary32 functions that were tested on 
 2³² inputs. All 100 are also proved in Lean 4 to be correctly rounded. Each has
 a Lean definition generated from the C source, which is what its proof is about. The
 table [below](#what-is-proved-for-the-other-functions) has the statements.
+For the complete case split, [`Spec32`](../real/AsIfReal/Machine/Spec32.lean)
+gives a specification and a `*_holds` theorem for each generated definition.
+The [scalar ledgers](math-audit.md) record the compiled tests by build.
 
 ## From C to Lean
 
@@ -19,8 +22,8 @@ exact nearest-even arithmetic.
 
 The translation is trusted, so three checks guard it:
 
-- `make oracle-lean-source` translates again and fails if the tracked file
-  differs from the C source.
+- `make oracle-lean-source` translates again and fails if the output differs
+  from the tracked Lean file. A consistent error in the translator survives.
 - `make oracle-lean-core` runs the Lean definitions and the compiled C code. Each
   of 18 operations gets 17,412 operand triples: ties, equal operands and the edges
   of the format. Each function then gets 456 words. This is a sample.
@@ -157,18 +160,20 @@ steps.
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
   ties to even, with subnormal results and overflow to infinity. `Nearest.unique`
-  proves that there is only one such word, and `Nearest.closest` that no other
-  finite word is closer to `v`.
-- **`Rounds v y`** is `Nearest` for a nonzero `v` of either sign.
+  proves that there is only one such word. For a finite result,
+  `Nearest.closest` compares it with every nonnegative finite word.
+- **`Rounds v y`** is `Nearest` on the magnitude of a nonzero `v` and requires
+  its sign even on underflow to zero. Exact zeros have separate rules.
 - **Zeros and poles** are part of the trigonometric statements. At an integer, `sinpif`
   gives a zero with the sign of `x`, and `tanpif` the same with the sign flipped if the
   integer is odd. `cospif` gives +0 where the cosine is 0. At `k + ½`, `tanpif` gives +∞
   for even `k` and −∞ for odd `k`.
-- **The real functions** are those of Mathlib, and `real x` is the exact value of the word.
-- **Other inputs.** A second theorem per function, such as `expf_special`, covers the
-  rest of the 2³² words: infinities, that a NaN gives a NaN, and for `rsqrtf` and the
-  logarithms both zeros and negative numbers. Theorems such as
-  `logf_one` prove +0 at 1.
+- **The real functions** use Mathlib and the definitions linked in the table.
+  `real x` is the exact value of a finite word.
+- **Other inputs.** The specifications include infinities and NaNs.
+  Theorems such as `expf_special` and `logf_one` handle exceptional inputs
+  and exact values. For example, `logf` gives +0 at 1, −∞ at either zero
+  and NaN for negative arguments. The shifted logarithms have different domains.
 
 More than 40 functions of the math core share one exponential, `asif_exp_df_scaled`.
 [`exp_core`](../real/AsIfReal/ExpCore.lean) bounds its relative error against Mathlib's
@@ -182,10 +187,15 @@ separate package, so the main library still has no dependency.
 
 ## What these proofs do not cover
 
-- **The compiled code.** The translation from C to Lean, the compiler and its flags
-  are trusted here. The [exhaustive runs](math-core-cr.md) test the compiled code.
+- **Arbitrary compiled code.** Applying the source result to a build requires
+  trusting the translation, compiler and flags. The [machine proofs](machine-code.md)
+  separately connect [specific linked images](../real/AsIfReal/Machine/Functions32.lean)
+  to the same specifications under their own machine and caller assumptions.
 - **Other environments.** Rounding is to nearest even with gradual underflow.
-- **The AVX-512, NEON, Metal and CUDA versions.** They have exhaustive runs only.
+  These result statements do not prescribe exception flags or `errno`.
+- **The AVX-512, NEON, Metal and CUDA versions.** Their
+  [sweeps](math-audit.md#what-the-vector-and-device-sweeps-observe) compare
+  fixed lane assignments or digests of outputs.
 
 ## Method
 
@@ -217,13 +227,20 @@ midpoint. The proofs split that into an error bound and a separation.
 5. **The real function.** For the exponentials, Mathlib bounds the distance from the
    polynomial to the function, for `exp2f` by 2^-80, which is far below the separation.
 
-The C code of `exp2f` looks up 14 inputs in a table, because the arithmetic alone
-rounds them wrong. The proof confirms that: for one of them,
+The 598 reduced arguments in the proof of `exp2f` are cases left open by a
+bound. The C code looks up only 14 inputs. For one of those,
 [`hard_input_is_wrong`](../AsIf/MathCore/Exp2Reject.lean) shows the wrong side, and
 `selected_entry` proves all 14 table results. For `expf`, `hard_inputs_are_wrong` shows
 the same for every table entry. For `exp10f` one of the 27 entries,
 [`0xc2349e35`](../AsIf/MathCore/Exp10Reject.lean), is not needed: the arithmetic is
 right there.
+
+Two earlier [lemmas](../AsIf/Optimizations/MathCoreCR.lean) cannot establish
+correct rounding by themselves. `payne_hanek_bit_alignment` proves arithmetic
+on bit positions without inspecting the table or its product. `applyHardTable_exact`
+assumes every stored result is right and the computation is right on every
+other input. A wrong stored word violates a hypothesis of that lemma. The
+function proofs must discharge the numerical cases themselves.
 
 The kernel evaluates all of this. `native_decide` is not used, so the compiler
 of Lean is not trusted. The long computations are in
@@ -234,9 +251,9 @@ build on the 32 GB host.
 
 ## What the proofs found in the C code
 
-No result is wrong. These constants in
-[`math_core_cr.h`](../kernels/x86_64/math_core_cr.h) are less exact than intended, and the
-proofs cover the code as it is:
+The generated definitions keep the following low words from
+[`math_core_cr.h`](../kernels/x86_64/math_core_cr.h). The proofs establish the
+specified outputs with those constants even where the nearest low word differs.
 
 | Function | Low word of | In the code | Nearest |
 | --- | --- | --- | --- |
@@ -256,7 +273,7 @@ there: `0xb76c9f62` for [`erfcf`](../AsIf/MathCore/ErfcfReject.lean), `0x80395b4
 make proof                 # builds the theorem and audits its axioms
 make replay                # checks every declaration again with leanchecker
 make proof-real            # the same for real/, after a download of Mathlib's cache
-make oracle-lean-source    # compares the generated definitions with the C source
+make oracle-lean-source    # regenerates the definitions and checks the tracked copy
 make oracle-lean-core      # runs them against the compiled C code
 ```
 

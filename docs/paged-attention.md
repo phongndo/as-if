@@ -7,6 +7,12 @@ reproduce the contiguous decision scores, tokens and live K/V words on two
 CPUs. The tests do not cover concurrent writes to a shared pool or another
 attention reduction. No archived timing exists.
 
+The [greedy test](../tests/kernels/llm_paged_attn.c) can pass its
+synthetic page checks and print a skip for the 30-layer run when the
+GGUF file is absent. CLM-021a needs the model section as well as the
+[serving test](../tests/kernels/llm_smol_serve.c). A successful exit
+from the synthetic tests alone leaves the child caches untested.
+
 ## What failed
 
 An earlier test [checked a different workload](inference-audit.md#two-tests-that-accepted-the-wrong-experiment).

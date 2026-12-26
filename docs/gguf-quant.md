@@ -23,7 +23,9 @@ The patch changes one C file and needs no intrinsics, new flags or file format.
 
 **Result.** On the full Qwen3-1.7B model with eight threads, the patched `llama-quantize` wrote Q4_K_M
 [2.216–2.222× as fast](#speed) as the GCC release build, or 2.677–2.696× with an importance matrix.
-Every timed output matched the stock file's SHA-256. These measurements cover conversion on one CPU.
+Every timed output matched the stock file's SHA-256. The measurements
+cover conversion with cached files on one CPU. They say nothing about
+inference throughput.
 [Direct calls with NaNs](#correctness) can give different bytes.
 
 **The method is not new.** Unsloth's `gguf_requant.py` computes all groups of a tensor at once in PyTorch, for Q4_K, Q5_K and Q6_K
@@ -38,8 +40,12 @@ with an importance matrix and for Q2_K and Q3_K too.
 - A branch "this candidate is better" becomes a choice per lane. A tie keeps the earlier candidate, as before.
 - The scalar search stores the levels of the best candidate. The lanes store its scale and minimum and
   compute the levels once at the end.
-- `nearest_int` wraps for values above 4,194,303. A check before each candidate sends all eight groups through the
-  original function if one of them has such values.
+- In the [`make_qkx2_quants` replacement](../benchmarks/gguf_quant/lanes.patch)
+  a noninitial candidate uses the original `nearest_int` before
+  clamping in all eight groups if a nonflat group's endpoint check
+  fails. Only level calculation switches. The rest of the search
+  continues in lanes. The start and other code paths have different
+  conditions [below](#correctness).
 - Left alone: Q3_K without a matrix (`make_q3_quants`) and the small search over the scales of a block (`make_qp_quants`).
   The [IQ types](#the-iq-types) have a patch of their own.
 
@@ -149,9 +155,12 @@ per format and matrix choice across six programs at one and 16 threads. It needs
 
 The IQ2 and IQ3 types store a group of 8 or 4 weights as one point of a fixed table. For each block of 16 or 32 weights the tool tries 13 to 31
 scales. If a group does not land on a point of the table, it computes the distance to a list of neighbours, one after the other. A second patch, on top of the first, puts
-**eight scales into eight lanes**. Again every lane does the additions of the scalar search in the same order, and the file is the same, byte for byte.
+**eight scales into eight lanes**. Every lane adds in scalar search
+order. File equality is checked separately by digest.
 
-**Result.** With an importance matrix and 8 threads the whole tool wrote the same file more than twice as fast for IQ3_XXS and IQ3_S. The baseline is stock **with the first patch and its AVX2 copies**, because an IQ file holds
+**Result.** On a quarter of Qwen3-1.7B with an importance matrix and
+8 threads the whole tool wrote the same file more than twice as fast
+for IQ3_XXS and IQ3_S. The baseline is stock **with the first patch and its AVX2 copies**, because an IQ file holds
 K-quant matrices too. Plain stock was not timed here. Seconds, and how many times as fast, in session 1 and session 2:
 
 | File type, a quarter of Qwen3-1.7B | Baseline, s | Plain C | With AVX2 copies |
@@ -184,12 +193,24 @@ What it does:
 - The best scale is still chosen by the scalar loop, in the same order.
 - The cache of llama.cpp's pull request 31910 is not needed any more, and five copies of the code that splits off the signs become one function. The patch adds 242 lines
   and removes 386, blank ones not counted.
-- **That stock with its cache writes the same bytes rests on the margin of that cache.** It takes a winner in binary64 without the exact search only if every other score is worse by more than a tolerance.
-  [`exact_winner`](../real/AsIfReal/NeighbourCache.lean) proves that this tolerance is larger than all rounding errors together, so the exact search, which the patch always does, ends at the same neighbour. `skip_same` covers the scales that stock
-  leaves out because they repeat the one before. By reading only: the link to the C code, that its bounds of 2^100 exclude overflow, that two products are exact in binary64, and that the computed tolerance is off by at most 2^-30 of its size, which the theorem allows.
+- **The cache needs a margin.** For eight weights,
+  [`exact_winner`](../real/AsIfReal/NeighbourCache.lean) proves that the
+  full search picks the cached neighbour if the rounded score plus
+  tolerance is strictly below every other score. It requires a positive
+  scale, nonnegative weights, levels from 0 to 7, bounds on magnitudes
+  and rounding errors, a lower bound on the tolerance and a sufficiently
+  large initial score. `skip_same` requires repeated trials with identical
+  update and comparison functions and a trial result independent of the
+  previous state. Run `make proof-real` for these theorems.
+  The C call sites still need to meet those hypotheses. The overflow
+  guards, two exact binary64 products and the 2^-30 relative tolerance
+  allowance were checked there only by inspection.
 
 **Correctness.** `lanes_eq` and `same_candidate` of [`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) hold here too, with a scale as the lane and a neighbour as the candidate.
-The theorem speaks about that search for any arithmetic. It does not speak about the lookup of the errors, the shared lists or the C. These are tested, with GCC and Clang:
+The theorem speaks about that search for any common arithmetic. The
+lookup of the errors, the shared lists and the C have tests with GCC
+and Clang. The [small-file record](../benchmarks/evidence/gguf-quant-iq-files.json)
+compares hashes across programs and thread counts.
 
 | Check | Covers | Does not cover |
 |---|---|---|

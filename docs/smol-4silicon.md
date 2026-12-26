@@ -4,7 +4,10 @@ This study asks whether separate implementations of one quantized model
 return the same bits for one greedy continuation. It covers one model, one
 41-token prompt and 24 generated tokens.
 
-No archived timing exists for this model on any device.
+No paired timing against llama.cpp is archived for this 24-token
+continuation (CLM-019d). The [column experiment](q4-columns.md)
+uses the same Q4_0 weights and compares two paths in this project.
+The elapsed time in the T4 log has no matched control.
 
 ## Workload
 
@@ -26,10 +29,12 @@ measures a different file and a different question.
 
 ## What was compared
 
-Each harness hashes four buffers with 64-bit FNV-1a: the 24 token IDs, the
-last row of 49,152 scores, and the key and value caches of 374,400 words
-each. Each cache reserves 65 positions and fills 64, so 11,520 of the cached
-words are zeros that no computation wrote.
+The four original 64-bit FNV-1a hashes cover the 24 token IDs, the last
+row of 49,152 scores and the key and value caches of 374,400 words each.
+Each cache reserves 65 positions and fills 64, so the two caches
+contain a total of 11,520 padding zeros. These hashes miss **23 score rows**. The
+[full trace](../tests/inference/replay.py) includes all 1,179,648 scores,
+for 1,928,472 words in total. CLM-019a uses this larger comparison.
 
 | Buffer | Hash |
 |---|---|
@@ -42,11 +47,15 @@ words are zeros that no computation wrote.
 |---|---|
 | Ryzen 9 9950X, AVX-512 VNNI | [The CPU test](../tests/kernels/llm_smol.c) fails unless sequential prefill, 41-token batched prefill and an eight-thread run agree word for word. |
 | Radeon iGPU, RADV | [All 1,928,472 words](../VERIFICATION.md#compare-cpu-and-vulkan-bytes-on-the-amd-host) of tokens, 24 score rows and caches equal the CPU trace. [The driver](../tests/kernels/vulkan_llm_smol.c) also pins the four hashes. |
-| Tesla T4, CUDA | [The recorded run](../tests/colab/evidence/t4-projection.txt) matches the four hashes. Batch 1 and batch 41 agree on 1,179,648 scores and both caches. The trace has the same SHA-256 as the CPU and RADV trace. |
+| Tesla T4, CUDA | [The recorded run](../tests/colab/evidence/t4-projection.txt) reports zero serial versus batched differences in tokens, all 1,179,648 scores and both caches. The serial and batched files have the same SHA-256 as the CPU and RADV trace. The tracked log retains their digests. |
 | Apple M5 Pro, CPU and Metal | [The Metal driver](../tests/kernels/metal_llm_smol.m) pins the four hashes. No run log is tracked. |
 | TPU v5e, JAX | The only report is private and omits the earlier score rows. See [its limits](accelerators.md#what-is-in-the-local-archive). |
 
-A match is evidence for this workload and these builds. The Lean results
+A change to an earlier row can leave every original hash unchanged.
+The [negative controls](verification-tiers.md) and [historical
+failures](inference-audit.md) explain why the repaired host checks are
+necessary. Running those checks alone does not execute a GPU. A match
+is evidence for this workload and these builds. The Lean results
 cover individual operations and abstract compositions of them. They do not
 cover the C, Vulkan, Metal, CUDA or JAX programs. See
 [the transformer notes](transformer.md#what-lean-proves).
@@ -80,5 +89,9 @@ diverging run was archived, so no counts are given.
 
 `make llm-smol gpu-smol` runs the CPU and Vulkan tests and needs the weights
 from [the optional reproduction](../VERIFICATION.md#optional-model-reproduction).
+Use `make inference-vulkan` on RADV for a fresh
+[word comparison](../tests/inference/replay.py) of both padded caches,
+every score row and the token IDs. `make smol-trace-controls smol-cuda-controls`
+challenges the host readers with damaged traces without executing CUDA.
 The [T4 notes](accelerators.md#physical-t4-pilot) and
 [the inference audit](inference-audit.md) give the CUDA and JAX procedures.

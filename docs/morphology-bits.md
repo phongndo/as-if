@@ -7,13 +7,20 @@
 
 `binary_erosion` and `binary_dilation` of SciPy look at one element of the image after the other, and for each one at the elements around it. The results are only true or false. So the image can be
 packed into bits, 64 elements in one word, and the same result comes from a few shifts and ANDs of whole words. The patch does this for any number of dimensions, any structure, masks and iterations.
-It returns the same bytes in all [tests](#tests), with two exceptions: for [huge strides](#huge-strides) SciPy is wrong, and with more than one iteration results [can differ](#limits) if the elements of the output share memory with each other, as only tricks like `as_strided` make. Images of fewer than 64 elements, and those whose axes are all shorter than 8, keep the old loop for one iteration. There the setup for bits costs more than it saves, or nearly as much.
+The [tests](#tests) separate the fixes in [`documented.patch`](#the-small-patch)
+from the change to packed bits. Comparisons with unmodified SciPy
+can differ because of those fixes. The packed version has further
+[stride cases](#huge-strides) and [limits](#limits), including
+multi-iteration calls with overlapping output elements. Images of
+fewer than 64 elements, and those whose axes are all shorter than 8,
+keep the old loop for one iteration.
 
 **All six primary comparisons passed.** On 512 × 512 images of blobs, a disk of
 radius five made erosion **59.70–61.01×** as fast as the faster SciPy baseline.
 [OpenCV](#what-a-user-can-do-today) already handles this case well. The patch
 took 0.235–0.237 ns per element and OpenCV took 0.470–0.478. With the default
-structure on images of the same size, OpenCV won. In the worst of the seven
+structure on images of the same size the order reversed. OpenCV took
+0.081–0.097 ns per element and the patch took 0.202–0.204. In the worst of the seven
 expected losses, erosion of an all-false array with twelve short axes ran at
 0.33–0.34× the speed of the faster SciPy baseline.
 
@@ -189,7 +196,9 @@ OpenCV has an erosion of its own, which works on bytes with vector instructions.
 
 ```python
 kernel = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)
-y = cv2.erode(x.view(np.uint8), kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0).view(bool)
+y = cv2.erode(
+    x.view(np.uint8), kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0
+).view(bool)
 ```
 
 Times in ns for each element, one thread. The table says which is faster where:
@@ -240,7 +249,11 @@ It is plain C without intrinsics. The patch adds 685 lines and removes 503: the 
 
 ## The small patch
 
-Seven kinds of calls change their answer through `documented.patch`. On top of it `bits.patch` changes only calls with [huge strides](#huge-strides), and calls with more than one iteration and an output whose own elements [share memory](#limits). A reviewer can take or refuse its five hunks of code one by one. The last two are only about errors. A sixth hunk adds two tests to SciPy's `test_morphology.py`: one runs the crash below, one calls the functions with `axes=-1`.
+Seven kinds of calls change their answer through `documented.patch`.
+Its first three hunks change how SciPy handles the arrays, mask or
+axes. The next two change errors. A sixth hunk adds two tests to
+SciPy's `test_morphology.py`. One runs the crash below and the other
+calls the functions with `axes=-1`.
 
 | Hunk | Calls that change | Today | With the patch | Why today's answer is an error |
 |---|---|---|---|---|
@@ -271,7 +284,9 @@ SciPy marks a neighbor outside of the image by a number: the longest side times 
 
 ```python
 x = np.lib.stride_tricks.as_strided(np.ones((1, 64), bool), (1, 64), (2**58, 1))
-ndimage.binary_erosion(x, np.ones((1, 3), bool))  # all false. Only the two ends should be
+ndimage.binary_erosion(
+    x, np.ones((1, 3), bool)
+)  # all false. Only the two ends should be
 ```
 
 Bits need no such mark, so the patched code gives the right answer here. Images that keep the [old loop](#how-it-works) are still wrong in the same way. In practice an axis of length 1 with a made-up stride does this. By our reading of the code an image of 2 x 2^32 elements would do it too. We have not run one.

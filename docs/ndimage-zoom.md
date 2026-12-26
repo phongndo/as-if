@@ -5,8 +5,13 @@
 [Tests](../tests/ndimage_zoom.py) ·
 [Plan](../benchmarks/ndimage-zoom-plan.md)
 
-`zoom`, `shift`, `rotate`, `affine_transform` and `map_coordinates` of SciPy can compute several output pixels at once and return the same bits. There are [two exceptions](#findings): which of two different NaNs
-is kept, and `int64` output of values that do not fit in it. Where the output lies in the memory of the input, these two can spread to other elements. That holds in all [tests](#tests) on x86-64.
+The patch computes several output pixels at once in `zoom`, `shift`,
+`rotate`, `affine_transform` and `map_coordinates`. Output comparisons
+on x86-64 exposed differences in NaN selection and out-of-range
+`int64` conversion. If later calls read overlapping output, the
+differences can spread to finite elements. The [sanitizer results](#findings)
+also include undefined operations on extreme input strides, including
+calls with a report only in the patched build.
 
 Each output pixel is a sum over the input pixels around one point: 4 products for order 1 in an image, 16 for order 3, 64 for order 3 in a volume. SciPy computes one output pixel after the other. For each product it
 looks up the type of the array, tests for the edge of the image and loops over the axes. Each addition waits for the one before it.

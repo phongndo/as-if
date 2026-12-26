@@ -7,9 +7,10 @@ in [math_core_cr.h](../kernels/x86_64/math_core_cr.h) with `-march=x86-64-v3`:
 integer code, BMI, POPCNT, scalar and 128-bit VEX instructions, and [eleven
 forms](#sse2-without-vex) of SSE2 without VEX.
 
-The translation is the semantics of the instruction, so the decoder is trusted.
-This page says what was compared with what. The [AVX-512 model](x86-isa.md) is
-separate and older.
+The translation defines the instruction semantics trusted by the
+[linked-image proofs](machine-code.md#what-has-to-be-read). The
+[AVX-512 model](x86-isa.md) has a separate decoder. Evidence for one
+decoder does not validate the other.
 
 ## State
 
@@ -469,6 +470,12 @@ misaligned records.
   model both leave alone would not show.
 
 ## Commands
+
+[`make x86-micro`](../kernels/targets.mk) replays the retained
+[Zen 5 sample](../tests/isa/zen5-micro.vectors) and tests the checker
+with planted defects. To collect fresh hardware results for those vectors
+use the `--execute` command below. Neither procedure recovers the full
+unarchived run.
 
     # On any host, without the CPU: the archive, the planted defects, the opcode tables.
     python3 -BO tests/isa/x86_micro.py

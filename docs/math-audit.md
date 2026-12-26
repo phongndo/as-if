@@ -13,13 +13,39 @@ where it was found.
 | Each of the 100 scalar functions matches this audit's interval oracle on all 2³² inputs | One [ledger per function](../tests/oracle/evidence/full/index.tsv), each for a recorded binary. `make oracle-coverage` checks the ledgers and names any that a source change makes stale. |
 | 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch ([log](../tests/oracle/evidence/core-math.txt)). |
 | The other 64 also match a second reference on all 2³² inputs | [A sweep](../tests/oracle/evidence/second-full.json) against MPFR through [other formulas](../tests/oracle/second.h), written in this project. See [below](#a-second-reference-for-the-other-64-functions). |
-| The AVX-512 versions are correctly rounded | They equal the scalar functions on [every input](../tests/oracle/evidence/avx512-full.json), for one build on Zen 5. |
-| The NEON and Metal versions, and the scalar header compiled for CUDA, are correctly rounded | They return the scalar words on [every input](../tests/oracle/evidence/ports-full.json), for one build each on an Apple M4 Max and a T4. Later sections describe older sampled runs. |
+| AVX-512 lanes matched the scalar reference on all 2³² words in one layout | [One build on Zen 5](../tests/oracle/evidence/avx512-full.json) with Clang 23.1.5. |
+| The Arm scalar, Metal and CUDA digests matched the x86 scalar digests. Each NEON lane also matched its Arm scalar reference | [One build per target](../tests/oracle/evidence/ports-full.json) on an Apple M4 Max and a Tesla T4. The CUDA run compiled the scalar header. It excludes the older eight-function implementation. |
 
-All these comparisons use round-to-nearest and accept any NaN for a NaN. None
-is a formal proof. To repeat the second, clone CORE-MATH and run
-`python3 -B tests/oracle/core_math.py PATH`. The script first plants one wrong
-result and requires the comparison to report it.
+These are nearest-even comparisons. The [source proofs](math-core-lean.md)
+and [linked-image proofs](machine-code.md#binary32-functions) have separate
+assumptions. To repeat the external comparison, use a clean CORE-MATH
+checkout at `df4d068f2408344133a0963b08b80ef6b0752fd2` and run
+`python3 -B tests/oracle/core_math.py PATH`. The runner reports the revision
+and first plants a wrong result. The [comparator](../tests/oracle/core_math.c)
+compares NaNs by class and counts signaling candidate outputs separately.
+
+### What the vector and device sweeps observe
+
+The [AVX-512 driver](../tests/oracle/vector_sweep.c) groups consecutive
+encodings into vectors of 16. It requires identical non-NaN words or two
+quiet NaNs. The [controls](../tests/oracle/vector_controls.py) include
+two identical signaling NaNs. The [NEON driver](../tests/oracle/neon_sweep.c)
+uses groups of four. It accepts identical words or two quiet NaNs, so
+quietness there depends on the scalar check. Each input occupies one lane.
+Other lane placements, neighboring words and tails remain separate tests.
+
+The NEON driver hashes the **Arm scalar** results and compares each vector
+lane directly with those results. Across processors the check compares one
+64-bit sum per function over all 2³² input and output pairs, grouping quiet
+NaNs. Metal and CUDA supply only that sum. Compensating errors can preserve it.
+
+`python3 -B tests/oracle/ports_record.py` checks the four archived targets
+and their source identities without running a device. The [reader](../tests/oracle/ports_record.py)
+requires a planted error that changes each target's digest. NEON also needs
+a vector-only error that changes the mismatch count while keeping the scalar
+digest. Remove that control, drop a target or remove a CPU mismatch counter
+and the complete record must fail. `--write` permits a partial record while
+collecting runs, starting with the x86 reference.
 
 ### A second reference for the other 64 functions
 
@@ -44,6 +70,12 @@ the oracle uses for that function. The list is at the top of the file.
 one ULP or a wrong class at both zeros, the ends of the subnormals, infinities, NaNs,
 stored hard inputs and an exact midpoint of `hypot1f`. Each must be the only
 mismatch reported.
+
+`python3 -B tests/oracle/second_record.py` checks the
+[archive](../tests/oracle/evidence/second-full.json) without another sweep.
+Its [reader](../tests/oracle/second_record.py) counts 3,207,991,940 inputs
+decided by MPFR alone across the 64 functions. The other comparisons include
+the interpolation and algebraic paths above.
 
 ## CLM-025. Correct rounding on the inherited scalar implementation
 
@@ -73,8 +105,9 @@ mismatches in the same seven functions out of 997,508 distinct pairs,
 zero unresolved (input SHA-256
 `288a43d55dcd15ae7994141d404761e8c527f1aafc66f56bb03b6ce3ad32705a`).
 Selection is adversarial and includes discovered witnesses. Neither
-ratio estimates a probability. The remaining functions are unresolved
-over the full domain.
+ratio estimates a probability. This sample left the other functions of
+the inherited revision unresolved over the full domain. The
+[full scalar sweeps](#full-scalar-sweeps-on-z) concern later builds.
 
 ### What the oracle measures
 

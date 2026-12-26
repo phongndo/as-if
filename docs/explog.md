@@ -29,7 +29,12 @@ format is a parameter.
   negative inputs must stay false.
 
 The single-comparison forms also assume that the cut lies in the ordered
-range. Lean does not prove that rounded `exp` or `log` satisfies `MonoSpec`.
+range. For `log(x) < 1` a bare upper cut would accept `x = −1`. The
+domain check must reject that input because the logarithm is unordered.
+The results in this module assume `MonoSpec`. Applying them to a particular
+library requires establishing its behavior over the domain, including
+zeros and NaNs. A [name or purity attribute](compiler-audit.md#calls-recognized-by-name)
+alone supplies no numerical guarantee.
 
 ## How the pass finds a cut
 

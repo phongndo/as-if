@@ -1,4 +1,4 @@
-# llama.cpp: the same logits in every batch
+# When llama.cpp keeps the same logits across batches
 
 [Patch](../benchmarks/llama_batch/one_order.patch) ·
 [Attention](../benchmarks/llama_batch/attention.h) ·
@@ -10,7 +10,9 @@
 
 llama.cpp computes other logits for the same text when other requests share its batch, when the
 prompt arrives in other pieces, or when it runs with another number of threads. With this patch and
-`GGML_CPU_ONE_ORDER=1` they stayed the same words in all 132 batch shapes that we tried on six files, and on Qwen3-8B and Qwen2.5-1.5B in Q4_K_M no request
+`GGML_CPU_ONE_ORDER=1` the [grid](../benchmarks/evidence/llama-batch-grid.json)
+matched a reference shape in all 132 comparisons across six files.
+There were 28 distinct shape descriptions. On Qwen3-8B and Qwen2.5-1.5B in Q4_K_M no measured request
 was slower than stock with 8 threads (median of each comparison). **ik_llama.cpp is faster on long prompts**: there the patch reaches
 0.73 to 0.89 of its speed. ik_llama.cpp changes its words too, and for large batches it computes with other weights.
 
@@ -20,16 +22,22 @@ caches with a sliding window, models with latent attention (MLA) whose matrices 
 On a CPU the reason is not a race. Different batch sizes take different kernels, and these add in
 different orders. The patch gives every row one order.
 
-**What a user notices.** A server answers the same request differently under load, also at temperature 0.
-Regenerating after a prompt cache hit can give another text. An evaluation changes with `-ub` or `-t`. The
-effect is rounding, not lost quality: the most likely token changed at 166 of 77,760 positions in our grid. But one changed token
-changes the rest of the answer. A user who runs one sequence with fixed settings sees none of this.
+**What a user may notice.** A server can answer the same request
+differently under load even at temperature 0. In stock llama.cpp
+the most likely token changed at 166 of 77,760 positions in our grid.
+A changed token can affect the rest of the answer. The grid does
+not measure response quality.
 
 ## Two claims
 
-**1. The property, at no loss of more than 5% against stock.** On the paths that the patch covers, the words of a row depend only on the row, the
-weights and the visible cells in list order. Every logit was equal in all 132 comparisons: 1 to 512 tokens
-per call, 1 to 16 threads, 1 to 4 sequences, two kinds of cache, six files. Stock differs in 100 of them.
+**1. Batch invariance on the grid.** The [speed criterion](../benchmarks/llama-batch-plan.md#decisions)
+requires the 95% interval for every primary comparison against stock
+to stay above 0.95 in each session. This applies to the two larger
+models with eight threads. Each build used its own
+reference shape for each file. The patch changed no logits between
+shapes. Stock changed at least one word in 100 of 132 comparisons.
+The grid spans 1 to 512 tokens per call, 1 to 16 threads, 1 to 4
+sequences and two kinds of cache.
 The speed was measured with 8 threads and with one. The groups with 16 threads were not completed.
 
 **2. The kernels are faster than stock on prompts.** This gain is not a merit of the property. It comes from kernels
@@ -117,7 +125,11 @@ it splits rows, cells and elements into blocks, tiles, slices and chunks.
 | `binary` | Those laws for sums, proved for every IEEE format in rounding to nearest: +0 times a finite value changes at most the sign of a zero, and the last "+ 0" removes it |
 | `reversed` | A witness in binary32: tiles in reverse order change a sum |
 
-The theorems hold for any fused step, any addition and any exponential, because they are about the order.
+The order argument uses the same operations on both sides. `one_order`
+requires two plans that cover the requested output, equal queries
+and identical ordered lists of visible cells. It assumes `Lawful`,
+that the maximum respects the given ranking and that equal-ranked
+maxima give equal weights. It is a statement about attention.
 
 **The proof does not cover** the C++: loads, pointers, masks, the conversion of F16, the choice of a path, and that the loops,
 shuffles and chunks in the headers are the ones of the model. It does not compute the exponential. It assumes four facts
@@ -177,9 +189,14 @@ with losses above 5% in bold:
 other process of the host disturbs one. 20 tries gave no result: three of each of the four groups as a whole, and eight of the
 first round of the 8B model. The host rejected 19 of them, and one ended with its hold.
 
-**The decisions of the plan.** The property: the lowest 95% bound against stock on the two larger models is 1.000 (8B, decoding, session 2), and the plan asks for more than
-0.95. The kernels: the lowest bound for 512 and 2,048 tokens is 1.818 (1.5B, 512 tokens, session 1), and the plan asks for more than 1.15. Losses above 5%: only against
-ik_llama.cpp, for 512 and 2,048 tokens on both models. The plan expected them. The lowest median against stock in any group is 0.98, for decoding of the 135M model in Q8_0.
+**Decisions under the plan.** Against stock, the lowest 95% bound on the
+two larger models comes from [8B decoding in session 2](../benchmarks/evidence/llama-batch-8b-8-2.tar.gz).
+Its interval of 0.999553–1.007351 includes parity and clears the required
+0.95. For 512 and 2,048 tokens the lowest bound is 1.818
+([1.5B, 512 tokens, session 1](../benchmarks/evidence/llama-batch-1.5b-8-1.tar.gz)),
+above the required 1.15. Only ik_llama.cpp beat the candidate by over 5%,
+at 512 and 2,048 tokens on both models, as expected. The lowest median
+against stock in any group was 0.98 for 135M decoding in Q8_0.
 
 ## Limits
 

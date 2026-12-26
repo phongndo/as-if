@@ -123,7 +123,8 @@ functions with `lift_loops`.
 ### Limits
 
 - Not modeled: timing, interrupts, sticky exception flags, writes of other threads.
-- `errno` is never set. The library is compiled with `-fno-math-errno`.
+- The library is compiled with `-fno-math-errno`. The theorems give no
+  guarantee about `errno` across calls to the system library.
 - A signaling NaN counts as a NaN. If the result is a NaN, its sign, its payload and
   whether it is quiet are left open.
 - `Library` is an assumption about the C library. Nothing tests it. "Readable" and
@@ -169,6 +170,13 @@ that gives no instruction for the decoder has to be refused.
 this script and also counts *refused* apart. There it does not say why the executor stops,
 and a path that does not end is *refused* too.
 
+Both drivers can try a different edit after a recognized Lean limit or
+an executor refusal. The original edit stays inconclusive and counts
+separately. A process timeout, a missing file or an unobserved edit
+ends the case as unknown even when another edit would have worked.
+[Regression tests](../benchmarks/test_machine_attempts.py) force those
+failures before an otherwise successful second edit.
+
 `make machine-bytes` takes a few bytes of each of these functions:
 
 | | x86-64 | AArch64 |
@@ -176,8 +184,10 @@ and a path that does not end is *refused* too.
 | Helpers, 4 of 119 | `asif_m64_normalize`, `asif_m64_cbrt_search`, `asif_m64_cbrt_guess`, `asif_m64_limbs` | the first three and `asif_m64_free` |
 | Public functions, 4 and 3 of 38 | `as_if_exp_cr`, `as_if_sinpi_cr`, `as_if_log2_cr`, `as_if_powf_cr` | `as_if_exp_cr`, `as_if_sinpi_cr`, `as_if_log_cr` |
 
-In CI, `make machine-bytes-ci` takes only the first three helpers, because the job there
-has a limit of two hours. The whole list runs by hand.
+`make machine-bytes-ci` takes only the first three helpers for the portable
+proof job. The separate [machine job](verification-tiers.md#jobs) runs the
+whole list and the [binary32 branch controls](../tests/machine/bytes32.py)
+even on a host lacking AVX-512.
 
 So this is a small sample. A run of the whole list on 24 December 2026, one function at
 a time and with `bytes.py` `0eb53246e368`, gave these results:
@@ -324,11 +334,15 @@ with the theorem about real numbers. The statements for the functions are in
 | [`fma`, `fmaf`, `fmod`, `fmodf`](../real/AsIfReal/Machine/Exact.lean) | proved | proved | none |
 | [30 functions with a slow path](../real/AsIfReal/Machine/Functions.lean): `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `sin`, `cos`, `tan`, `sinpi`, `cospi`, `tanpi`, `asin`, `acos`, `atan`, `asinpi`, `acospi`, `atanpi`, `atan2`, `atan2f`, `pow`, `powf` | proved | proved | `Library`: `calloc`, `free` and `abort` behave as above |
 
-Each theorem is about all inputs. A function with a slow path returns the word of its
-statement, or it has called `abort` because `calloc` returned 0. The slow path allocates
-arrays of limbs and repeats a series with more limbs until the rounding is decided. That
-this ends for every input is part of the [theorems on real numbers](math64-lean.md), but
-no theorem bounds the number of steps.
+For all argument words and callers satisfying `Ready`, eight functions have a
+return guarantee. For the other 30 the [contract](../real/AsIfReal/Machine/Basic.lean)
+allows either a correct return or `Ab` under the [library assumptions](../AsIf/Machine/Library.lean).
+The slow path repeats a series with more limbs until rounding is decided.
+[`base.h`](../kernels/math64/base.h) has two reasons to abort. Allocation may
+fail, or `asif_m64_more` may be asked to double `n ≥ 2^54` limbs on a 64-bit
+`size_t`. The [source theorems](math64-lean.md#from-c-to-lean) give sufficient
+fuel per input in a model with unbounded memory. They give no uniform bound
+that rules out the size guard.
 
 [X86/Leaf.lean](../AsIf/X86/Leaf.lean) and [AArch64/Leaf.lean](../AsIf/AArch64/Leaf.lean)
 do the same for small functions of [kernels/leaf_image](../kernels/leaf_image/library.c):
@@ -361,16 +375,49 @@ proved for 100 public functions with one result and for `sincosf`, on both machi
 `lorentz_gammaf`, `norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`,
 `laplace_cdff` and `gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
 [Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word
-in the low half of the argument register the function returns, wherever the image is loaded, and the
+in the low half of the argument register the function returns in any state satisfying `Ready`, and the
 low half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean)
 says. The upper bits of the argument are arbitrary, and nothing is said about the upper bits of the
-result. The sign and the payload of a NaN result are left open. `sincosf` writes its two results to
-memory. `Sincos32` in the same file says that each is right, if the two places can be read and
-written and are apart from the program and the stack frame. If they overlap, only the cosine is
-right. No function here calls the C library, so there is no assumption about it.
+result. The sign, payload and quiet bit of a NaN result are left open. `sincosf` writes its two
+results to memory. `Sincos32` requires four readable and writable bytes at each destination
+and `Ready` after hiding these ranges from the caller's state. Disjoint ranges give both
+results. Overlap guarantees only the cosine. No function here calls the C library.
 [Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
-states to which the theorem applies, for every argument word. No test in this repository changes the
-binary32 bytes yet; the one for the binary64 images is [above](#changed-bytes).
+states to which the theorem applies, for every argument word.
+
+#### Checking an image and challenging a proof
+
+[`image64_test.py`](../tests/isa/image64_test.py) flips bytes in a library and in
+its Lean image to test the identity check. [`image32.c`](../tests/isa/image32.c)
+exercises all input words. For 100 unary functions per image the recorded comparison
+is a 64-bit digest against the scalar reference build, with quiet NaNs normalized.
+Different outputs can have the same digest. `sincosf` is checked directly against
+`sinf` and `cosf` of the same image by raw word. `python3 -B tests/isa/image32_record.py`
+[checks the archive](../tests/isa/image32_record.py) without running the sweep or
+building a library. Add `--arch x86` on Linux or `--arch arm64` on a Mac to
+check the hash of that host's rebuilt library too.
+
+To test whether a proof depends on a decoded branch, use
+[`bytes32.py`](../tests/machine/bytes32.py) on `as_if_eluf_cr`.
+
+```sh
+python3 -B tools/lean_build.py AsIf.X86.Math32.Eluf AsIf.AArch64.Math32.Eluf
+python3 -B tests/machine/bytes32.py
+```
+
+The procedure rebuilds the path from `Image32` to `Math32.Eluf` in private
+for each case. First the unchanged `fn` must succeed under its `expm1f` callee
+contract. Then one bit reverses `js` to `jns` at x86 offset `0x1205b`, or
+`tbnz` to `tbz` at Arm offset `0x13adc`. The test checks the bytes, decoded
+condition, length and target. Only an open goal in `fn` after a complete lift
+with the expected proof missing counts as rejection. An unsupported encoding
+at the same site must separately stop there with no decoder rule.
+
+An unexpected proof outcome exits 1. Timeouts, resource limits and inconclusive
+diagnostics exit 2. `--test` checks the plan and synthetic diagnostics in Python
+without replaying Lean. This procedure targets one conditional proof per image.
+It cannot establish a numerical error in the changed code or test the entire
+composition in `Functions32.lean`.
 
 #### How a proof is made
 
@@ -500,9 +547,10 @@ The decoders, the machine, `Implements` and the condition on MXCSR or FPCR are t
 binary64. The [tests of the x86-64 decoder](x86-micro.md) and of the [AArch64 decoder](arm-micro.md)
 take every instruction of the binary32 images too. The tactics, the generated files, the tables of
 `Table.lean` and the intervals are not trusted: they only make terms that the kernel checks.
-`Source.lean` is generated from C by a script, but a final theorem does not depend on that script. It
-says nothing about `Source.lean`: if the definition there were another function than the C code, step 1
-or step 3 would fail.
+The final theorem relates the linked bytes to the result specification without
+assuming that the generator of `Source.lean` implements C correctly. A discrepancy
+between C and Lean that preserves the specified outputs can survive these proofs.
+Applying the theorem to a running program still requires matching the bytes it loads.
 
 ### Loops over arrays
 
@@ -597,9 +645,18 @@ executor stops in the changed code at a place where it does not stop without the
 case "refused" and does not count it as found, because this says nothing about the theorem. No case of this
 run was refused.
 
-The whole test ends with status 2, which is neither a pass nor a failure. The only cause is that Lean gives
-up at a limit for two changes of `_uniform_filter_groups` on each machine, which are listed
-[below](#controls). A change that the proof takes ends it with status 1.
+To select the cases for each experiment, run the corresponding command.
+
+```sh
+python3 -B tests/machine/lines.py UniformLine UniformGroup CorrelateLine CorrelateGroup
+python3 -B tests/machine/lines.py CorrColumns CorrCross CorrLanes
+python3 -B tests/machine/lines.py SerialSum Tree Apply RmsRows
+python3 -B tests/machine/lines.py UniformGroups
+```
+
+With no names the script includes `UniformGroups`. The recorded run ends with
+status 2 because of two limits per machine [below](#controls). A change that
+the proof accepts ends it with status 1.
 
 For 9 other changes, in earlier runs on the same day, Lean gave up at one of its limits. They are
 **unknown**, not found:
@@ -708,8 +765,8 @@ The same two directories have a theorem `right` for `as_if_rms_ordered_rows` and
 | `as_if_mean_apply` | multiplies the row by one factor | `Apply` | `Square.apply` in the same file |
 | `as_if_rms_ordered_rows` | leaves `x[i] * (1 / sqrt (mean + eps))` in `y[i]` | `RmsRows` | `Square.rms` in [Mean.lean](../AsIf/Machine/Lines/Mean.lean) |
 
-`mean` is the binary64 sum of the squares, added in the order of the row, divided by `n` and rounded to
-binary32. The squares, the factor and the products are binary32, and each step rounds to nearest. The
+For an empty row `mean` is +0. Otherwise it is the binary64 sum of the squares, added in the
+order of the row, divided by `n` and rounded to binary32. The squares, the factor and the products are binary32, and each step rounds to nearest. The
 code adds the squares in lanes first. It takes this sum only if a bound for the error shows that the sum
 in the order of the row has the same mean, and else it adds them again in that order. `guard_mean` in
 `Mean.lean` proves that this test is right. The theorem holds for every row, also with infinities and
@@ -727,7 +784,8 @@ one row and with two.
 
 The image has the portable branch of [square_mean.h](../kernels/square_mean.h). The branches with AVX2 and
 AVX-512 are other machine code and have no theorem from bytes, and neither has a copy of the function that
-a compiler puts into another function.
+a compiler puts into another function. The comparison with other implementations in
+[`image_loop.c`](../tests/isa/image_loop.c) covers a sample of rows.
 
 [lines.py](../tests/machine/lines.py) has 3 or 4 changes of one instruction for each function and machine, 26 in
 all, and for each loop at least one inside of it or at its end. A run on 24 December 2026 with `lines.py`
@@ -769,7 +827,9 @@ build, and not about one with other flags, such as those of [columns.mk](../benc
 The theorems are for both machines, and each says that the function returns and changes nothing in
 memory. `weights_ok` and `scales_ok` say that the result is 1 if every scale of the row passes the
 test that [QuantScale.lean](../AsIf/Optimizations/QuantScale.lean) assumes for a fused product and
-sum, and 0 if one does not. The row has to be readable. `nearest_int` says that the result is the
+sum, and 0 if one does not. The [row contract](../AsIf/Machine/Quant/Checks.lean)
+requires readable space without address wraparound. An empty row passes.
+`nearest_int` says that the result is the
 nearest integer, and the even one of two, for a finite binary32 number with |v| <= 4194303. The limit
 is needed: `above_limit` shows that the same steps give -4194304 for 4194304. Larger numbers,
 infinities and NaN are outside of the contract. `level_word` puts the result of `nearest_int` into
@@ -788,7 +848,9 @@ together:
   instruction, `ud2` and `udf`, and there the decoder has no rule, as it must be.
 - The other instructions are not tried: 28 of 39 on x86-64 and 35 of 42 on AArch64.
 
-The 6 runs without a change pass.
+The 6 runs without a change pass. `quant.py` allows the four known depth
+limits to coexist with exit status 0. Count them separately when reporting
+the 20 proof rejections and two cases without a decoder rule.
 
 [kernels/tile_image](../kernels/tile_image/library.c) has the tile of the same header,
 `asif_q4_columns_tile`, for 1 and 8 tokens, each with a fused and with a separate product
@@ -800,6 +862,12 @@ no theorem here is about them either.
 list, for the machine in [AsIf/X86/ISA](../AsIf/X86/ISA).
 [Four theorems](q4-columns.md#the-tile-from-its-machine-code) about these lists say that a tile
 computes the recurrence of [QuantScale.lean](../AsIf/Optimizations/QuantScale.lean) for each output word.
+They require a block count that fits, an aligned panel, correct stored sums,
+the specified constants and memory permissions, and the scale checks for
+the fused recurrence. The [eight-token case](../AsIf/X86/QuantColumns/Run8.lean)
+also needs a stride of at least 16 output words and eight readable and writable
+bytes below the stack pointer. Those bytes may change. The separate recurrence
+allows a different NaN.
 
 [image_quant.c](../tests/isa/image_quant.c) compares the small functions with their
 definitions on all 2^32 numbers and on all 2^32 scales of one block. For rows with more

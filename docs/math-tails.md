@@ -12,12 +12,13 @@ the listed ranges, and observes every output bit. It excludes flags.
 
 The [integer checker](../tests/oracle/tails.c) links a separately compiled
 scalar candidate. It enumerates every encoding in each stated range,
-including both signs where indicated. These are [actual baseline results](../tests/oracle/evidence/tails-7804b6f1.txt)
-on z with the original header from `75a79f76`, Clang 23.1.5,
-`-O2 -mfma -fno-fast-math -ffp-contract=off -fno-lto`. The reference
-derivations below are mathematical arguments, with a Lean result for
-one rounding step. Enumeration checks the compiled implementation.
-None of these counts includes the interior of a function's domain.
+including both signs where indicated. The [baseline log](../tests/oracle/evidence/tails-7804b6f1.txt)
+records counts and the first three mismatches per function. The study
+used the original header from `75a79f76` on z with Clang 23.1.5,
+`-O2 -mfma -fno-fast-math -ffp-contract=off -fno-lto`. The log does
+not contain a binary digest or floating-point environment check.
+The counts concern the ranges below. They exclude the interior of
+each function's domain and make no statement about device kernels.
 
 | Function | Finite range | Checked | Wrong |
 |---|---|---:|---:|
@@ -28,6 +29,21 @@ None of these counts includes the interior of a function's domain.
 | exprel | x ≤ −30 | 1,032,847,360 | 6 |
 | log Φ | x ≤ −2²³ | 880,803,840 | 3,509,460 |
 | log erfc | x ≥ 2²³ | 880,803,840 | 34,773 |
+
+The first disagreements illustrate why a check needs the output word.
+All inputs and outputs below are raw binary32 encodings from the
+[same log](../tests/oracle/evidence/tails-7804b6f1.txt). The
+[fixed vectors](../tests/oracle/regression.vectors) retain the expected words.
+
+| Function | Input | Inherited | Expected |
+|---|---|---|---|
+| J₁ | `00000003` | `00000002` | `00000001` |
+| Trigamma | `500005a7` | `2efff4b2` | `2efff4b3` |
+| Dawson | `4680057b` | `37fff50a` | `37fff50b` |
+| Scaled E₁ | `4c0005a9` | `32fff4af` | `32fff4ae` |
+| exprel | `c1f00ff1` | `3d087f78` | `3d087f77` |
+| log Φ | `cb000800` | `d6001000` | `d6001001` |
+| log erfc | `4b000800` | `d6801000` | `d6801001` |
 
 ### J₁ near zero
 
@@ -41,7 +57,9 @@ The omitted term is smaller than half a subnormal unit. Even m therefore
 rounds to m/2. Odd m falls strictly below the midpoint, giving floor(m/2)
 irrespective of parity. Restore the sign by oddness, including signed zero.
 The inherited rounding of a/2 alone fails exactly when m mod 4 = 3.
-In particular a reference rounded first to binary64 makes the same mistake.
+At `00000003`, for example, the exact value lies just below 1.5
+subnormal units. The cubic term is lost even on rounding J₁ to
+binary64, so narrowing that reference would reproduce the error.
 
 ## A shared test for four reciprocal approximations
 
@@ -89,8 +107,10 @@ Dawson. The remaining relative corrections are below 2⁻⁴⁸ ≤ 1/T.
 * **exprel(−a).** The exact relative decrement is exp(−a).
   For a ≥ 34 this is below 2⁻⁴⁸. For 30 ≤ a < 34 it is below 27/2⁴⁸.
   Only 12 words satisfy D− ≤ 27. [The corpus generator](../tests/oracle/cases.py)
-  independently enumerates and sends all 12 to Arb. The checker records
-  the six crossings as explicit exceptions. Run both tests together.
+  selects all 12, both signs and adjacent words. The integer checker
+  encodes the [six crossings](../tests/oracle/evidence/75a79f76.txt)
+  explicitly. It cannot independently detect an incorrect exception
+  list. The interval check below evaluates the selected inputs with Arb.
 
 ## One FMA for two Gaussian log tails
 
@@ -112,11 +132,19 @@ The following strict intervals hold for either correction.
 
 In doubled units every relevant binary32 midpoint is a multiple of 256.
 No such multiple lies in s plus the open interval in the last column.
-For instance, square residues modulo 16 are 0, 1, 4 and 9, so the first
-interval cannot reach one. Thus replacing c by 17 keeps every rounding
+For instance, square residues modulo 16 are 0, 1, 4 and 9. Doubling a
+square gives 0, 2 or 8. To hit a multiple of 16 in the first open
+interval, s would need residue 13, 14 or 15. In the second interval,
+s is divisible by four with residue 0, 4 or 8 modulo 16. In the last
+two intervals, s is divisible by 64 and 256 respectively. Since 34
+lies inside every interval, replacing c by 17 keeps every rounding
 decision, including overflow. Dropping c altogether fails even for exact
 square midpoints. A single fused operation with addend −17 avoids both
 the original intermediate overflow and any logarithm evaluation.
+At `df800000` (−2⁶⁴), forming x² first gave `ff800000` for log Φ.
+The [interval reference](../tests/oracle/evidence/75a79f76.txt) and
+[`ShiftedLog.missed_tails`](../AsIf/Optimizations/ShiftedLog.lean)
+give the finite result `ff000000`.
 
 [TailFMA.log_cdf and log_erfc](../AsIf/Optimizations/TailFMA.lean)
 prove these branch expressions for every magnitude word from
@@ -139,7 +167,9 @@ The corrected [CPU implementation](../kernels/x86_64/math_core_cr.h)
 and [Metal implementation](../kernels/metal/asif_math_core_cr.metal)
 use truncation in the tiny J₁ range and the two fused log formulas.
 In the four reciprocal kernels the leading term is obtained by division.
-Where the correction can matter, T is 2⁴⁸. Since 0 < D± < 2m, a
+At large exponents some branches divide a scaled significand and
+restore the exponent separately. Where the correction can matter,
+T is 2⁴⁸. Since 0 < D± < 2m, a
 32-bit wrapping multiply recovers the entire distance. The implementation
 uses that distance to choose a neighboring word. At a binade boundary the
 significand for the leading term in these units is 2²⁴. The guards avoid
@@ -153,12 +183,38 @@ changing the baseline cutoff from −30 to −34 and running
 crossings, exactly those with D− = 1 and a < 32 need a decrement.
 The corrected branch uses that predicate and keeps the original cutoff.
 
-On z the [new sweep](../tests/oracle/evidence/tails-corrected.txt)
+On z the [corrected sweep](../tests/oracle/evidence/tails-corrected.txt)
 found no errors and no undecided cuts across the same 6,401,556,480
 function/word pairs. The inherited result was 16,403,370 wrong pairs.
-Both counts refer only to the ranges above. Each function later passed a
-[full-domain sweep](math-audit.md#full-scalar-sweeps-on-z). The
-[regression file](../tests/oracle/regression.vectors) includes every
-mismatch from the initial independent sample, the failed experiment,
-five evaluation-order witnesses and one ordinary input per function.
-`make oracle-recheck` in the oracle shell recomputes its expected words.
+Each function later passed a separate
+[full-domain sweep](math-audit.md#full-scalar-sweeps-on-z).
+
+For the current source, the [oracle targets](../tests/oracle/targets.mk)
+exercise three different checks in the oracle shell.
+
+* `make oracle-tails` repeats the finite-range census and fails on a
+  mismatch or an undecided cut. It assumes the floating-point mode
+  stated above.
+* `make oracle-cases` includes the potential exprel crossings in a
+  larger interval-oracle comparison.
+* `make oracle-recheck` regenerates the expected column for the fixed
+  inputs. The [regression driver](../tests/oracle/regression.py) used
+  by `make oracle-regression` also checks that the original witnesses
+  remain present, including all 21 mismatches printed by the old
+  integer checker. The historical counts include additional mismatches
+  whose individual words were never printed.
+
+## Separate proofs of the generated scalar definitions
+
+The [translation from C](math-core-lean.md#from-c-to-lean) is trusted.
+For finite inputs the [J₁](../real/AsIfReal/J1.lean),
+[Dawson](../real/AsIfReal/Dawsn.lean),
+[exprel](../real/AsIfReal/Exprel.lean), [log Φ](../real/AsIfReal/Logndtr.lean)
+and [log erfc](../real/AsIfReal/Logerfc.lean) theorems cover the
+generated definitions throughout their domains. The
+[trigamma theorem](../real/AsIfReal/Trigamma.lean) excludes poles at
+nonpositive integers and the [scaled E₁ theorem](../real/AsIfReal/E1e.lean)
+requires positive finite inputs. [`Spec32`](../real/AsIfReal/Machine/Spec32.lean)
+includes exceptional cases. Those results establish real-function
+rounding for the modeled programs. They do not verify the C integer
+checker or reconstruct either archived executable.

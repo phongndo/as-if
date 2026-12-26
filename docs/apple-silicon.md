@@ -1,5 +1,9 @@
 # Apple M5 Pro: CPU and Metal checks
 
+For the separate [softmax study](softmax-metal.md), the repository keeps
+two sets of NEON and Metal traces, denominator digests and full-domain
+gap classifications. Those records include disagreements.
+
 These drivers run the NEON and Metal kernels on an Apple M5 Pro and fail on a
 wrong word. The checkout keeps no run log for them, so the text below states
 what each driver checks. Confirming a result needs a rerun. The

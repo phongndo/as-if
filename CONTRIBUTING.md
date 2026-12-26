@@ -18,6 +18,11 @@ fix. For a change, start with one small, reproducible step.
 
 ## Review and AI assistance
 
+Start with the [method](docs/methodology.md). State what the caller
+observes, what the implementation knows and which inputs could still
+disagree. When claiming a minimum, give the matching impossibility
+argument under the same cost assumptions.
+
 Follow the [review procedure](VERIFICATION.md#reviewing-a-finding).
 Include the claim ID, strongest counterexample tried, evidence that the
 control reached the check, and remaining gaps. Update the
@@ -31,21 +36,15 @@ still describe the wrong operation.
 
 ## Continuous integration
 
-Each job starts from a clean checkout. The `check` job requires all of them.
+Use the [job matrix and commands](docs/verification-tiers.md#jobs) for
+the check that covers your change. Start with the smallest local test in
+the [run guide](docs/running.md), then run its CI tier from a clean
+checkout. The final `check` job requires every dependency.
 
-| Job | Command | What it covers |
-| --- | --- | --- |
-| Unit | `python3 -BOu tools/ci.py unit` | The benchmark and CI tools, with corrupted inputs, and links in the documentation |
-| Proofs | `bash tools/ci.sh proofs` | Lean build, axiom audit, fresh replay and byte checks. It adds `make check` when the runner has every required CPU feature and warns otherwise |
-| Kernels | `bash tools/ci.sh kernels` | Portable kernels, LLVM passes, cross-target code generation and software Vulkan |
-| Evidence | `bash tools/ci.sh evidence` | Archived measurements: hashes, schemas and recomputed statistics |
-| Sweeps | `bash tools/ci.sh sweeps --shard I/6` | Every binary32 input through each math-library fold |
-| Cross | `python3 -B tests/cross/leaves.py` in the `cross` shell | RISC-V and AArch64 assembly under QEMU |
-
-CI does not time anything and has no physical GPU, RISC-V board or model
-weights. For a hardware claim, attach results from that device at the reviewed
-revision. The [verification guide](VERIFICATION.md) and
-[tier notes](docs/verification-tiers.md) describe the limits.
+Hosted checks do not collect timings and have no physical GPU, RISC-V
+board or model weights. For a hardware claim, attach results from that
+device at the reviewed revision and state what CI can replay. The
+[verification guide](VERIFICATION.md) explains how to review the evidence.
 
 ## Rights and credit
 

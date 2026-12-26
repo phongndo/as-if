@@ -8,12 +8,13 @@
 [Evidence](../benchmarks/torch_rng_evidence.py)
 
 ```python
-model = LlamaForCausalLM(config)   # most of this time is random numbers
+model = LlamaForCausalLM(config)  # most of this time is random numbers
 ```
 
-On the CPU, PyTorch draws every random number from one serial Mersenne Twister. `uniform_`, `normal_`,
-`random_` and `bernoulli_` call it once per element, through a function in another file. That
-call costs more than all the arithmetic after it, and it keeps the loop scalar.
+The tested CPU paths for `uniform_`, `normal_`, `random_` and `bernoulli_`
+draw from PyTorch's Mersenne Twister. The original loop calls the
+generator for individual draws. A draw can consume one or two 32-bit
+words, depending on the distribution, type and build.
 
 The stream does not have to change for that to end. The generator makes its state in blocks of 624 words
 anyway. The patch takes whole blocks:
@@ -30,15 +31,21 @@ scope. With a NaN mean, NumPy can see a change to a floating-point exception fla
 and raise an exception around `normal_`. See [correctness](#correctness).
 
 **This is version 2.** An independent audit found [three faults](#three-faults-of-version-1) in version 1, one of them a program that
-hangs. Version 2 fills on the calling thread, as PyTorch does today, and keeps all its checks. In [two sessions](#speed), it built the small model **2.404–2.451× as fast**
-as the original AVX2 kernels compiled the same way. This measures model construction.
+hangs. Version 2 fills on the calling thread and restores the missing
+range check. In [two sessions](#speed), it built the small model
+**2.404–2.451× as fast** as the original AVX2 kernels compiled the same
+way and 2.592–2.667× as fast as the wheel. Both matched builds are
+modules loaded alongside the wheel. This measures model construction.
 It says nothing about inference or training throughput.
 
 The tested release build preserved the NaN bits and states restored by `set_state`. The sanitizer build can change NaN signs, as described below. One case has no defined result:
 PyTorch accepts a state whose counters point past the end of its 624 words, and then reads past them. That is
 from its source, and we did not run it.
 
-**Result of version 1.** On one thread `LlamaForCausalLM(config)` with 35.4 million parameters takes 77–81 ms instead of 210–219: **2.63–2.80 times as fast** with AVX2, and 3.53–3.68 with the new AVX-512 kernels.
+**Superseded version 1.** Against the wheel on one thread,
+`LlamaForCausalLM(config)` with 35.4 million parameters took 77–81 ms
+instead of 210–219. The ratios were 2.63–2.80 with AVX2 and 3.53–3.68
+with the new AVX-512 kernels.
 Four layers in BF16 gain 3.13–3.20 times, twelve encoder layers of `torch.nn` 2.48–2.61, and the loop of [issue 22414](https://github.com/pytorch/pytorch/issues/22414) 1.93–1.96. In none of the 840 runs is the speed below 0.95 times
 PyTorch's, the limit of the plan. Calls for 1 to 16 numbers gain nothing, and some kinds are up to 4% slower: `normal_` of 16 numbers is slower in every run.
 
@@ -46,8 +53,11 @@ PyTorch's, the limit of the plan. Calls for 1 to 16 numbers gain nothing, and so
 
 - **Refresh.** The first loop reads words ahead of the one it writes, at any vector width. The second
   reads 227 words behind, so up to 227 lanes are safe and 228 are not.
-- **Conversion.** The expressions are those of PyTorch's `TransformationHelper.h`. Ranges below 2^28 take the
-  remainder by a multiplication, as Granlund and Montgomery describe. `bernoulli_` compares integers
+- **Conversion.** The expressions are those of PyTorch's `TransformationHelper.h`.
+  [`BlockRandomFromTo`](../benchmarks/pytorch/BlockRandom.h) asks the
+  distribution how many words it consumes. When it consumes one and
+  the range fits in 32 bits, the kernel computes the remainder by
+  multiplication, as Granlund and Montgomery describe. `bernoulli_` compares integers
   instead of doubles.
 - **`normal_`** fills 2,048 uniforms at a time and transforms them while they are in the first cache. The
   transform is PyTorch's own. For AVX-512 the patch adds the same operations on 16 lanes.
@@ -65,9 +75,14 @@ the wider vectors as well as from the blocks. The AVX2 times alone show what the
 
 The [Lean proof](../AsIf/Optimizations/Twist.lean) covers three steps. A vector step of the refresh equals its serial
 steps, at any width in the first loop and up to 227 in the second (`twist_low`, `twist_high`), and 228 fails
-(`sharp`). The multiplication gives the remainder for all 32-bit words (`mod_correct`), and for every divisor from 1 to 2^32 - 1 its
-multiplier fits into 32 bits, as the C++ stores it (`magic_fits`). For a larger divisor it can be exactly 2^32, as an example in the file shows. The file also has lemmas on a jump ahead in the stream (`jump`, `jump_state`), for the
-threads of version 1. **The patch no longer jumps and does not use them.**
+(`sharp`). For a 32-bit input and a positive divisor `d`,
+`mod_correct` requires a shift `l` with `d ≤ 2^l < 2d`.
+For divisors from 1 to 2^32 − 1 the multiplier fits the 32 bits used in
+C++ (`magic_fits`). For a larger divisor it can be exactly 2^32.
+
+The jump lemmas (`jump`, `jump_state`) for version 1 assume a
+polynomial relation on the stream and the corresponding remainder
+identity for the jump distance. **Version 2 does not jump.**
 
 Not proved: the C++ and the conversions to floating point. Both are tested against the wheel's own kernels, in one process:
 
@@ -86,6 +101,12 @@ Not proved: the C++ and the conversions to floating point. Both are tested again
 | `defects` | 8 planted errors in the serial functions and 29 in the blocks or the choice between them, each caught by the suite named with it | Other errors may pass |
 
 These tests need the wheel, so CI does not run them. CI checks the proof and the archived sessions.
+
+The [draw test](../tests/kernels/torch_rng.py) checks the two inputs
+of `normal_` separately. It records which 24-bit values occur in
+each position across two layouts with standard deviations 1 and 0.02.
+Coverage is pooled across the layouts. It does not cover all 2^48
+pairs or all draws for each parameter choice.
 
 **The bits of a NaN.** In our build `normal_` gives the wheel's NaNs bit for bit for the pairs of arguments that we tried. The function `infinite` of the [test](../tests/kernels/torch_rng.py)
 lists them. Another build may give others. With the options of the sanitizers and SSE2, `normal_` with a NaN mean and an infinite `std` gives some NaNs the other sign, and PyTorch's unpatched source,
@@ -216,8 +237,10 @@ The second table is for AVX2. With AVX-512 the same calls gain 9.60–9.90, 5.38
   and is itself compiled with `-fno-trapping-math`. The numbers do not depend on them.
   But a program that reads the flags can notice: under `numpy.errstate(all='raise')` a function of `numpy.vectorize` that calls `normal_` with a NaN mean raises an
   error with the patch and none without.
-- `normal_` in binary64 gains little. Most of its time is in scalar `log`, `sin` and `cos`. The timed module was linked here and takes `log` in its version of
-  glibc 2.29, the wheel takes the older one, which goes through a wrapper. A later screen, which is not archived, found hardly any difference between the two. The functions for binary32 have equal versions in both.
+- `normal_` in binary64 gains little. It still calls scalar `log`, `sin`
+  and `cos`. The difference in the imported version of `log` described
+  [above](#version-1) applied to version 1. Version 2 checks common
+  imported symbol versions against the wheel with [`plain.py`](../benchmarks/pytorch/plain.py).
 - `normal_` with fewer than 16 numbers or with a stride, `random_` over all 64-bit integers, `exponential_`, `randperm`, dropout with a tensor of
   probabilities and the other distributions are unchanged.
 - The patch is for PyTorch 2.16.0. It also applies to the main branch at `a30a7ef5`, where it was not built.

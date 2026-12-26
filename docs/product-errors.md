@@ -34,6 +34,13 @@ the hypothesis that the real residual is exact precisely when the
 sum of the unbiased exponents and the two trailing-zero counts is at
 least −103.
 
+The probe checks the high word first, skips the residual if the product
+overflows, and otherwise compares the low word with the **rounded**
+binary64 residual. It then tests equality with the exact residual as a
+separate condition. Thus the first row above passes the instruction check
+and fails exact error recovery. This failure needs no intermediate
+overflow, unlike the [TwoSum example](addition-errors.md).
+
 The [observations](../tests/cross/twoprod.words) agree on the Ryzen 9
 9950X and M5 Pro, and under QEMU 11.1.2 for RV64GCV with VLEN 128, 256
 and 512, both VL policies. The probes used round-to-nearest ties-to-even

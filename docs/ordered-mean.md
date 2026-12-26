@@ -1,5 +1,9 @@
 # Parallel RMSNorm with a serial result
 
+When a caller tests the mean against a threshold, it may need less than
+the mean word. See [the decision table](observed-mean.md) for the separate
+proof and its refusal cases.
+
 An ordered binary64 sum can dominate the cost of normalizing binary32
 rows. When only the narrowed mean is needed, a different sum often
 gives enough information to recover exactly that mean. On one Zen 5
@@ -137,9 +141,11 @@ bootstrap intervals. They have no joint coverage.
 | Forced replay 16 × 2304 | 8-row tiles | 0.173–0.174 | 0.173–0.174 |
 | 40 MiB input stream | Clang serial | 2.204–2.229 | 2.196–2.235 |
 
-The [two](../benchmarks/evidence/mean.tar.gz)
-[archives](../benchmarks/evidence/mean-alt.tar.gz) contain all
-comparisons, raw block pairs, activity windows and text sizes. At
+The [primary](../benchmarks/evidence/mean.tar.gz) and
+[reversed](../benchmarks/evidence/mean-alt.tar.gz) layouts contain all
+comparisons, raw block pairs, activity windows and text sizes. Forced
+replay is the adverse control. When every row needs the original sum,
+the tiled method avoids the failed speculative pass. At
 `27bd51757de67f5cc21679720302e1d6bd1ad63c`, the 9950X ran on core 14.
 The primary ggml comparison took 457.61–460.49 µs per 400 calls against
 76.74–82.61 µs for the guard. Reversing object order increased the spread

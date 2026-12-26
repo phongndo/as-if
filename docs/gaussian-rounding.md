@@ -1,12 +1,27 @@
 # Normal CDF rounding from rational approximations
 
 The witnesses in [NormCdfCompare](../AsIf/Optimizations/NormCdfCompare.lean)
-resolve two [binary64 disagreements](math-audit.md) independently of
-the candidate kernels and of Arb. The positive input `33a06c99` rounds
-directly to `3f000001`. The negative input `b3206c99` rounds directly
-to `3effffff`. Both round through binary64 to `3f000000`. In each case
-the intermediate value is a different binary32 midpoint. The spacing
-below one half is half the spacing above it.
+resolve two [binary64 disagreements](math-audit.md#which-compositions-actually-double-round)
+independently of the candidate kernels and of Arb. Each row starts
+with an exact binary32 input to the normal CDF Φ. Both formats use
+round-to-nearest, ties to even.
+
+| Input | Direct binary32 | Φ rounded once to binary64 | Narrowed to binary32 |
+|---|---|---|---|
+| `33a06c99` | `3f000001` | `3fe0000010000000` | `3f000000` |
+| `b3206c99` | `3effffff` | `3fdffffff0000000` | `3f000000` |
+
+Each intermediate word is a binary32 midpoint. The spacing below one
+half is half the spacing above it. In both cases the even neighbor is
+one half. A check against the narrowed result would reject a correctly
+rounded implementation.
+
+The theorem compares the direct and two-stage routes. The
+[MPFR diagnostic](../tests/oracle/orders.c) instead rounds *each*
+operation in `z = x / sqrt(2)` and the graphs `erfc(-z)/2` and
+`(1+erf(z))/2` to 53 bits. It prints those CDF results without
+asserting either value. Inspect the output of `make oracle-orders`
+in the oracle shell before drawing conclusions about those graphs.
 
 ## Mathematical specification
 
@@ -24,9 +39,9 @@ times arctan(1), using
 [Euler's arctangent series, equation 28](https://cs.uwaterloo.ca/journals/JIS/VOL25/Abrarov/abrarov5.pdf#page=12).
 For z between zero and one its initial term is z/(1+z²) and its
 successive ratios are (2n+2)z²/((2n+3)(1+z²)). These are classical
-identities. The formal specification starts at these expansions.
-It does not derive them from an integral definition of Φ or a
-geometric definition of π.
+identities. The rational specification starts at these expansions.
+The [scalar program proofs](#the-scalar-programs) use a separate
+definition of Φ by an integral.
 
 ## Why finite checks suffice
 
@@ -73,13 +88,16 @@ each step yields an enclosure for *all* longer convergents. This avoids
 forming either the tiny erfc or the large exponential. Elsewhere use
 exp(x²) times erfc(x), with erf from the positive series. The relation
 between the two analytic representations is taken from the cited
-identity. A derivation of that identity is outside the Lean model.
+identity. The rational certificate assumes this analytic interpretation.
 
 At `4a4ecf8b` the exact scaled function rounds to `3432c90d` in
 binary32. The binary64 result `3e865921b0000000` narrows to
 `3432c90e`. The certificate for x = −10 checks the overflow
-midpoint directly. A different formula or a tail rule that
-happens to work on these examples still requires its own evidence.
+midpoint directly. Thus even a finite argument can give +∞.
+In the same [module](../AsIf/Optimizations/NormCdfCompare.lean)
+`erfcx_antitone_cut_lt_iff` requires an antitone map, a value strictly
+below the target at the cut and a proof that all earlier values are at
+least the target. It cannot locate the first overflow from one example.
 
 [The generated tables](../AsIf/Optimizations/GaussianTables.lean)
 use the same enclosure checks for the stored corrections to atan,
@@ -88,6 +106,8 @@ the Cauchy CDF and the log Cauchy density. The sign-reflected atan,
 atanpi and erf cases are checked explicitly. In particular the two
 [missed atan results](math-audit.md#an-arctangent-counterexample)
 are now certified independently of the historical library comparison.
+Each table theorem assumes membership of the input and output pair.
+It does not establish that a running kernel looks up that pair.
 The replay and scope are the same as for
 [the natural function tables](math-audit.md#checking-the-natural-function-dictionaries).
 
@@ -101,13 +121,16 @@ For an upper comparison the checker can decrease this exponent to
 midpoint by monotonicity. This permits a finite computation even when
 the width of one ulp of A would itself overflow an exponential.
 
-In the negative normal tail take A = x²/2 and z = |x|√(2π)/T₀ with
-successive continued-fraction parameters n/x². For positive log erfc
-arguments use A = x² and z = x√π/T₀ with parameters n/(2x²).
+For log Φ at x ≤ −4 the specification takes A = x²/2 and
+z = |x|√(2π)/T₀ with successive continued-fraction parameters n/x².
+For log erfc at x ≥ 3 it uses A = x² and z = x√π/T₀ with parameters
+n/(2x²). These cutoffs select an expansion in the specification.
+The fused implementation below starts at much larger magnitudes.
 The [table obligations](../AsIf/Optimizations/TailTables.lean)
 include both log functions. The separate theorem
-`ShiftedLog.missed_tails` derives the corrected words for
-`cb000800` and `df800000` in log Φ and `4b000800` in log erfc.
+`ShiftedLog.missed_tails` derives `cb000800 → d6001001` and
+`df800000 → ff000000` in log Φ and `4b000800 → d6801001` in log erfc.
+The second log Φ output is finite even though the square alone overflows.
 All three inputs exposed errors in the [old tail rules](math-tails.md).
 
 ## Uniform large-tail proof
@@ -134,7 +157,21 @@ rounding cut between the bounds by square residues. [TailRounding](../AsIf/Optim
 transfers this exclusion to the two sides of the rounding cell,
 handling a lower cut below the square term by truncating its
 displacement to zero. This gives a single proof for each branch with
-no list of exceptional words. The interpretation of the expansions as
-the classical real functions uses the identities above outside Lean.
-The proof covers result bits in the arithmetic model. It does not
-verify any compiler lowering or status flags.
+no list of exceptional words. It proves the modeled arithmetic's
+output words against the rational specification. Interpreting those
+expansions as the classical functions uses the identities above.
+
+## The scalar programs
+
+The separate [real CDF proof](../real/AsIfReal/Normcdf.lean) defines
+Φ by the Gaussian integral and proves `normcdf_erfc`. Its
+`normcdff_correct` covers the generated scalar definition for every
+finite binary32 input. The [erfcx](../real/AsIfReal/Erfcx.lean),
+[log Φ](../real/AsIfReal/Logndtr.lean) and
+[log erfc](../real/AsIfReal/Logerfc.lean) proofs likewise cover finite
+inputs. [`Spec32`](../real/AsIfReal/Machine/Spec32.lean) collects the
+cases, including exceptional inputs and zeros. The
+[real proof target](math-core-lean.md#check-it) is `make proof-real`.
+It trusts the C translation. These theorems give no binary64 accuracy
+guarantee for a platform library, nor do they verify a compiler lowering
+or floating-point status flags.

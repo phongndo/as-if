@@ -26,7 +26,7 @@ then forms the residual by adding the low part to ±0.5 in binary32.
 That addition loses the decisive bit. Setting l = 0 in these cases
 gives genuine ties and the old branch gets them right.
 
-The same test gives +∞ for 2⁻¹⁴⁹ scaled by 2²⁷⁶ (expected 2¹²⁷)
+The inherited helper also gives +∞ for 2⁻¹⁴⁹ scaled by 2²⁷⁶ (expected 2¹²⁷)
 and −∞ for 2¹²⁷ scaled by 2⁻²⁵³ (expected 2⁻¹²⁶). The subnormal
 decoder uses the raw zero exponent without normalizing the significand.
 The split shift by −64 and −189 tries to construct an unrepresentable
@@ -122,3 +122,13 @@ bound. `vanish` covers shifts past the significand and `lost_ties`
 checks the exact rational inputs and true ties in the table above.
 The proof starts with the exact value and the direction of the
 residual. It does not assume that C or Metal actually preserves it.
+
+[`scale_spec`](../AsIf/MathCore/Scale.lean) connects a narrower case to
+the [generated scalar helper](../AsIf/MathCore/Source.lean). It requires
+finite inputs, `RN(h + l) = h`, an exponent field from 50 through 253 for
+`h`, and a signed shift between −2³⁰ and 2³⁰ inclusive. The three
+subnormal tie examples above satisfy those hypotheses. Reversing the
+operands, starting with a subnormal high word or shifting by `INT_MIN`
+can violate them. The [regression test](../tests/oracle/scale_df.c)
+also exercises these cases. The theorem gives no general guarantee for
+arbitrary helper calls or Metal execution.
