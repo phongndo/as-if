@@ -10,6 +10,9 @@ currently changes several filters, so a smaller diff needs its own measurements.
 Before submission, retain the original buffering for views whose storage
 independence is unknown. [Two mappings of one file](../line-visibility.md)
 demonstrate why comparing virtual address ranges alone is insufficient.
+[One page mapped twice](../ndimage-linked.md#one-page-in-two-rows)
+also defeats a same-base test. Keep the original order of destination
+writes wherever words may physically coincide.
 
 ## Proposed discussion
 

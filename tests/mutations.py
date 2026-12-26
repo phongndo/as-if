@@ -128,6 +128,13 @@ DEFECTS = [
         "show(rn(z, 8), 8)",
     ),
     Defect(
+        "clamped-weight",
+        "observation-oracles",
+        "tests/observations/positive.py",
+        "mass = state.bit_count() + (state & 1) * extra_zeros",
+        "mass = state.bit_count()",
+    ),
+    Defect(
         "line-right-edge",
         "observation-oracles",
         "tests/observations/line_visibility.py",

@@ -584,6 +584,7 @@ def validate(lines, required, receipts):
     unexpected = []
     current = None
     target_lines = Counter()
+    micro_index = Counter()
     extra_reports = []
     failures = []
     ignored = []
@@ -610,6 +611,14 @@ def validate(lines, required, receipts):
                 building_objects = True
             if current in required and line in BY_TARGET.get(current, ()):
                 target_lines[current, line] += 1
+                if current in machine_reports.MICRO:
+                    plan = BY_TARGET[current]
+                    i = micro_index[current]
+                    if i >= len(plan) or plan[i] != line:
+                        extra_reports.append(
+                            (current, f"out of order at {i + 1}: {line}")
+                        )
+                    micro_index[current] += 1
             elif receipt := match_receipt(line, patterns):
                 if current == receipt[0] and current in required:
                     found[receipt] += 1

@@ -96,6 +96,11 @@ expect(
 )
 expect(
     "observation-oracles",
+    "clamped-weight",
+    r"ValueError: wrong mixed prior at mass 11: \(56, 48, 58\)",
+)
+expect(
+    "observation-oracles",
     "line-right-edge",
     r"ValueError: embedded interval at cell 6: got \[\] expected \[1\]",
 )

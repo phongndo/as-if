@@ -13,6 +13,25 @@ LINT = "nix develop --command env UV_PYTHON_PREFERENCE=only-system make lint"
 ARTIFACT = "python3 -BO tools/lean_artifacts.py"
 UPLOAD = "actions/upload-artifact"
 DOWNLOAD = "actions/download-artifact"
+CHECKOUT = "actions/checkout"
+INSTALL = "cachix/install-nix-action"
+PINS = {
+    CHECKOUT: "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    INSTALL: "f0447bf06aa65bf41cbcb8dc59be1676534b620c",
+    UPLOAD: "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+    DOWNLOAD: "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+}
+TIMEOUTS = {
+    "unit": 10,
+    "validate": 60,
+    "math64": 120,
+    "replay": 180,
+    "assemble": 120,
+    "verify": 180,
+    "sweeps": 45,
+    "cross": 15,
+    "check": 2,
+}
 
 
 def fields(block):
@@ -68,6 +87,8 @@ def expected_actions():
     for job, count in SHARDS.items():
         commands[job] = [f'{RUN} {job} --shard "${{{{ matrix.shard }}}}/{count}"']
     commands["replay"].append(UPLOAD)
+    for name, steps in commands.items():
+        steps[:0] = [CHECKOUT] if name == "unit" else [CHECKOUT, INSTALL]
     return commands
 
 
@@ -113,10 +134,11 @@ class Workflow(unittest.TestCase):
                     stage = fields(step["env"])["ASIF_REPLAY_STAGE"]
                 continue
             self.assertNotIn("if", step)
-            action = step["uses"].partition("@")[0]
+            action, _, revision = step["uses"].partition("@")
+            self.assertEqual(revision, PINS.get(action), action)
+            actions.append(action)
             if action not in (UPLOAD, DOWNLOAD):
                 continue
-            actions.append(action)
             options = fields(step["with"])
             if action == UPLOAD:
                 self.assertEqual(options["include-hidden-files"], "true")
@@ -164,6 +186,8 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(jobs), {*commands, "check"})
         for name, body in jobs.items():
             job = fields(body)
+            self.assertEqual(job.get("runs-on"), "ubuntu-24.04", name)
+            self.assertEqual(job.get("timeout-minutes"), str(TIMEOUTS[name]), name)
             self.assertNotIn("continue-on-error", job)
             self.assertNotIn("defaults", job)
             self.check_matrix(name, job)
@@ -206,6 +230,10 @@ class Workflow(unittest.TestCase):
         # A stale expectation would make every negative fixture pass.
         self.check_workflow(original)
         for pattern, edit in (
+            (r"ubuntu-24\.04", "ubuntu-22.04"),
+            (r"timeout-minutes: 180", "timeout-minutes: 1"),
+            (r"(upload-artifact@)[a-f0-9]{40}", r"\1deadbeef"),
+            (r"(install-nix-action@)[a-f0-9]{40}", r"\g<1>" + "0" * 40),
             (r"^ *verify: *\n( +)", r"\g<0>continue-on-error: true\n\1"),
             (r"^ *verify: *\n( +)", r"\g<0>if: false\n\1"),
             (

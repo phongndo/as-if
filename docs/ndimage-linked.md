@@ -39,7 +39,9 @@ file. [A constructed certificate](line-visibility.md#a-regression-in-a-real-call
 exposes that error in the earlier patch. The new guard avoids the external
 destination in this example. It relies on flat address arithmetic and
 ordinary NumPy allocation. It assumes an owned allocation has no hidden
-alias under a second mapping. A test of pointer order between unrelated
+alias under a second mapping. Even at the same base it requires distinct
+destination pixels to refer to distinct storage cells. The guard does
+not verify that premise. A test of pointer order between unrelated
 array objects would itself require care under
 [C §6.5.8](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=113).
 
@@ -50,6 +52,48 @@ quotient [two steps above $M$](review.md#arithmetic). The
 finite range above $M$ explicitly, including the nearest-even overflow
 midpoint `0x1.ffffffp+127` and its negative. The mathematical window
 average alone cannot justify the range of the computed quotient.
+
+### One page in two rows
+
+A continuous range of virtual addresses can revisit a physical page.
+The [in-place test](../benchmarks/scipy_ndimage/repeated_pages.py) maps
+a temporary file into an isolated process. Each of 32 rows holds 1,024
+binary32 words, exactly one 4 KiB page. Put a unit impulse at column 10
+in the first and last rows and leave everything else at positive zero.
+Run the horizontal size-five filter in place. Repeat with the last row
+mapped to the first page of the file. The input words and virtual
+strides are identical in the two trials. The test checks sharing by
+writing in both directions before initializing the impulses.
+
+Stock reads 31 rows, writes them, then reads row 31. In the repeated
+layout this last read sees the already filtered row zero. The grouped
+schedule takes both copies into the same visit of 32. At column 14,
+four positions after the impulse, one pass gives `00000000` and two
+give `3d23d70a`. The test computes the responses independently with
+rational arithmetic, including the intermediate binary32 rounding.
+Eight physical pixels differ, visible at sixteen logical positions.
+
+| [Pinned images](../benchmarks/evidence/ndimage-linked-inputs.json) | Distinct pages | Repeated page |
+| --- | --- | --- |
+| Wheel and stock GCC and Clang, both layouts | All five give one pass | All five give two passes |
+| Earlier and grouped GCC and Clang, both layouts | All eight give one pass | All eight give one pass |
+| Checked Clang, both layouts | Both give one pass | Both give one pass |
+
+Both checked images reported exactly the expected visit and two complete
+groups. The visit trace says which code ran. It cannot tell whether two
+addresses share storage. Even a perfect implementation of the
+[model](#what-the-proofs-connect) can fail to preserve the stock result
+outside its premises. We have no reason to assume SciPy promises a
+particular answer on this layout.
+
+Run this on x86-64 Linux with 4 KiB pages after the
+[linked build](../benchmarks/ndimage-linked-plan.md). Use the same
+pinned Python and extension images. No timing is involved.
+
+```sh
+PYTHONPATH=benchmarks OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  .local/filter-env/bin/python -BO -m scipy_ndimage.repeated_pages
+```
 
 ## What the proofs connect
 

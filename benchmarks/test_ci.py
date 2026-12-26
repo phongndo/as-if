@@ -429,6 +429,23 @@ assembly:
                 with self.assertRaises(ValueError):
                     ci.validate(records[:i] + records[i + 1 :], required, marks)
 
+    def test_micro_trial_order(self):
+        for target, first, wrong in (
+            ("x86-micro", "defect no guard:", "64 where only the CPU does"),
+            ("arm-micro", "ok extend-sign:", "35 stops, 0 refused"),
+        ):
+            header = f"Makefile:1: target '{target}' does not exist"
+            rows = list(ci.BY_TARGET[target])
+            i = next(i for i, row in enumerate(rows) if row.startswith(first))
+            with self.subTest(target=target), contextlib.redirect_stdout(io.StringIO()):
+                ci.validate([header, *rows], {target}, set())
+                with self.assertRaisesRegex(ValueError, "out of order"):
+                    moved = [*rows[:i], rows[i + 1], rows[i], *rows[i + 2 :]]
+                    ci.validate([header, *moved], {target}, set())
+                extra = rows[i].rsplit(", ", 1 if target == "x86-micro" else 2)[0]
+                with self.assertRaises(ValueError):
+                    ci.validate([header, *rows, f"{extra}, {wrong}"], {target}, set())
+
     def test_vmath_both_isas(self):
         runs = ci.BY_TARGET["vmath"]
         self.assertEqual(len(runs), 36)

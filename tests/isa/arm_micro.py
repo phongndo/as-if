@@ -1879,75 +1879,155 @@ def pins():
     return missed
 
 
+VECTOR_EDITS = ("vector-result", "vector-word", "vector-deleted")
+
+
+def trials(names=None):
+    """An omitted filter means the full plan. An explicit filter must select work."""
+    plan = ["none", *VECTOR_EDITS, *CONTROLS, *(n for n, _, _ in RULES)]
+    if len(RULES) != 112 or len(plan) != 119 or len(plan) != len(set(plan)):
+        raise ValueError("incomplete or duplicate Arm rule inventory")
+    if names is None:
+        return plan
+    if not names or len(names) != len(set(names)) or set(names) - set(plan):
+        raise ValueError(f"empty, repeated or unknown Arm trials: {names}")
+    return [name for name in plan if name in names]
+
+
+def inventory(vectors):
+    rows = [s for s in vectors.splitlines() if s.startswith("T ")]
+    words = {int(s.split()[2], 16) for s in rows}
+    return rows, len(words), sum(s.endswith(" > fault") for s in rows)
+
+
+def outcome(name, counts, run):
+    """Check the whole summary, status and first twenty examples printed by ArmMicro.check."""
+    rows, words, faults = counts
+    total = len(rows)
+    lines = [s for s in run.stdout.splitlines() if not s.startswith("#")]
+    if not total or run.returncode != int(name != "none") or run.stderr:
+        raise ValueError("unexpected status or diagnostics")
+    if name == "vector-deleted" and (
+        not lines or lines.pop() != f"{total} tests, and not the number in the file"
+    ):
+        raise ValueError("missing wrong-count diagnostic")
+    if (
+        len(lines) < 2
+        or lines[-2] != f"{total} vectors, {words} different words, {faults} faults"
+    ):
+        raise ValueError("wrong vector inventory")
+    m = re.fullmatch(
+        r"([0-9]+) different: ([0-9]+) another result, ([0-9]+) stops, ([0-9]+) refused",
+        lines[-1],
+    )
+    if not m:
+        raise ValueError("missing difference counts")
+    bad, *ways = map(int, m.groups())
+    if bad != sum(ways) or bad > total or ways[0] > total - faults:
+        raise ValueError("inconsistent difference counts")
+    # Examples must be a subsequence of the input. A second totals block
+    # or a Lean error cannot stand in for a vector and a reason.
+    shown = [0, 0, 0]
+    remaining = iter(rows)
+    for vector, reason in zip(lines[:-2:2], lines[1:-2:2], strict=True):
+        if (
+            not vector.startswith("DIFFERENT ")
+            or vector.removeprefix("DIFFERENT ") not in remaining
+        ):
+            raise ValueError("unexpected Arm replay output")
+        fault = vector.endswith(" > fault")
+        if reason.startswith("  model ") and not fault:
+            shown[0] += 1
+        elif (fault and reason.startswith("  hardware ")) or (
+            not fault and reason == "  the model faults"
+        ):
+            shown[1] += 1
+        elif reason == "  refused":
+            shown[2] += 1
+        else:
+            raise ValueError("unrecognized Arm difference")
+    if sum(shown) != min(bad, 20) or any(a > b for a, b in zip(shown, ways)):
+        raise ValueError("inconsistent difference examples")
+    went = total - faults
+    if name in CONTROLS and not (faults and went):
+        raise ValueError("Arm controls require both faults and results")
+    expected = {
+        "none": [0, 0, 0],
+        "vector-deleted": [0, 0, 0],
+        "vector-result": [1, 0, 0],
+        "vector-word": [1, 0, 0],
+        "all-other": [went, 0, 0],
+        "all-stop": [0, went, 0],
+        "all-refused": [0, 0, total],
+    }
+    if name in expected and ways != expected[name]:
+        raise ValueError("wrong effect of control")
+    if not bad and name not in ("none", "vector-deleted"):
+        raise ValueError("wrong effect of planted change")
+    return ways
+
+
 def plant(path, names, jobs):
-    """Whether the vectors pass, and find each wrong rule, result and instruction, or only the wrong
-    rules with these names. The archive must also have its pinned hash."""
+    """Replay each requested control and require its own diagnostic."""
+    selected = trials(names)
+    jobs = min(jobs, int(os.environ.get("LEAN_NUM_THREADS", jobs)))
+    if jobs < 1:
+        raise ValueError("Arm replay needs a positive worker budget")
     if Path(path).resolve() == ARCHIVE.resolve() and pins():
         return 1
+    vectors = Path(path).read_text()
+    counts = inventory(vectors)
+    right = rule("none")
     with tempfile.TemporaryDirectory() as tmp:
 
-        def run(name, lean, vectors):
-            program = os.path.join(tmp, f"{name}.lean")
-            data = os.path.join(tmp, f"{name}.vectors")
-            for file, text in ((program, lean), (data, vectors)):
-                with open(file, "w") as f:
-                    f.write(text)
+        def run(name):
+            sample = (
+                mutate(name.removeprefix("vector-"), path)
+                if name in VECTOR_EDITS
+                else vectors
+            )
+            lean = right if name == "none" or name in VECTOR_EDITS else rule(name)
+            program = Path(tmp) / f"{name}.lean"
+            data = Path(tmp) / f"{name}.vectors"
+            program.write_text(lean)
+            data.write_text(sample)
             r = subprocess.run(
                 ["lake", "env", "lean", "--run", program, "check", data],
+                env=dict(os.environ, LEAN_NUM_THREADS="1"),
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            m = re.search(
-                r"^(\d+) vectors, \d+ different words, (\d+) faults\n"
-                r"\d+ different: (\d+) another result, (\d+) stops, (\d+) refused$",
-                r.stdout,
-                re.MULTILINE,
-            )
-            # A file that does not elaborate finds nothing.
-            counts = [int(x) for x in m.groups()] if m else None
-            return name, counts, r.returncode, r.stdout + r.stderr
+            return name, inventory(sample) if name in VECTOR_EDITS else counts, r
 
-        vectors, right = Path(path).read_text(), rule("none")
-        work = [("none", right, vectors)]
-        work += [
-            (f"vector-{k}", right, mutate(k, path))
-            for k in ("result", "word", "deleted")
-        ]
-        work += [(name, rule(name), vectors) for name in CONTROLS]
-        work += [(name, rule(name), vectors) for name, *_ in RULES]
-        if names:
-            work = [w for w in work if w[0] in names]
         missed = 0
-        # How a defect is found: at best by another result, else by a stop, else by a refusal.
+        # A deleted vector fails by count alone, outside these three categories.
         by = {"another result": 0, "a stop": 0, "a refusal": 0}
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            for name, counts, code, out in pool.map(lambda w: run(*w), work):
-                good = code == (name != "none") and counts is not None
-                total, faults, *ways = counts or [0] * 5
-                if name in CONTROLS:
-                    went = total - faults
-                    good = good and faults > 0 < went
-                    good = good and ways == {
-                        "all-other": [went, 0, 0],
-                        "all-stop": [0, went, 0],
-                        "all-refused": [0, 0, total],
-                    }.get(name)
-                else:
-                    # Without a vector no result differs, but the number in the file is wrong.
-                    same = name in ("none", "vector-deleted")
-                    good = good and (sum(ways) == 0) == same
-                    if good and not same:
-                        by[next(w for w, n in zip(by, ways) if n)] += 1
-                missed += not good
+            for planned, (name, inputs, r) in zip(
+                selected, pool.map(run, selected), strict=True
+            ):
+                if planned != name:
+                    raise ValueError(f"expected {planned}, got {name}")
+                if len(inputs[0]) != len(counts[0]) - (name == "vector-deleted"):
+                    raise ValueError("wrong number of input vectors")
+                try:
+                    ways = outcome(name, inputs, r)
+                except ValueError as e:
+                    print(
+                        f"MISSED {name}: {e}\n{(r.stdout + r.stderr)[-2000:]}",
+                        flush=True,
+                    )
+                    missed += 1
+                    continue
+                if name not in CONTROLS and any(ways):
+                    by[next(w for w, n in zip(by, ways) if n)] += 1
                 print(
-                    f"{'ok' if good else 'MISSED'} {name}: {ways[0]} another result, "
+                    f"ok {name}: {ways[0]} another result, "
                     f"{ways[1]} stops, {ways[2]} refused",
                     flush=True,
                 )
-                if counts is None:
-                    print(out[-2000:])
-        planted = [w for w in work if w[0] != "none" and w[0] not in CONTROLS]
+        planted = [name for name in selected if name != "none" and name not in CONTROLS]
         print(f"{len(planted)} planted defects, {missed} missed")
         print("found by " + ", ".join(f"{w}: {n}" for w, n in by.items()))
     return missed
@@ -2022,7 +2102,9 @@ def main():
     elif o.command == "classes":
         return 1 if classes(*o.files) else 0
     elif o.command == "plant":
-        return 1 if plant(o.files[0], o.files[1:], o.j) else 0
+        if not o.files:
+            a.error("plant requires a vector file")
+        return 1 if plant(o.files[0], o.files[1:] or None, o.j) else 0
     else:
         print(rule(*o.files))
     return 0

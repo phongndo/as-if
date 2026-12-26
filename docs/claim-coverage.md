@@ -50,6 +50,9 @@ observation invalidates a result.
 | 124c | Model | Sample | None | Boolean result after narrowing and the specified chain of positive rational scalings and square roots | Select just `3f800001`. Both ends can return false while the interior returns true. Also try the two-square case where the guard refuses even though both orders agree. |
 | 124d | Model | Exhaustive | None | Winner index alone and number of exact row probes relative to the shortest certificate on the realized input | For two rows in [0,2], vary the winner and rival together. For any m, fix row zero at zero and bound the others in [0,1] to see why the ratio need not be sharp on every box. |
 | 124e | Model | Sample | None | Winning index and the number of exact row values needed to certify it, with and without the winning value | Compare which two summaries need no score probes. A count that cannot distinguish the rivals from their leader must not yield an invented minimum. |
+| 124f | Model | Mixed | None | Single-rounded BF16 result with one question before the addend message | Group any t of the threshold questions. Test zero and the hidden powers from both signs. Try to distinguish all t+1 required answers with t replies. |
+| 124g | Model | Exhaustive | None | BF16 word given the full rounded product, rounded sum and addend message | Use addends `0000`, `0001` and `8001`. Try to merge a pair over the two fixed products. Then compare only the high halves on `08a9 3fe7 0180`. |
+| 124h | Model | Mixed | None | True, false or refusal as a function of the center word | At length three test `3eaaaab2`. Returning true, refusal for four ranks and false needs two cuts on the center despite only one on the exact sum. Try a jump across two adjacent boundaries. |
 
 ### Which choices must stay together?
 
@@ -133,6 +136,7 @@ observation invalidates a result.
 | 132e | None | Sample | None | End seconds, monotonic elapsed time and exclusion history | Preserve the mixed clock sources. Check the original acceptance condition on every part, including the failure. |
 | 132f | None | Sample | Measured | Complete structural similarity score or component labels and count, then elapsed time | Compare each photograph with all three stock builds separately. Count native helper visits, including short groups. Add labeling to the same disk filter and check whether the gain survives. |
 | 132g | None | Sample | Measured | Elapsed time on the shared test domain, split by compiler and build | Remove the visit checks. Compare with the previous patch under both compilers. Substitute identical code and include an operation that cannot reach the helper. |
+| 132h | History | Sample | None | Every output word after one in-place horizontal uniform filter | Make the first and last virtual pages refer to the same file offset. Restore distinct pages with equal initial contents. Check the fourth column after the impulse in both layouts. |
 
 ### Least active reads after a BF16 conversion
 
@@ -217,6 +221,7 @@ observation invalidates a result.
 | 141e | Model | Mixed | None | Mean single-call or merged-verdict cost and the tally of sensitive flips | Split an inseparable pair or merge distinct columns. Count a sensitive but undetermined coordinate on the all-fail vector. Preserve multiplicity under projection. |
 | 141f | Certificate | Mixed | None | Full verdict patterns and the length of each query path | Keep the Bessel pair false while changing its normalization bit, sometimes by changing two checks. Treat overlapping extra obligations as disjoint or silently shorten a vector. |
 | 141g | Model | Exhaustive | None | Number of single-bit flips changing the result, attainable means and optimal first moves | Give the search every possible AND. The triangle still has a strict gap. Break a pair apart only after an earlier answer, and keep a case with an eligible first question and a dead end. |
+| 141h | Certificate | Exhaustive | None | All three verdicts, with a fixed prior and two different sets of permitted binary questions | Ask if all three verdicts are false. That question is unavailable to the AND tree. Increase the mass at zero and compare the cost to the fixed sites again. |
 
 ### Verifying the nearest word with exact comparisons
 

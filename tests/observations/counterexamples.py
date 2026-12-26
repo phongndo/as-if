@@ -131,7 +131,13 @@ def examples():
     lower, tie, higher = map(root, squares)
     if not lower < tie == higher == rn(mid) or not squares[0] < squares[1] < squares[2]:
         raise ValueError("the common view must require two different outputs")
-    yield "norm-cells", "`3f80010f`, `39b505b3`", show(rn(mid)), show(lower)
+    pairs = " and ".join(f"(`{a:08x}`, `{b:08x}`)" for a, b in (legs[0], legs[2]))
+    yield (
+        "norm-cells",
+        pairs,
+        f"Both cast to {show(rn(mid))}",
+        f"{show(lower)} and {show(higher)}",
+    )
 
     # Both requested precisions represent the same sticky surrogate exactly.
     a = read(0x8021)

@@ -74,7 +74,10 @@ writes are still visible to the next read.
 The [revised guard](ndimage-linked.md) leaves the file-backed output on
 the stock path. This test checks a specific behavior of an overlapping
 call. It establishes neither a public alias guarantee nor a general
-criterion for detecting aliases.
+criterion for detecting aliases. A [second experiment](ndimage-linked.md#one-page-in-two-rows)
+repeats a physical page inside a single contiguous in-place image.
+That case defeats even the revised guard. It violates the model's
+assumption of distinct destinations.
 
 ### What was actually observed
 

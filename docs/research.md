@@ -269,8 +269,12 @@ the contract allows.
 The [peak-only softmax test](softmax-index.md) is a way to check every
 part of the method on one problem. Pick the maximum logit, its first
 position and the length. If the guard accepts, prove that no earlier
-index can tie. If it refuses, select a different earlier winner and ask
-for an actual row realizing it. Repeat without changing the denominator.
+index can tie. If it refuses, construct a family of rows, one for each
+possible winner up to and including the first peak. Find **one common
+denominator** for that family. The denominator of the original input
+need not work. For `[-128, +0]` the first weight rounds to zero and
+the denominator is one. With that denominator, an earlier weight would
+have to equal one to tie the peak, which would make the sum two.
 The [integer checker](../tests/observations/softmax_guard.py) tries two
 different constructions. The [proof](../AsIf/Optimizations/SoftmaxCertificate.lean)
 quantifies over all lengths for a serial sum. Check separately the

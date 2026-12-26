@@ -66,6 +66,7 @@ REPORT_PREFIXES = (
     "Shift guards checked ",
     "Conjunction bound ",
     "Accessible masks ",
+    "Mixed prior ",
     "Positive masks ",
     "Cube root typed operations=",
     "Cube root checked ",
@@ -160,6 +161,7 @@ VMATH = tuple(
 CONJUNCTIONS = (
     "Conjunction bound observations=4140 layers=8 tight=4564 controls=4",
     "Accessible masks sites=0..4 families=65814 closures=2551 equal=30746 strict=35068",
+    "Mixed prior mass=26 fixed=60 conjunctions=78 arbitrary=60 depths=7",
     "Positive masks sites=0..4 families=65814 equal=52018 strict=13796 improved=5872",
 )
 
@@ -614,7 +616,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "bench-test": (
         "Passed 108 synthetic diagnostic controls.",
-        "Verified one edit site for each of 172 defects in memory.",
+        "Verified one edit site for each of 173 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),

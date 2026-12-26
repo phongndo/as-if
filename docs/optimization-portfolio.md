@@ -347,9 +347,10 @@ measurements](ndimage-lines.md) used GCC and the helper proof covered
 Clang. The [linked comparison](ndimage-linked.md) checks the Clang
 helper during complete structural similarity and labeling calls. It
 beats stock builds. The earlier, faster patch also has an
-[overlap counterexample](line-visibility.md). The next step is to
-retain the original read order where storage independence is unknown
-and recover the earlier throughput where it is established.
+[overlap counterexample](line-visibility.md). Even the checked path can
+change the final words when [one page occurs twice](ndimage-linked.md#one-page-in-two-rows).
+The next experiment should preserve stock visits and measure how much
+copying can be eliminated within each visit.
 
 **A minimum that did not select the fastest implementation.** The
 [masked BF16 loop](bf16-masked.md) has a precise lower bound on active

@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from unittest.mock import MagicMock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT), str(ROOT / "tests/machine"), *sys.path]):
+    from tests.isa import arm_micro as arm
     from tests.machine import bits, defects, ptx, stops
     from tests.machine import bytes as image
     from tools import ci, machine_reports
@@ -30,6 +32,8 @@ class Reports(unittest.TestCase):
         generated = "384 tests, 136 instructions, 349551 rows"
         self.assertEqual(machine_reports.BY_TARGET["ptx64-lean"].count(generated), 2)
         conflicts = {
+            "x86-micro": "137 planted defects, 1 missed",
+            "arm-micro": "MISSED vector-deleted: no check",
             "machine-stops": "without an imported function: NOT found by none",
             "machine-ptx": "PTX asif_m64_copy: same passes, changed WRONG, other passes",
             "ptx64-lean": "expected.bin was not compared",
@@ -54,6 +58,30 @@ class Reports(unittest.TestCase):
                         validate(target, reports[:i] + reports[i + 1 :])
                     with self.assertRaises(ValueError):
                         validate(target, [*reports, report])
+
+    def test_micro_plans(self):
+        # Read the actual declarations. A forgotten end of either table
+        # must fail even if the driver and its aggregate counts agree.
+        x86 = (ROOT / "tests/isa/X86Micro.lean").read_text()
+        new, base = x86.split("def newDefects :", 1)[1].split("def defects :", 1)
+        names = re.findall(r'\("([^"]+)",', base.split("] ++ newDefects", 1)[0] + new)
+        self.assertEqual(len(set(names)), 137)
+        self.assertEqual(
+            names,
+            [
+                m[1]
+                for row in machine_reports.BY_TARGET["x86-micro"]
+                if (m := re.match(r"defect (.*): [0-9]+ records have it", row))
+            ],
+        )
+        self.assertEqual(
+            arm.trials(),
+            [
+                row[3:].split(":")[0]
+                for row in machine_reports.BY_TARGET["arm-micro"]
+                if row.startswith("ok ") and not row.startswith("ok archive")
+            ],
+        )
 
     def test_intermediate_diagnostics(self):
         for target, lines in {
@@ -92,6 +120,81 @@ class Reports(unittest.TestCase):
         ):
             with self.subTest(line=line), self.assertRaises(ValueError):
                 validate(target, [*machine_reports.BY_TARGET[target], line])
+
+
+class ArmReplay(unittest.TestCase):
+    ROW = "T edf74 1007724e e587dd21 6000000 9 > edf78 9 14=2000000fcdbc"
+    FAULT = "T a2720 184f7bdc e9543d23 0 a > fault"
+    VECTORS = f"{ROW}\n{FAULT}\n"
+    INPUTS = arm.inventory(VECTORS)
+    TOTAL = "2 vectors, 2 different words, 1 faults\n"
+    ZERO = "0 different: 0 another result, 0 stops, 0 refused\n"
+    ONE = "1 different: 1 another result, 0 stops, 0 refused\n"
+    RESULT = f"DIFFERENT {ROW}\n  model [14=2000000fcdbd]\n"
+
+    def test_selection_and_budget(self):
+        for names in ([], ["none", "none"], ["none", "unknown"], [""]):
+            with self.assertRaises(ValueError):
+                arm.trials(names)
+        for rules in (arm.RULES[:-1], [*arm.RULES[:-1], arm.RULES[0]]):
+            with patch.object(arm, "RULES", rules), self.assertRaises(ValueError):
+                arm.trials()
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "sample"
+            data.write_text(self.VECTORS)
+            futures = arm.concurrent.futures
+            for budget, request, workers in (("1", 4, 1), ("3", 2, 2)):
+                with (
+                    patch.dict(os.environ, LEAN_NUM_THREADS=budget),
+                    patch.object(
+                        futures, "ThreadPoolExecutor", wraps=futures.ThreadPoolExecutor
+                    ) as pool,
+                    patch.object(arm, "rule", return_value=""),
+                    patch.object(arm.subprocess, "run") as run,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    run.return_value = SimpleNamespace(
+                        returncode=0, stdout=self.TOTAL + self.ZERO, stderr=""
+                    )
+                    self.assertEqual(arm.plant(data, ["none"], request), 0)
+                    pool.assert_called_once_with(workers)
+                    self.assertEqual(
+                        run.call_args.kwargs["env"]["LEAN_NUM_THREADS"], "1"
+                    )
+                    self.assertEqual(os.environ["LEAN_NUM_THREADS"], budget)
+
+    def test_transcript(self):
+        def check(name, body, code=1, err=""):
+            run = SimpleNamespace(stdout=body, stderr=err, returncode=code)
+            return arm.outcome(name, self.INPUTS, run)
+
+        clean = self.TOTAL + self.ZERO
+        count = "2 tests, and not the number in the file\n"
+        changed = self.RESULT + self.TOTAL + self.ONE
+        self.assertEqual(check("vector-deleted", clean + count), [0, 0, 0])
+        self.assertEqual(check("vector-result", changed), [1, 0, 0])
+        self.assertEqual(check("all-other", changed), [1, 0, 0])
+        for case in (
+            ("none", clean, 1),
+            ("none", clean + clean, 0),
+            ("vector-deleted", clean),
+            ("vector-deleted", clean + "1 tests, and not the number in the file\n"),
+            ("vector-deleted", changed + count),
+            ("vector-word", changed, 0),
+            ("vector-word", changed, 1, "error"),
+            ("all-stop", changed),
+            ("adc-carry", clean),
+            ("adc-carry", changed.replace("1 different:", "0 different:")),
+            ("adc-carry", changed.replace("2 different words", "1 different words")),
+            ("adc-carry", self.RESULT + self.TOTAL),
+            ("adc-carry", self.TOTAL + self.ONE),
+            ("adc-carry", self.RESULT + changed),
+            ("adc-carry", changed + self.ONE),
+            ("adc-carry", changed.replace(self.ROW, self.FAULT)),
+            ("adc-carry", changed.replace("1 another result", "3 another result")),
+        ):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                check(*case)
 
 
 ALLOWED = "'Test.fn' depends on axioms: [propext, Classical.choice, Quot.sound]"

@@ -7,7 +7,7 @@ from hashlib import sha256
 from types import MappingProxyType
 from unittest.mock import patch
 
-from scipy_ndimage import scenes, visits
+from scipy_ndimage import repeated_pages, scenes, visits
 
 
 def chunks(spec):
@@ -27,6 +27,24 @@ def chunks(spec):
 
 
 class FilterScenes(unittest.TestCase):
+    def test_repeated_page_reference(self):
+        # Direct convolution and a binary32 store between visits, independent
+        # of the rational construction used with the linked extensions.
+        row = [0.0] * 1024
+        row[10] = 1.0
+        for twice in (False, True):
+            halo = row[1::-1] + row + row[:-3:-1]
+            data = struct.pack(
+                "=1024f", *(sum(halo[i : i + 5]) / 5 for i in range(1024))
+            )
+            self.assertEqual(
+                repeated_pages.expected(twice), data + bytes(30 * 4096) + data
+            )
+            row = list(struct.unpack("=1024f", data))
+            self.assertEqual(
+                struct.unpack_from("=I", data, 14 * 4)[0], 0x3D23D70A if twice else 0
+            )
+
     def test_plan(self):
         expected = {
             "chart": ((1080, 1920), "uniform", 5, (128, 187, 8)),

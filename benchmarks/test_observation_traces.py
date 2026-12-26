@@ -6,7 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
-    from tests.observations import trace_bf16, trace_lines, trace_queries, trace_softmax
+    from tests.observations import (
+        counterexamples,
+        trace_bf16,
+        trace_lines,
+        trace_queries,
+        trace_softmax,
+    )
 
 
 class NextRecord(Exception):
@@ -19,6 +25,19 @@ def prefix(lines):
 
 
 class Observations(unittest.TestCase):
+    def test_arithmetic_review(self):
+        page = counterexamples.REVIEW.read_text()
+        rows = counterexamples.check(page)
+        self.assertEqual(len(rows), 16)
+        (collision,) = (row for row in rows if "norm-cells.md" in row)
+        # Neither input nor either target can be inferred from the common cast.
+        for original in ("39b505b3", "3d13c842", "Both cast to", "and `3f800110`"):
+            with self.subTest(original=original):
+                self.assertIn(original, collision)
+                damaged = collision.replace(original, "?")
+                with self.assertRaisesRegex(ValueError, "norm-cells"):
+                    counterexamples.check(page.replace(collision, damaged))
+
     def challenge(self, check, tag, row, *fields, before=(), stream=False):
         """Replay a Lean row, then alter each named field with the rest fixed."""
 

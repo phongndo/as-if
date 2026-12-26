@@ -76,7 +76,38 @@ The lower bound [counts occurrences](../AsIf/Semantics/Boundary.lean)
 even if a program repeats a test. The table's `toFilter` realizes the
 bound with one test per nonterminal row. Restricting the domain to
 reachable sums, admitting other instructions or optimizing branch depth
-changes the problem. The executable lookup is a linear search.
+changes the problem. The executable table lookup is a linear search.
+
+## How many tests does the guard need?
+
+The Boolean table takes an individual sum. The **guard** takes the
+parallel center and returns one of three answers. True or false means
+the interval certifies the decision. The third answer requests a replay.
+
+In the [triplet above](../AsIf/Optimizations/ObservedMeanExamples.lean),
+let $k$ be `3ff00000bc000000` and ask if the narrowed mean is at most
+`3eaaaab2`. For an individual sum, the last true rank is $k$. With
+three inputs the interval extends two ranks either way. The last true
+center is $k-2$, the four centers $k-1$ through $k+2$ require replay,
+and the rest give false. A single threshold on a sum has become two
+thresholds on a center.
+
+The [window construction](../AsIf/Semantics/Window.lean) finds where
+each endpoint first crosses each table boundary. It works for any two
+nondecreasing endpoints, even if they jump across several boundaries
+at once. Test the complete three-way answer on each side. Drop duplicate
+keys and transitions where that answer stays the same. For example, two
+regions of uncertainty may join.
+
+With $b$ boundaries in the point answer this leaves $k' \le 2b$ cuts.
+The [balanced tree](../AsIf/Semantics/ThresholdTree.lean) uses each once.
+Every correct tree must separate adjacent centers at every surviving
+cut. It needs at least $k'+1$ leaves, so its worst depth is at least
+$\lceil\log_2(k'+1)\rceil$. The constructed tree meets both bounds,
+including the constant case. [`decision_minimum`](../AsIf/Optimizations/ObservedMean.lean)
+compares all threshold trees over all nonnegative binary64 ranks through
+positive infinity. The cost excludes building the tree and running the
+fallback.
 
 ## Two ways to get a false conclusion
 
@@ -107,6 +138,9 @@ constructs tables for six lengths, three operation chains and six filters.
 The [reader](../tests/observations/check.py) evaluates the forward
 program using integer rounding, independently searches for its transitions,
 then checks table rows, guard decisions and the first conflicting edge.
+The [threshold tests](../tests/observations/thresholds.py) also try
+discontinuous endpoint maps and compute the minimum by enumeration
+on small domains.
 It also runs the serial fallback on the pair and triplet.
 
 This extends the [earlier interval test and prior work](ordered-mean.md#prior-work-and-open-questions)

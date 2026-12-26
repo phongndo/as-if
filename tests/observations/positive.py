@@ -1,12 +1,13 @@
 """When can AND questions attain twice the mean number of exposed ones?
 
-Every configuration of the n fair bits has unit weight. Costs are totals
+In the main enumeration each configuration has unit weight. Costs are totals
 over that cube. The target is the vector of verdicts on the given family.
 The first search asks only those questions. The second can ask any AND,
 even one that distinguishes inputs with identical target verdicts.
 
 Check both optima and every run of the proposed elimination rule on all
 families through four sites, including redundant and empty masks.
+The separate mixed-prior control changes the permitted questions.
 """
 
 from functools import cache
@@ -27,12 +28,13 @@ def bound(n, masks):
 
 
 @cache
-def unrestricted(n, partition):
+def all_conjunctions(n, partition, extra_zeros=0):
     """Optimal cost and all optimal first moves given only the target fibers.
 
     Keep one bit per configuration. An extra AND may split a fiber, so
     every such split must be considered until one fiber contains the
     entire surviving set. Only constant questions can be pruned here.
+    A mixed-prior control adds copies of the all-zero configuration.
     """
     columns = [
         sum(1 << x for x in range(1 << n) if m & x == m) for m in range(1, 1 << n)
@@ -42,7 +44,8 @@ def unrestricted(n, partition):
     def best(state):
         if any(state & cell == state for cell in partition):
             return 0
-        return state.bit_count() + min(
+        mass = state.bit_count() + (state & 1) * extra_zeros
+        return mass + min(
             best(yes) + best(state ^ yes)
             for column in columns
             if (yes := state & column) and yes != state
@@ -53,7 +56,7 @@ def unrestricted(n, partition):
     roots = frozenset(
         m
         for m, column in enumerate(columns, 1)
-        if (1 << n) + best(column) + best(full ^ column) == cost
+        if (1 << n) + extra_zeros + best(column) + best(full ^ column) == cost
     )
     best.cache_clear()
     return cost, roots
@@ -91,10 +94,10 @@ def greedy(n, masks):
 def check(n, masks):
     rows = accessible.fibers(masks, range(1 << n))
     offered = accessible.optimum(rows)
-    # The unrestricted query alphabet is fixed. Only the target partition
+    # The set of all conjunctions is fixed. Only the target partition
     # matters to that search, regardless of how a family labels its fibers.
     partition = tuple(sum(1 << x for x in xs) for xs in rows.values())
-    extra, roots = unrestricted(n, partition)
+    extra, roots = all_conjunctions(n, partition)
     lower = bound(n, masks)
     family = frozenset(masks) - {0}
     choices = greedy(n, family)
@@ -106,6 +109,70 @@ def check(n, masks):
     elif choices != {None}:
         raise ValueError(("unexpected greedy success", masks, choices))
     return lower, extra, offered
+
+
+def prefix_costs(weights):
+    """Allow any binary question. Vary the mass of the first reply.
+
+    One codeword per reply suffices. From any correct tree take a shortest
+    path to each reply. These words are prefix-free and cost no more. With
+    arbitrary questions we can ask for successive bits of that code.
+
+    For each possible first-word length, minimize the total weighted length
+    of the other words. Split the surviving replies between two nonempty
+    children. One fixed reply goes left by symmetry.
+    """
+
+    @cache
+    def solve(state):
+        if state.bit_count() == 1:
+            return {0: 0}
+        mass = sum(w for i, w in enumerate(weights, 1) if state & (1 << i))
+        best = {}
+        right = choices = state & (state - 1)
+        while right:
+            for a, u in solve(state ^ right).items():
+                for b, v in solve(right).items():
+                    depth = a + b + (state & 1)
+                    cost = mass + u + v
+                    best[depth] = min(cost, best.get(depth, cost))
+            right = (right - 1) & choices
+        return best
+
+    return solve((1 << (1 + len(weights))) - 1)
+
+
+def mixed_prior():
+    """Return (fixed coordinates, best AND cost, best arbitrary cost) at the tie."""
+    masks = (1, 2, 4 | 8)
+    rows = accessible.fibers(masks, range(16))
+    partition = tuple(sum(1 << x for x in xs) for xs in rows.values())
+    heavy = rows.pop((False, False, False))
+    if len(heavy) != 3 or 0 not in heavy or accessible.private(masks):
+        raise ValueError("expected two private sites and three all-fail inputs")
+    costs = prefix_costs(tuple(map(len, rows.values())))
+    if costs != dict(enumerate((47, 40, 37, 36, 35, 36, 40), 1)):
+        raise ValueError(f"wrong prefix costs by depth: {costs}")
+    # Add copies of the all-clamped layer. Check both sides of the point
+    # where arbitrary questions attain the mean fixed-coordinate count.
+    results = {}
+    for mass in (3, 11, 13, 15):
+        zeros = mass - 3
+        weighted = accessible.fibers(masks, [*range(16), *([0] * zeros)])
+        fixed = sum(
+            len(xs) * sum(v.bit_count() for v in accessible.fixed(4, xs))
+            for xs in weighted.values()
+        )
+        positive, _ = all_conjunctions(4, partition, zeros)
+        arbitrary = min(d * mass + c for d, c in costs.items())
+        results[mass] = fixed, positive, arbitrary
+        if positive != accessible.optimum(weighted) or results[mass] != (
+            34 + 2 * mass,
+            39 + 3 * mass,
+            min(40 + 2 * mass, 47 + mass),
+        ):
+            raise ValueError(f"wrong mixed prior at mass {mass}: {results[mass]}")
+    return results[13]
 
 
 def controls():
@@ -150,12 +217,17 @@ def exhaustive():
         if families - start != 1 << (1 << n):
             raise ValueError("missing families")
         greedy.cache_clear()
-        unrestricted.cache_clear()
+        all_conjunctions.cache_clear()
     return families, equal, improved
 
 
 if __name__ == "__main__":
     controls()
+    fixed, positive, arbitrary = mixed_prior()
+    print(
+        f"Mixed prior mass=26 fixed={fixed} conjunctions={positive} "
+        f"arbitrary={arbitrary} depths=7"
+    )
     families, equal, improved = exhaustive()
     print(
         f"Positive masks sites=0..4 families={families} equal={equal} "

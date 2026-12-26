@@ -69,7 +69,7 @@ The following conditions are equivalent.
 3. Every fiber is a subcube. Any assignment to the unfixed bits gives
    the same result.
 4. Some strategy using the given tests achieves $C(x)=K(x)$ for every $x$.
-5. Some strategy has mean cost $\mathbb E K$.
+5. Some strategy using positive conjunctions has mean cost $\mathbb E K$.
 
 The equivalence includes uniform weighting and, more generally, any
 full-support finite mixture of the [fair layers](guard-mean.md#a-bound-for-any-observation).
@@ -103,6 +103,59 @@ constructs the tree and proves the equivalences. Multiple prerequisites
 are allowed. For $a,b,ac,bc$, the test for $c$ is needed when **either**
 $a$ or $b$ passes. The feasible sets contain $ac$ and $bc$ but omit
 their intersection $c$.
+
+## Change the questions, keep the prior
+
+Can we replace “positive conjunction” with “any binary question” in the
+mixture result? Try the verdicts $(a,b,c \land d)$. The last test has two
+private sites. Start with unit mass on each of the sixteen configurations.
+Add ten units to `0000`. Equivalently, draw four fair bits with probability
+$8/13$ and otherwise clamp all four to zero. Every input remains possible.
+
+The first two verdicts fix two coordinates. A positive last verdict fixes
+two more. This happens on four inputs of mass one. The mean fixed count
+is $(2\cdot26+2\cdot4)/26=60/26$. The [two searches](../tests/observations/positive.py)
+give different costs for the same answer.
+
+| Questions allowed | Minimum mean | A strategy |
+| --- | --- | --- |
+| Any positive conjunction of sites | $78/26$ | Ask the three given questions |
+| Any yes-or-no question | $60/26$ | First ask if all three verdicts are zero |
+
+The second strategy gives the all-false reply the code `0`. Among the
+other replies, the three with last bit zero get `100`, `101` and `110`.
+The four with last bit one get `111` followed by the two leading verdicts.
+These prefixes are disjoint. The respective masses are 13, three copies
+of 3 and four copies of 1.
+
+**Change the mass.** Write $r\ge3$ for the mass of the all-false reply,
+keeping the other seven fixed. Divide the following costs by $r+13$.
+For unrestricted questions keep a shortest path to each output. The
+eight words are prefix-free, and we can ask for successive bits of
+any such code. Removing branches where only one answer occurs leaves
+a binary tree with eight leaves and depth at most seven.
+
+The [finite recurrence](../tests/observations/positive.py) tries every
+split into nonempty sets of replies. At each node add the mass of that
+set to the two child costs. For a fixed depth of the all-false output,
+its contribution is just the depth times $r$. Minimize the rest.
+
+| Depth | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Minimum cost of the other replies | 47 | 40 | 37 | 36 | 35 | 36 | 40 |
+
+The unrestricted minimum is $\min(r+47,2r+40)$ for $r\ge3$. The
+fixed-coordinate total is $2r+34$. They meet at $r=13$. Above that
+point the unrestricted cost is even **lower**.
+
+For conjunctions the optimum stays at three per input. At $r=3$ the
+[exhaustive search](../tests/observations/positive.py) gives total 48.
+On the all-zero path each of the inputs with just $a$, just $b$, or
+just $c,d$ set needs a distinguishing test. A nonempty conjunction
+can detect at most one of these three. Each extra unit of mass costs
+at least three, and the given strategy achieves it. The [Lean mixture
+bound](../real/AsIfReal/GuardSharp.lean) concerns precisely this class
+of questions. The numerical prefix calculation is a separate finite test.
 
 ## Why sensitivity is a lower bound
 

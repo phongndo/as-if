@@ -157,7 +157,7 @@ set of edits stays inside one class of indistinguishable inputs.
 | --- | --- | --- | --- |
 | [Identify a vector-length rule](vector-policy.md) | Infer the capacity, then ask for the remaining ambiguous lengths | Change only one permitted reply that the shorter test never asks for | Fixed requests or worst-case adaptive requests under a named promise |
 | [Verify an unknown table](reduction-windows.md) | Determine every product slice from a few selected replies | Preserve every answer on the accepting path while changing a different one | Worst-case calls with a fixed reply format |
-| [Price the information in a test](guard-access.md) | Determine an entire verdict table using singletons or pairs | Find a sensitive bit whose value the answer still leaves open | Mean number of binary queries |
+| [Price the information in a test](guard-access.md) | Determine an entire verdict table using singletons or pairs | Find a sensitive bit whose value the answer still leaves open | Mean number of positive conjunction tests under a stated distribution |
 | [Change a worst-case budget](guard-mean.md) | Identify a behavior with a fixed unknown policy and one bit per query | Force a bit to zero in the distribution, then flip it in the correctness test | Mean and maximum numbers of questions |
 | [Choose a smaller test suite](guard-tests.md) | Recover the verdict for every untested input in the [shift study](shift-guards.md) | Waive one fewer site and change the answer **only on one mask** | Number of tests, or input positions for a vector of tests |
 | [Save part of a BF16 addend](bfone-message.md) | Decode a single-rounded result from a wide result and a message | Equal wide results with **different required BF16 words** force distinct messages | Number of possible messages, including joint encodings |
@@ -174,6 +174,11 @@ wide result is available need not be a bit one can save beforehand.
 A minimum expression can have a long evaluation path. A minimum certificate
 for a particular input can be impossible to find without extra probes.
 Stating **when** the information is available makes the distinction precise.
+
+The form of a question matters too. In a [four-site example](guard-access.md#change-the-questions-keep-the-prior),
+the same verdicts cost three questions on average if each question tests
+a conjunction of sites. Allowing any yes-or-no question lowers the
+optimum to $60/26$. Both answers cost one bit per question.
 
 Several studies share the same lower bound. A side message must give different
 symbols to inputs that can have the same main result and require different
@@ -194,7 +199,9 @@ that matters. The same lemma applies to [buffering schedules](line-queries.md)
 and [vector lengths](vector-policy.md). To check one advertised vector mode
 under the six-mode promise, one well-chosen request suffices. To discover
 which mode is in use, even the best adaptive test sometimes needs two.
-Remove the promise and a defect can hide at any untested request.
+Allow every legal deterministic rule and the requests in each ambiguous
+band matter. Drop the legality constraint too and a defect can hide at
+any untested request.
 
 The [buffering experiment](line-visibility.md) has no arithmetic rounding
 in its lower bound. A single image can distinguish many partitions.

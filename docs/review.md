@@ -63,7 +63,7 @@ each proposed shortcut independently of the C and Lean implementations.
 | `RN(√x) < y` equals `x < RN(y²)` ([study](root.md)) | `x = 40100001`, `y = 3fc00001` | true | false |
 | `RN(1/RN(√x))` equals `RN(1/√x)` ([study](rsqrt-cr.md)) | `x = 3f800001` | `3f800000` | `3f7fffff` |
 | Widening the squares to binary64 gives the rounded norm ([study](hypot-audit.md)) | `4b100bfd`, `454007fe` | `4b100bfe` | `4b100bfd` |
-| The wider sum and root determine which neighbor wins ([three-way collision](norm-cells.md#three-inputs-with-the-same-intermediates)) | (`3f80010f`, `39b505b3`) and (`3f7fd774`, `3d13c842`) | Both cast to `3f800110` | `3f80010f` and `3f800110` |
+| The wider sum and root determine which neighbor wins ([study](norm-cells.md)) | (`3f80010f`, `39b505b3`) and (`3f7fd774`, `3d13c842`) | Both cast to `3f800110` | `3f80010f` and `3f800110` |
 | Comparing the same formula at two precisions reveals its error ([study](algebraic-midpoints.md)) | `softsignf 80008021` | zero | nonzero |
 | A reciprocal seed error of exactly `4097u − 4098u²` is small enough ([study](staged-root.md)) | denominator `3fffffff`, seed `3f000801` | `3f000000` | `3f000001` |
 | Two binary32 words hold every product error ([study](product-errors.md)) | `00000001 × 3f000000` | product 0, error 0 | 2⁻¹⁵⁰ |
