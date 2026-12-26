@@ -98,10 +98,29 @@ def predictions():
         yield name, line, (interval, interval, None)
 
 
+def locate(sites, name, line):
+    # tgammaf has two shifts on line 4254. Only sx << 31 sets the sign.
+    left, right = {
+        "tgammaf": ("sx", "31"),
+        "y1f": ("(uint32_t)(-ex)", "23"),
+        "sincf": ("n_odd", "31"),
+        "seluf": ("(uint32_t)e", "23"),
+        "logcoshf": ("(uint32_t)(2 * e - 1)", "23"),
+        "coshm1f": ("(uint32_t)(2 * e - 1)", "23"),
+    }[name]
+    choices = [
+        i
+        for i, (f, width, row, _, a, b) in enumerate(sites)
+        if (f, width, row, a, b) == (f"as_if_{name}_cr", 32, line, left, right)
+    ]
+    require(len(choices) == 1, f"missing or duplicated {name}:{line} shift")
+    return choices[0]
+
+
 def verify(sites, observations):
     checked = 0
     for name, line, expected in predictions():
-        (i,) = (i for i, row in enumerate(sites) if row[2] == line)
+        i = locate(sites, name, line)
         rows = [
             (t, counts)
             for (entry, t), counts in observations.entries.items()
