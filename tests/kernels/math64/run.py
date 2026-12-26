@@ -383,10 +383,13 @@ def diagnosis(name, status, stdout, stderr, wanted, modes):
         # unrelated to the allocation and cannot identify its cause.
         if modes or not observed_failure(name, status, stdout, "leak"):
             return None
-        if stderr and not re.search(
-            r"^==\d+==ERROR: LeakSanitizer: detected memory leaks$",
-            stderr,
-            re.MULTILINE,
+        if stderr and (
+            stderr.count("ERROR: ") != 1
+            or not re.search(
+                r"^==\d+==ERROR: LeakSanitizer: detected memory leaks$",
+                stderr,
+                re.MULTILINE,
+            )
         ):
             return None
         if "runtime error:" in stderr or "ERROR: AddressSanitizer" in stderr:
@@ -454,6 +457,9 @@ def plant(name, more, header, wanted, old, new):
                     1,
                     f"{name}: no report of {wanted!r} for {new!r}\n{shown[-1500:]}",
                 )
+            if where == "at exit":
+                check = "LeakSanitizer" if run.stderr else "counter only"
+                where += " (" + " / ".join([*run.stdout.splitlines(), check]) + ")"
             return 0, f"{name}: found {wanted!r} {where} for {old!r} => {new!r}"
         if run.stderr or not observed_failure(name, run.returncode, run.stdout, wanted):
             return (

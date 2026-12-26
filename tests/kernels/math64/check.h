@@ -188,6 +188,9 @@ static inline void note32(const char *name, const uint32_t *in, int n) {
 #ifdef ASIF_SANITIZE
 #include <sanitizer/common_interface_defs.h>
 static void show_noted(void) {
+    /* LeakSanitizer can invoke this at exit, after report has accounted
+     * for all inputs. The last input need not have caused the leak. */
+    if (!noted) return;
     printf("stopped at the input %s(", noted);
     for (int i = 0; i < noted_count; i++)
         printf(i ? ", %llx" : "%llx", (unsigned long long)noted_words[i]);
@@ -251,7 +254,11 @@ static int report(const char *name, unsigned long long least) {
         return 1;
     }
     printf("%s: %llu of %llu inputs differ\n", name, wrong, tested);
-    if (arrays) printf("%s: %ld arrays of limbs are not free\n", name, arrays);
+    if (arrays) {
+        printf("%s: %ld arrays of limbs are not free\n", name, arrays);
+        fflush(stdout);
+        noted = NULL;
+    }
 #ifdef ASIF_MODES
     if (asif_modes_report()) return 1;
 #endif

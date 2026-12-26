@@ -40,11 +40,20 @@ OUTCOMES = {
     "defect": "211491a1909ca948d80764069d1a3ae4318cdf458efbd747878855c62d545dc0",
     "undefined": "0ff1c584a24caaa6a0875c6fa11a536b58b2405da48882c5cdaa67c6556d399f",
 }
+# Counted directly during the independent leak controls. Their address
+# sanitizer callback used to confuse exit with a failure on the last input.
+UNFREED = {"atan_side": 100705, "hyper_side": 416776, "ln_side": 764629}
 
 
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def unique(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "duplicate archive field")
+    return fields
 
 
 def digest(data):
@@ -184,7 +193,14 @@ def check_edit(kind, item, line, outcomes):
     require(line.startswith(prefix) and line.endswith(change), f"{name} diagnostic")
     where = line[len(prefix) : -len(change)]
     if wanted == "arrays of limbs are not free":
-        require(where == "at exit", "leak attribution")
+        require(
+            where
+            == (
+                f"at exit ({name}: 0 of {previous()[name][0]} inputs differ / "
+                f"{name}: {UNFREED[name]} arrays of limbs are not free / LeakSanitizer)"
+            ),
+            "leak attribution",
+        )
         return "leak"
     helper = wanted == run.WATCHDOG
     intro = "in helper " if helper else "with last input "
@@ -242,12 +258,14 @@ def verify(record):
     require(start.tzinfo == end.tzinfo == UTC and start < end, "timestamps")
     host = record["host"]
     require(
-        host["machine"] == "x86_64"
+        host.keys() == {"machine", "workers", "clang", "mpfr", "cpu", "kernel"}
+        and host["machine"] == "x86_64"
+        and type(host["workers"]) is int
         and host["workers"] == 4
         and host["clang"] == "clang version 23.1.5"
         and host["mpfr"] == "4.2.2"
-        and host["cpu"]
-        and host["kernel"],
+        and host["cpu"] == "AMD Ryzen 9 9950X 16-Core Processor"
+        and host["kernel"] == "6.18.67",
         "unexpected host",
     )
     runs = record["runs"]
@@ -267,10 +285,16 @@ def verify(record):
     return counts
 
 
-def collect():
-    def output(*cmd):
-        return subprocess.check_output(cmd, text=True).strip()
+def output(*cmd):
+    """Preserve the failing program reports, including a partial panel."""
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
+    if result.returncode:
+        print(result.stdout, end="", file=sys.stderr)
+        result.check_returncode()
+    return result.stdout.strip()
 
+
+def collect():
     host = {
         "kernel": platform.release(),
         "machine": platform.machine(),
@@ -321,7 +345,7 @@ def main():
             json.dump(record, f, indent=2)
             f.write("\n")
     else:
-        record = json.loads(ARCHIVE.read_bytes())
+        record = json.loads(ARCHIVE.read_bytes(), object_pairs_hook=unique)
     counts = verify(record)
     for kind, args in ROUNDS.items():
         if "--defects" in args:
