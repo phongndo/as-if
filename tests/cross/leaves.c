@@ -118,7 +118,12 @@ static void text(const char *s) {
     emit(s, n);
 }
 
-enum { LANES = 24, ROWS = 512 };
+enum { LANES = 24, ROWS = 512, NORM_ROWS = 8 * ROWS, NORM_LANES = 33 };
+#ifndef __aarch64__
+/* The mask check below observes only the prefix the leaf says it wrote.
+ * Report every returned length for a separate check against the CPU policy. */
+static char lengths[NORM_ROWS * 2];
+#endif
 static float got[6][LANES], want[6][LANES];
 
 static long call(leaf *run, int arrays, long at, long count, const float *f) {
@@ -129,11 +134,13 @@ static long call(leaf *run, int arrays, long at, long count, const float *f) {
     run(a[0], a[1], a[2], a[3], a[4], a[5], a[6], f[0], f[1], f[2], f[3]);
     return count;
 #else
-    /* The leaves process one strip and discard vl. Request it separately. */
-    long vl;
-    asm volatile("vsetvli %0, %1, e32, m1, ta, ma" : "=r"(vl) : "r"(count) : "vl", "vtype");
     a[arrays] = count;
     run(a[0], a[1], a[2], a[3], a[4], a[5], a[6], f[0], f[1], f[2], f[3]);
+    /* These leaves process one strip without returning its length. Request
+     * the policy choice separately, after the leaf has set its own vtype. */
+    if (!count) return 0;
+    long vl;
+    asm volatile("vsetvli %0, %1, e32, m1, ta, ma" : "=r"(vl) : "r"(count) : "vl", "vtype");
     return vl;
 #endif
 }
@@ -150,13 +157,15 @@ static uint64_t check(int k) {
 #ifdef __aarch64__
         long n = 4 * (row % 6);
         int joined = table[k].ref == ref_dot2;
+        int fold = table[k].state;
 #else
         long n = row % (LANES - 1);
-        int joined = 0;
+        int joined = 0, fold = 0;
 #endif
         if (joined) {
             /* This NEON entry starts from zero and returns s and c together. */
-            float out[8], v[4];
+            float out[9], v[4];
+            for (int j = 0; j < 9; j++) out[j] = 123456.75f;
             table[k].run((long)got[0], (long)got[1], (long)out, n / 4, 0, 0, 0, 0, 0, 0, 0);
             for (int i = 0; i < 4; i++) {
                 v[2] = v[3] = 0;
@@ -167,20 +176,36 @@ static uint64_t check(int k) {
                 }
                 wrong += differs(out[i], v[2]) + differs(out[4 + i], v[3]);
             }
+            wrong += out[8] != 123456.75f;
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < LANES; i++) wrong += bits(got[j][i]) != bits(want[j][i]);
             continue;
         }
-        for (long i = 0; i < n; i++) {
-            float v[6];
-            for (int j = 0; j < 6; j++) v[j] = want[j][i];
-            table[k].ref(v, f);
-            for (int j = 0; j < 6; j++) want[j][i] = v[j];
-        }
-        for (long i = 0; i < n;)
-            i += call(table[k].run, table[k].arrays, i, table[k].state && n - i > 4 ? 4 : n - i, f);
-        if (!n) call(table[k].run, table[k].arrays, 0, 0, f);
-        for (int j = 0; j < 6; j++)
-            for (int i = 0; i < LANES; i++)
-                wrong += i < n ? differs(got[j][i], want[j][i]) : bits(got[j][i]) != bits(want[j][i]);
+
+        long at = 0;
+        do {
+            long done = call(table[k].run, table[k].arrays, at, n - at, f);
+            if (done < 0 || done > n - at || (n && !done)) return wrong + 1;
+            for (long i = at; i < at + done; i++) {
+                /* A NEON reduction reuses four accumulators across blocks.
+                 * RVV steps take a separate accumulator for each active lane. */
+                long acc = fold ? i % 4 : i;
+                float v[6];
+                v[0] = want[0][acc];
+                for (int j = 1; j < 6; j++) v[j] = want[j][i];
+                table[k].ref(v, f);
+                want[0][acc] = v[0];
+                for (int j = 1; j < 6; j++) want[j][i] = v[j];
+            }
+            at += done;
+            /* A later strip can overwrite an earlier out-of-range store. */
+            for (int j = 0; j < 6; j++) {
+                long end = fold && j == 0 && at > 4 ? 4 : at;
+                for (int i = 0; i < LANES; i++)
+                    wrong += i < end ? differs(got[j][i], want[j][i])
+                                     : bits(got[j][i]) != bits(want[j][i]);
+            }
+        } while (at < n);
     }
     return wrong;
 }
@@ -236,9 +261,9 @@ extern size_t as_if_hypotf_lt_rvv(size_t, const float *, const float *, uint8_t 
 static uint64_t norms(void) {
     uint64_t wrong = 0;
     seed = 2;
-    for (int row = 0; row < 8 * ROWS; row++) {
-        float x[LANES], y[LANES];
-        for (int i = 0; i < LANES; i++) {
+    for (int row = 0; row < NORM_ROWS; row++) {
+        float x[NORM_LANES], y[NORM_LANES];
+        for (int i = 0; i < NORM_LANES; i++) {
             x[i] = draw();
             y[i] = draw();
         }
@@ -252,13 +277,20 @@ static uint64_t norms(void) {
             x[2] = y[1] = 0;
         }
 #ifdef __aarch64__
-        uint32_t lt[4], near[4];
+        uint32_t lt[4] = {1, 1, 1, 1}, near[4] = {1, 1, 1, 1};
         size_t n = 4;
         as_if_hypotf_lt_block4(x, y, lt, near, r, -cut, eps);
 #else
-        uint8_t lt[LANES] = {0}, near[LANES] = {0};
-        size_t n = as_if_hypotf_lt_rvv((size_t)row % LANES, x, y, lt, near, r, -cut, eps);
-        if (row % LANES && !n) wrong++;
+        uint8_t lt[(NORM_LANES + 7) / 8] = {0}, near[(NORM_LANES + 7) / 8] = {0};
+        size_t request = (size_t)row % NORM_LANES;
+        size_t n = as_if_hypotf_lt_rvv(request, x, y, lt, near, r, -cut, eps);
+        if (n > request) { /* Bound the comparison even on a bad return. */
+            wrong++;
+            continue;
+        }
+        if (request && !n) wrong++;
+        lengths[2 * row] = "0123456789abcdef"[n >> 4];
+        lengths[2 * row + 1] = "0123456789abcdef"[n & 15];
 #endif
         for (size_t i = 0; i < n; i++) {
             float d = FMA(y[i], y[i], FMA(x[i], x[i], -cut));
@@ -284,5 +316,10 @@ static int run(void) {
         word((uint32_t)wrong, '\n');
         bad |= wrong != 0;
     }
+#ifndef __aarch64__
+    text("hypot_vl ");
+    emit(lengths, sizeof lengths);
+    text("\n");
+#endif
     return bad;
 }
