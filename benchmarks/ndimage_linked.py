@@ -173,7 +173,7 @@ def acquire(args):
             session.metadata["traces"] = traces
             session.save()
         require(copies == bindings.verify(links, data), "image replaced during part")
-        study_series.finish(session, thread)
+        study_series.finish(session, thread, record_end_ns=True)
 
 
 def main():

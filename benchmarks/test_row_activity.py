@@ -1,7 +1,9 @@
 """Synthetic single-thread sessions, with no clocks or study libraries."""
 
+import time
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 import activity_check as check
 import record
@@ -72,6 +74,44 @@ def sampler():
 
 
 class Windows(unittest.TestCase):
+    def test_explicit_end_clock(self):
+        # Just past the boundary, implicit gmtime() still sees the
+        # previous second. Both archived fields must use the precise read.
+        sample = sampler()
+        sample.start_sched = sample.previous_sched
+        sample.before = sample.previous
+        sample.metadata["runs"] = {"example": {}}
+        end = 1798284833000972704
+        gmtime = time.gmtime
+        with (
+            patch.object(sample, "check_pin"),
+            patch("trial.scheduler", return_value=(SECOND, 0)),
+            patch("trial.cpu_times", return_value=delta()),
+            patch("trial.time.time_ns", return_value=end) as read,
+            patch("trial.time.gmtime", side_effect=lambda t=1798284832: gmtime(t)),
+        ):
+            sample.finish(record_end_ns=True)
+        read.assert_called_once_with()
+        self.assertEqual(sample.metadata["utc_end_ns"], end)
+        self.assertEqual(sample.metadata["utc_end"], "2026-12-26T11:33:53Z")
+
+    def test_end_nanoseconds(self):
+        m = session([delta()])
+        stop = m["utc_start_ns"] + SECOND
+        for end in (stop, stop + check.SLACK_NS):
+            check.budget(m | {"utc_end_ns": end}, 1)
+        for end in (stop - 1, stop + check.SLACK_NS + 1, None, float(stop)):
+            with (
+                self.subTest(end=end),
+                self.assertRaisesRegex(ValueError, "end nanoseconds"),
+            ):
+                check.budget(m | {"utc_end_ns": end}, 1)
+        # Both seconds are plausible separately, but only one matches the read.
+        m["utc_start_ns"] += SECOND - 1
+        m["utc_end_ns"] = stop + SECOND
+        with self.assertRaisesRegex(ValueError, "end nanoseconds"):
+            check.budget(m, 1)
+
     def test_emission_uses_the_original_sample(self):
         trial = sampler()
         trial._window(delta(ticks=49), (SECOND // 2 - 1, 0))

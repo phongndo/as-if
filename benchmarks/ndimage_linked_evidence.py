@@ -55,7 +55,13 @@ def replay(files, cpu, part, identity):
         identity,
         plan.copy_keys(cells),
         controls=plan.controls(cells),
+        utc_end_ns=m.get("utc_end_ns"),
     )
+    return replay_cells(files, m, cells, cpu, part)
+
+
+def replay_cells(files, m, cells, cpu, part):
+    """Rebuild every cell before checking the clock, even for a refused part."""
     require(
         list(m["runs"]) == list(m["traces"]) == [c.key for c in cells],
         "comparison order",

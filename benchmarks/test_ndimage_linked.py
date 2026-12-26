@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import ndimage_linked as driver
 import ndimage_linked_evidence as reader
+import ndimage_refusal as refusal
 import paired_evidence as paired
 import study_fixture
 from scipy_ndimage import plan, visits
@@ -82,6 +83,7 @@ def fake(where, *, bad=None):
     session, m, identity = study_fixture.session(
         where, PART, plan, plan.libraries(fixture), copies, plan.controls(CELLS)
     )
+    m["utc_end_ns"] = m["utc_start_ns"] + m["activity"]["elapsed_ns"]
     meter = Clock()
     bindings = {k: meter.bind(k.rsplit("-s", 1)[0], v) for k, v in copies.items()}
     for c in CELLS:
@@ -114,6 +116,28 @@ def fake(where, *, bad=None):
 
 
 class LinkedFilters(unittest.TestCase):
+    def test_original_clock_refusal(self):
+        m = {
+            "status": "excluded",
+            "reason": "inconsistent end time",
+            "utc_start_ns": 1798284830587047070,
+            "activity": {"elapsed_ns": 2413925634},
+            "utc_end": "2026-12-26T11:33:52Z",
+        }
+        refusal.check_refusal(m)
+        for change in (
+            {"status": "complete"},
+            {"reason": "CPU tick discrepancy"},
+            {"utc_end": "2026-12-26T11:33:53Z"},
+            {"utc_start_ns": 1798284830586047070},
+            {"activity": {"elapsed_ns": 2412925634}},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaisesRegex(ValueError, "wrong terminal"),
+            ):
+                refusal.check_refusal(m | change)
+
     @classmethod
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as folder:
@@ -197,11 +221,16 @@ class LinkedFilters(unittest.TestCase):
             "libraries",
             "fixture",
             "artifacts",
+            "utc_end_ns",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 m = deepcopy(self.sample)
                 m[key] = {}
                 self.replay(m)
+        m = deepcopy(self.sample)
+        del m["utc_end_ns"]
+        with self.assertRaisesRegex(ValueError, "manifest fields"):
+            self.replay(m)
         m = deepcopy(self.sample)
         m["inputs"][c.fixture]["reference_sha256"] = m["inputs"][c.fixture][
             "output_sha256"

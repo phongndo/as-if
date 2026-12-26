@@ -6,6 +6,42 @@ a different build. Here we keep its arithmetic helper, specialize the
 caller for contiguous images and check which buffers actually reach
 the linked code. No timing data from that study enter this one.
 
+## Amendment before the one further attempt
+
+The version at `30262a730a24` is **refused**. [CPU 11](evidence/ndimage-linked-refused-11.tar.gz)
+completed 101 parts. On [CPU 14](evidence/ndimage-linked-refused-14.tar.gz)
+the driver stopped at zero-based part 25, the camera comparisons. The
+[reader](ndimage_refusal.py) reproduces the clock rejection. The projected
+end was 11:33:53.000972704 UTC on 26 December 2026. The final UTC read
+gave the preceding second. The original timestamps, times, checks and
+exclusion stay in those archives. Neither session supplies an estimate.
+
+The failure was in the program running the comparison, at its final
+timestamp. The start used `time.time_ns()`, the elapsed interval used
+the monotonic scheduler clock and the driver read the ending second
+using `time.gmtime()` without an argument. In a separate diagnostic
+on the same Python interpreter around second boundaries, the latter
+could still return the previous second after `time.time_ns()` crossed
+the boundary. That is a possible cause. The first program did not
+retain a nanosecond UTC end sample, so we cannot establish the cause
+or reconstruct the missing reading.
+
+Under the [refusal rule](README.md#after-a-refusal) change the
+[measurement program](ndimage_linked.py) to request a recorded final
+nanosecond UTC read. The [collector](trial.py) now derives its ending
+second from that same read. Keep the original test and
+[also check](activity_check.py) that this read lies between the
+projected end and 80 ms later, inclusive. A [boundary test](test_row_activity.py)
+supplies a stale implicit second. The [reader](ndimage_linked_evidence.py)
+requires the new field for every part. The change affects the failing
+clock path. It leaves the timed Python calls and their raw duration
+clock alone.
+
+No exploratory filter timings were run after refusal. Repeat both full
+sessions once with the changed program and the original builds, inputs,
+seeds, order, limits and decisions below. Do not pool versions. A further
+refusal ends the study. A pass cannot establish why the first run failed.
+
 ## Predictions and decisions
 
 * **Primary** · On `ssimcamera` and `ssimcoins`, predict that the

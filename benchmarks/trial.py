@@ -126,6 +126,11 @@ class Buffer:
         ct.memset(self.ptr, value, len(self.view))
 
 
+def utc_second(ns: int) -> str:
+    """Convert the sampled clock. An implicit gmtime() can lag time_ns()."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ns // 10**9))
+
+
 class Session:
     def __init__(
         self, out, cpu, libraries, exploratory, *, controller_cpu=None, team_cpus=None
@@ -143,7 +148,7 @@ class Session:
                 "jj", "log", "-r", "@-", "--no-graph", "-T", "commit_id"
             ),
             "changes": command("jj", "diff", "--summary"),
-            "utc_start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "utc_start": utc_second(time.time_ns()),
             "clang": command("clang", "--version").splitlines()[0],
             "kernel": platform.release(),
             "cpu": cpu,
@@ -260,7 +265,7 @@ class Session:
         if load["peak"] > 0.7 or load["foreign"] > 1.25 or load["sibling"] > 0.1:
             self.reject(f"competing CPU activity in window: {load}")
 
-    def finish(self, *, verify=None):
+    def finish(self, *, verify=None, record_end_ns=False):
         self.check_pin()
         after, sched = cpu_times(), scheduler()
         counts = difference(after, self.before)
@@ -274,7 +279,12 @@ class Session:
             self.reject(f"measuring thread contention over session: {load}")
         if load["foreign"] > 0.5 or load["sibling"] > 0.05:
             self.reject(f"competing CPU activity over session: {load}")
-        self.metadata["utc_end"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        # Read real time once, after the last monotonic scheduler sample.
+        # Keep both representations tied to the same observation.
+        end = time.time_ns()
+        self.metadata["utc_end"] = utc_second(end)
+        if record_end_ns:
+            self.metadata["utc_end_ns"] = end
         if verify is not None:
             try:
                 verify(self.metadata)

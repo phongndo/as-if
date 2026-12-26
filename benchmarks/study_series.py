@@ -15,7 +15,7 @@ import paired_evidence as paired
 import parts
 import record
 from record import require
-from trial import command
+from trial import command, utc_second
 
 SOURCES = (
     "benchmarks/activity_check.py",
@@ -58,7 +58,7 @@ def start(args, hardware, **fields):
     start = time.time_ns() - (time.monotonic_ns() - session.start_sched[0])
     m.update(
         utc_start_ns=start,
-        utc_start=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start // 10**9)),
+        utc_start=utc_second(start),
         window_cpu_ticks=[],
         inputs={},
         **fields,
@@ -66,9 +66,9 @@ def start(args, hardware, **fields):
     return session, thread
 
 
-def finish(session, thread):
+def finish(session, thread, *, record_end_ns=False):
     session.metadata["thread_cpu_ns"] = time.thread_time_ns() - thread
-    session.finish(verify=host.check_host)
+    session.finish(verify=host.check_host, record_end_ns=record_end_ns)
 
 
 def environment(plan, m, cpu, part, identity, keys, **fields):

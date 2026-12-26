@@ -223,6 +223,17 @@ def budget(m, spent):
         },
         "inconsistent end time",
     )
+    if "utc_end_ns" in m:
+        # The linked filter driver now retains the exact final UTC read.
+        # Check it in addition to the original second-resolution test.
+        end = m["utc_end_ns"]
+        require(
+            type(end) is int
+            and stop <= end <= stop + slack
+            and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(end // 10**9))
+            == m["utc_end"],
+            "inconsistent end nanoseconds",
+        )
     require(
         type(thread) is int
         and 0 < thread <= min(wall, busy * TICK_NS) + slack
