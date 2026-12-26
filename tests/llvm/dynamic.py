@@ -9,12 +9,16 @@ import re
 import subprocess
 from pathlib import Path
 
+import comparison
 from roots import FORMATS, PLUGIN, PREDS, frozen
 
 
-def emit(f, body):
+def emit(f, body, *, split=False):
     w, t, ty = f.width, f.ty, f"i{f.width}"
     env = {"%x": (t, "x"), "%y": (t, "y")}
+    if split:
+        # A second independent freeze in a negative control (frozen.py).
+        env["%second"] = t, "z"
     lines = []
 
     def val(v, expected):
@@ -104,6 +108,26 @@ def emit(f, body):
     return "\n".join(lines)
 
 
+def check_inputs(t, params, body, *, defined):
+    arg = t + (" noundef" if defined else "")
+    if params != f"{arg} %x, {arg} %y":
+        raise ValueError("changed filter parameters")
+    if body.count(" = freeze ") != (0 if defined else 2) or frozen(body) == defined:
+        raise ValueError("unexpected filter input reads")
+
+
+def statement(f, p, gt, inclusive, inv, body, *, name=None):
+    args = " ".join(str(x).lower() for x in (gt, inclusive, inv))
+    return comparison.statement(
+        f.width,
+        f"(nan : BitVec {f.width}) (hn : {f.inf} < nan.toNat % {f.sign})",
+        f"    let f := Format.{f.lean}\n{emit(f, body)}",
+        f"Relation.test {p} (RootCompare.source Format.{f.lean} x.toNat y.toNat)",
+        f"  exact filter_correct (f := Format.{f.lean}) (by decide) {args} x y nan hn",
+        name=name,
+    )
+
+
 def main():
     specs, ir = {}, []
     for f in FORMATS[2:]:
@@ -125,7 +149,7 @@ def main():
   %r = fcmp {PREDS[q]} {t} {operands}
   ret i1 %r
 }}""")
-                        specs[name] = f, p, gt, inclusive, inv
+                        specs[name] = f, p, gt, inclusive, inv, swap
     raw = Path("build/dynamic.ll")
     raw.write_text("\n".join(ir) + "\n")
     out = subprocess.check_output(
@@ -143,8 +167,7 @@ def main():
     )
     Path("build/dynamic.after.ll").write_text(out)
     funcs = re.findall(
-        r"^define i1 @(\w+)\((\w+)(?: noundef)? %x, \2(?: noundef)? %y\)"
-        r" \{([^}]*)}",
+        r"^define i1 @(\w+)\((.*?)\) \{([^}]*)}",
         out,
         re.MULTILINE,
     )
@@ -153,18 +176,11 @@ def main():
     header = ["import AsIf.Optimizations.RootBits", "open AsIf AsIf.RootFMA"]
     lean = list(header)
     corrupt = 0
-    for name, ty, body in funcs:
-        f, p, gt, inclusive, inv = specs[name]
-        # The names that end in 1 have noundef inputs.
-        if f.ty != ty or frozen(body) == name.endswith("_1"):
-            raise ValueError(name)
-        args = " ".join(str(x).lower() for x in (gt, inclusive, inv))
-        lean.append(f"""-- {name}
-example (x y nan : BitVec {f.width}) (hn : {f.inf} < nan.toNat % {f.sign}) :
-    (let f := Format.{f.lean}
-{emit(f, body)}) =
-      Relation.test {p} (RootCompare.source Format.{f.lean} x.toNat y.toNat) :=
-  filter_correct (f := Format.{f.lean}) (by decide) {args} x y nan hn""")
+    for name, params, body in funcs:
+        f, p, gt, inclusive, inv, defined = specs[name]
+        check_inputs(f.ty, params, body, defined=defined)
+        lean.append(f"-- {name}\n{statement(f, p, gt, inclusive, inv, body)}")
+
         wrong = None
         if name == "dyn_f32_2_1":
             # At (+0, -0) this computes -0 + -0 instead of -0 + +0.

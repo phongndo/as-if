@@ -1,6 +1,7 @@
 import AsIf.Semantics.Observation
 import AsIf.Semantics.IntervalPoints
 import AsIf.Semantics.SharedChoice
+import AsIf.Semantics.Frozen
 import AsIf.Semantics.Pruning
 import AsIf.Semantics.Independent
 import AsIf.Semantics.Environment

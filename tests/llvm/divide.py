@@ -10,6 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+import comparison
 from roots import FORMATS, PLUGIN, PREDS, frozen, recover_words
 
 WIDE = {
@@ -151,12 +152,15 @@ def fixture(name, f, c, p, swap, n, defined, promoted=False):
 }}"""
 
 
-def parse(f, n, body, words):
+def parse(f, n, body, words, *, split=False):
     # Integers are BitVecs. Floating data use the semantics' raw Nat words;
     # an input bitcast and its inverse are just a view of the same bits.
     g, extension = WIDE.get(f.ty, (None, None))
     w, t, i = f.width, f.ty, f"i{f.width}"
     env = {"%x": (t, "x"), "%y": (t, "y")}
+    if split:
+        # A second independent freeze in a negative control (frozen.py).
+        env["%second"] = i, "z"
     lines, widening = [], 0
     constant = None
     raw_bits = set(env)
@@ -306,7 +310,21 @@ def parse(f, n, body, words):
     )
 
 
-def statement(f, c, p, inc, inv, swap, expression, constant, wide, promoted=None):
+def statement(
+    f,
+    c,
+    p,
+    inc,
+    inv,
+    swap,
+    expression,
+    constant,
+    wide,
+    promoted=None,
+    *,
+    name=None,
+    split=None,
+):
     fmt = f"Format.{f.lean}"
     args = " ".join(str(x).lower() for x in (inc, inv, swap))
     check = "constructor <;> decide +kernel"
@@ -364,14 +382,44 @@ def statement(f, c, p, inc, inv, swap, expression, constant, wide, promoted=None
             f"Promote.verified (u := {promoted}#64) (x := x) (y := y) (c := {c}) "
             f"(by decide) (by decide) bn he"
         )
-    return f"""example (x y : BitVec {f.width}) (nan : Nat) (hn : {f.inf} < nan % {f.sign})
-    {params} (n3 : Nat) (h3 : {g.inf} < n3 % {g.sign}) :
-    (
-{expression}) =
-    Division.reference {cmp_fmt} {p} {str(swap).lower()}
-      {src} {threshold} := by
-  have cert : {cert} := by {check}
-  exact {apply} {args} ({proof})"""
+    params = f"""(nan : Nat) (hn : {f.inf} < nan % {f.sign})
+    {params} (n3 : Nat) (h3 : {g.inf} < n3 % {g.sign})"""
+    reference = (
+        f"Division.reference {cmp_fmt} {p} {str(swap).lower()} {src} {threshold}"
+    )
+    original = comparison.statement(
+        f.width,
+        params,
+        expression,
+        reference,
+        f"""  have cert : {cert} := by {check}
+  exact {apply} {args} ({proof})""",
+        name=name,
+    )
+    if split is None:
+        return original
+    if name is None or not isinstance(constant, Residual) or promoted is not None:
+        raise ValueError("expected an unpromoted residual certificate")
+    extra = "" if constant.down is None else " n2"
+    bound = "" if constant.down is None else " h2"
+    sign = f"(BitVec.ofNat {f.width} {f.sign})"
+    mag = f"(BitVec.ofNat {f.width} {f.sign - 1})"
+    return (
+        original
+        + f"""
+
+theorem split_{name} {params} :
+    Observation.Frozen.Split
+      (fun (x y z : BitVec {f.width}) =>
+{split})
+      (fun x y _ => {reference}) := by
+  refine Observation.Frozen.merge ({name} nan hn n1{extra} h1{bound} n3 h3)
+    (Observation.Frozen.fields {sign}) (Observation.Frozen.fields_same _) ?_
+  intro x y z
+  dsimp only
+  rw [show {mag} = ~~~{sign} by decide,
+    Observation.Frozen.fields_left, Observation.Frozen.fields_right]"""
+    )
 
 
 def ordinary_refusals(residual):
@@ -544,6 +592,28 @@ def counterexamples(f, c, body, words, label):
         (divide .binary32 0x7fc00000 x.toNat y.toNat) {c} := by decide +kernel"""
 
 
+def constants(out):
+    tokens = {}
+    products = re.findall(
+        r"fmul (?:<\d+ x )?(\w+)>? %[\w.]+, (?:splat \(\w+ )?([^\s)]+)", out
+    )
+    fused = re.findall(
+        r"@llvm\.fma\.\w+\((?:<\d+ x )?(\w+)>? (?:splat \(\w+ )?([^\s),]+)", out
+    )
+    choices = re.findall(
+        r"select (?:<\d+ x )?i1>? %[\w.]+, (?:<\d+ x )?(float|double)>? "
+        r"(?:splat \(\w+ )?([^\s),]+)\)?, (?:<\d+ x )?\1>? "
+        r"(?:splat \(\w+ )?([^\s)]+)",
+        out,
+    )
+    for t, k in products + fused + [(t, x) for t, a, b in choices for x in (a, b)]:
+        if k.startswith("%"):
+            continue
+        (fmt,) = [f for f in FORMATS if f.ty == t]
+        tokens[fmt, k] = None
+    return recover_words(list(tokens))
+
+
 def check(stem):
     promoted = stem in PROMOTED
     label = PROMOTED.get(stem, stem)
@@ -576,25 +646,7 @@ def check(stem):
     funcs = re.findall(r"^define (.*?) @(\w+)\((.*?)\) \{([^}]*)}", out, re.MULTILINE)
     if len(funcs) != len(specs) or {fn[1] for fn in funcs} != set(specs):
         raise ValueError("unexpected function set")
-    tokens = {}
-    products = re.findall(
-        r"fmul (?:<\d+ x )?(\w+)>? %[\w.]+, (?:splat \(\w+ )?([^\s)]+)", out
-    )
-    fused = re.findall(
-        r"@llvm\.fma\.\w+\((?:<\d+ x )?(\w+)>? (?:splat \(\w+ )?([^\s),]+)", out
-    )
-    choices = re.findall(
-        r"select (?:<\d+ x )?i1>? %[\w.]+, (?:<\d+ x )?(float|double)>? "
-        r"(?:splat \(\w+ )?([^\s),]+)\)?, (?:<\d+ x )?\1>? "
-        r"(?:splat \(\w+ )?([^\s)]+)",
-        out,
-    )
-    for t, k in products + fused + [(t, x) for t, a, b in choices for x in (a, b)]:
-        if k.startswith("%"):
-            continue
-        (fmt,) = [f for f in FORMATS if f.ty == t]
-        tokens[fmt, k] = None
-    words = recover_words(list(tokens))
+    words = constants(out)
     unique, negatives, total = {}, [], 0
     for result, name, params, body in funcs:
         f, c, p, inc, inv, swap, n, defined = specs[name]

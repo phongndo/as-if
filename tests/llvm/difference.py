@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import comparison
 from divide import FORMATS, fixture, floor32, recover_words, transform, ty
 from divide_native import build
 
@@ -123,12 +124,15 @@ def refusals():
     return len(cases)
 
 
-def parse(f, n, body, words, defined):
+def parse(f, n, body, words, defined, *, split=False):
     t, pred = ty(f.ty, n), ty("i1", n)
     name = r"(%[\w.]+)"
     suffix = (f"v{n}" if n else "") + f.suffix
     fmt = f"Format.{f.lean}"
     env = {"%x": (t, "x.toNat"), "%y": (t, "y.toNat")}
+    if split:
+        # A second independent freeze in a negative control (frozen.py).
+        env["%second"] = t, "z.toNat"
     frozen = set()
     out = []
     coefficient = None
@@ -201,7 +205,7 @@ def parse(f, n, body, words, defined):
     return "\n".join(out), coefficient
 
 
-def statement(f, u, p, inc, inv, swap, ext, expr, coeff):
+def statement(f, u, p, inc, inv, swap, ext, expr, coeff, *, name=None):
     c = floor32(u) if ext else u
     n = 1 << f.fraction
     one = (f.inf - n) // 2
@@ -209,7 +213,8 @@ def statement(f, u, p, inc, inv, swap, ext, expr, coeff):
     args = " ".join(str(b).lower() for b in (inc, inv, swap))
     fmt = f"Format.{f.lean}"
     g = FORMATS[3] if ext else f
-    src = f"(divide {fmt} n1 x.toNat (NMS.IoU.sub {fmt} n0 y.toNat x.toNat))"
+    second = "x" if name is None else "z"
+    src = f"(divide {fmt} n1 x.toNat (NMS.IoU.sub {fmt} n0 y.toNat {second}.toNat))"
     params = ""
     layout = "single" if f.width == 32 else "double"
     ok = "(.inr rfl)" if k else "(.inl rfl)"
@@ -224,15 +229,28 @@ def statement(f, u, p, inc, inv, swap, ext, expr, coeff):
             f"Difference.promoted {ok} pow coef h0 h1 b1 h2 h3 x y {u}#64 "
             f"(by decide) (by decide) {args}"
         )
-    return f"""example (x y : BitVec {f.width}) (n0 n1 n2 : Nat)
+    return comparison.statement(
+        f.width,
+        f"""(n0 n1 n2 : Nat)
     (h0 : {f.inf} < n0 % {f.sign}) (h1 : {f.inf} < n1 % {f.sign})
-    (h2 : {f.inf} < n2 % {f.sign}){params} :
-    (
-{expr}) =
-    Division.reference .{g.lean} {p} {str(swap).lower()} {src} {u + inc} := by
-  have pow : Power {fmt} {k} {c} {one + k * n} := by constructor <;> decide +kernel
+    (h2 : {f.inf} < n2 % {f.sign}){params}""",
+        expr,
+        f"Division.reference .{g.lean} {p} {str(swap).lower()} {src} {u + inc}",
+        f"""  have pow : Power {fmt} {k} {c} {one + k * n} := by constructor <;> decide +kernel
   have coef : Residual.Coefficient {fmt} {2 + k} {coeff} := by constructor <;> decide +kernel
-  exact {proof}"""
+  exact {proof}""",
+        name=name,
+        repeated=True,
+    )
+
+
+def constants(out):
+    fused = re.findall(
+        r"@llvm\.fma\.\w+\((?:<\d+ x )?(\w+)>? (?:splat \(\w+ )?([^\s),]+)", out
+    )
+    zeros = re.findall(r"fcmp ogt (float|double) %[\w.]+, ([^%\s]+)", out)
+    tokens = {(f, x): None for t, x in fused + zeros for f in FORMATS if f.ty == t}
+    return recover_words(list(tokens))
 
 
 def check(stem, ext):
@@ -257,12 +275,7 @@ def check(stem, ext):
     funcs = re.findall(r"^define (.*?) @(\w+)\((.*?)\) \{([^}]*)}", out, re.MULTILINE)
     if len(funcs) != len(specs) or {fn[1] for fn in funcs} != set(specs):
         raise ValueError("unexpected function set")
-    fused = re.findall(
-        r"@llvm\.fma\.\w+\((?:<\d+ x )?(\w+)>? (?:splat \(\w+ )?([^\s),]+)", out
-    )
-    zeros = re.findall(r"fcmp ogt (float|double) %[\w.]+, ([^%\s]+)", out)
-    tokens = {(f, x): None for t, x in fused + zeros for f in FORMATS if f.ty == t}
-    words = recover_words(list(tokens))
+    words = constants(out)
     unique, total, negatives = {}, 0, []
     for result, name, params, body in funcs:
         f, u, p, inc, inv, swap, n, defined = specs[name]
