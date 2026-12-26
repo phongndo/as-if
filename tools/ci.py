@@ -362,8 +362,8 @@ def readers(commands=None):
 
 
 def check_readers(lines, expected):
-    # Make --output-sync=target keeps each recipe's output together.
-    # Independent targets are free to finish in either order.
+    # Each command owns its output up to the next command or target.
+    # The digest check alone is independent of target order.
     seen = {}
     current = None
     for line in lines:
@@ -556,8 +556,11 @@ def plan(suite, tiers, missing, part="1/1", *, goals=None):
         raise ValueError("unknown CI tier")
     if not goals or "evidence" not in goals:
         raise ValueError("missing evidence check plan")
+    # GNU Make can print the next --trace header before flushing a
+    # buffered recipe, even with --output-sync=target. Validation attributes
+    # receipts to the last header, so run these readers serially in CI.
     return (
-        ["-j2", "-k", "--output-sync=target", "evidence"],
+        ["-j1", "-k", "evidence"],
         tiers["evidence"],
         readers(goals["evidence"]),
     )

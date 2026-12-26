@@ -988,6 +988,31 @@ assembly:
     def test_reader_membership(self):
         commands = list(ci.readers())
         self.assertEqual(ci.readers(commands[::-1]), ci.readers())
+        args, _, _ = ci.plan(
+            "evidence",
+            {"evidence": {"evidence-math"}},
+            [],
+            goals={"evidence": commands},
+        )
+        self.assertEqual(args, ["-j1", "-k", "evidence"])
+
+        # With parallel --trace, Make can announce a second target even
+        # before the first command is echoed. Reader digests still agree.
+        headers = [
+            f"Makefile:1: update target 'evidence-{name}' due to: target is .PHONY\n"
+            for name in ("math", "records")
+        ]
+        output = "Shift census verified"
+        block = [commands[0] + "\n", output + "\n"]
+        digest = {commands[0]: hashlib.sha256(block[-1].encode()).hexdigest()}
+        owners = {"evidence-math": (output,), "evidence-records": ()}
+        with (
+            patch.object(ci, "BY_TARGET", owners),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            ci.validate([headers[0], *block, headers[1]], set(owners), digest)
+            with self.assertRaisesRegex(ValueError, "target output"):
+                ci.validate([*headers, *block], set(owners), digest)
         for damaged, reason in (
             (commands[1:], "missing"),
             ([*commands, commands[0]], "duplicate"),
