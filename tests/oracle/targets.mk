@@ -197,6 +197,9 @@ oracle-coverage:
 	python3 -BO benchmarks/unit.py --suite cuda_words
 	python3 -BO benchmarks/unit.py --suite scalar_record
 	python3 -BO $(ORACLE)/scalar_record.py
+	python3 -BO benchmarks/unit.py --suite shift_record
+	python3 -BO $(ORACLE)/shift_record.py
+	python3 -BO $(ORACLE)/shift_tests.py
 	python3 -BO $(ORACLE)/apple_direct.py
 	python3 -BO $(ORACLE)/cuda_words.py
 	python3 -BO benchmarks/unit.py --suite packet_record
@@ -208,6 +211,7 @@ ifeq ($(shell uname -sm),Linux x86_64)
 check: oracle-scalar-sample
 oracle-scalar-sample:
 	python3 -BO $(ORACLE)/scalar_sample.py
+	python3 -BO $(ORACLE)/shift_cases.py
 endif
 
 # Run the CPU comparison code with synthetic pairs. Offline capture

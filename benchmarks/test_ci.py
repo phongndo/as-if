@@ -191,6 +191,12 @@ assembly:
                 ("oracle-coverage", "CUDA words logf=0 sinf=0 other=0"),
                 ("observation-oracles", "NaN packet reduced views=0"),
                 ("observation-oracles", "Shift guards checked 1 mask family"),
+                ("oracle-coverage", "Shift census sites=0"),
+                ("evidence-math", "Shift tests vector messages=0"),
+                ("oracle-scalar-sample", "Shift refusals policies=0"),
+                ("oracle-scalar-sample", "shift controls 0"),
+                ("oracle-scalar-sample", "sample entries=0"),
+                ("proof-real", "Shift decisions matched 0 merged masks in Lean"),
             ):
                 trace = f"Makefile:1: update target '{target}' due to: target is .PHONY"
                 lines = [trace, *ci.BY_TARGET[target]]
@@ -752,6 +758,9 @@ assembly:
         self.assertEqual(ci.BY_TARGET["proof-coverage"], tuple(controls))
         wrong = "the audit found a proof of defined C with a hypothesis and one that is missing"
         checked = "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads"
+        questions = (
+            "Shift decisions matched 21 merged masks in Lean and rejected 3 changes"
+        )
         replay = ci.replay_shards.real_receipt(ci.replay_shards.real_modules()) + "\n"
         lines = [
             doctor,
@@ -766,6 +775,7 @@ assembly:
             wrong,
             replay,
             checked,
+            questions,
         ]
         with contextlib.redirect_stdout(io.StringIO()):
             ci.validate(lines, required, marks)
@@ -782,6 +792,7 @@ assembly:
                 wrong,
                 replay,
                 checked,
+                questions,
             ):
                 moved = lines.copy()
                 moved.remove(record)

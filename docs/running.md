@@ -461,6 +461,40 @@ python3 -BO tests/oracle/scalar_words.py --acquire build/scalar-audit \
 python3 -BO tests/oracle/scalar_record.py build/scalar-audit/scalar-words.json.gz
 ```
 
+### Shift policies
+
+Read the archived [shift experiment](shift-guards.md) on any supported
+host. The first command checks sources, input summaries and independent
+predictions. The second constructs the minimum suites.
+
+```sh
+python3 -BO tests/oracle/shift_record.py
+python3 -BO tests/oracle/shift_tests.py
+python3 -BO benchmarks/unit.py --suite shift_record
+```
+
+For a live check on Linux x86-64 with FMA run
+`python3 -BO tests/oracle/shift_cases.py`. This includes the sample and
+the test of early refusal. `make proof-real` checks the question set
+against the Lean proof. To renew the census, run the pinned toolchain
+at a committed revision, with an absent destination and a suitable
+worker count. The full run always includes the sample and controls.
+
+```sh
+python3 -BO tests/oracle/shift_sweep.py --acquire build/shift-census \
+  --revision "$(git rev-parse HEAD)" --jobs 8
+python3 -BO tests/oracle/shift_record.py build/shift-census/shifts.json.gz \
+  --census > build/shift-census/shifts.tsv
+python3 -BO tests/oracle/shift_tests.py build/shift-census/shifts.json.gz \
+  --suites > build/shift-census/shift-suites.json
+diff -u tests/oracle/evidence/shifts.tsv build/shift-census/shifts.tsv
+diff -u tests/oracle/evidence/shift-suites.json build/shift-census/shift-suites.json
+```
+
+Compare the complete reports before accepting a renewal. Check the
+source manifest, builds, time interval and machine independently.
+A changed input can require new source bounds and new proof obligations.
+
 ### Loss rounding controls
 
 `make loss-orders one-plus` checks [the loss study](ordered-loss.md).

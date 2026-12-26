@@ -1,6 +1,6 @@
 # Which tests distinguish all the edits?
 
-[Method](methodology.md) · [Proof](../real/AsIfReal/GuardTests.lean) · [Batches and errors](../real/AsIfReal/GuardBatches.lean) · [Target certificates](../real/AsIfReal/GuardTarget.lean) · [Independent check](../tests/observations/guards.py)
+[Method](methodology.md) · [Proof](../real/AsIfReal/GuardTests.lean) · [Batches and errors](../real/AsIfReal/GuardBatches.lean) · [Target certificates](../real/AsIfReal/GuardTarget.lean) · [Adaptive tests](../real/AsIfReal/GuardDecision.lean) · [Independent check](../tests/observations/guards.py) · [Shift study](shift-guards.md)
 
 A source edit can preserve every result bit of a word model and still
 invalidate a computation. The [cube-root example](math-core-cr.md#the-cube-root-shift)
@@ -106,10 +106,13 @@ every rejected remainder. The same argument counts separate positions
 of disagreement. In particular an all-pass certificate just needs to
 cover the union of all masks.
 
-These are fixed suites. A transcript that distinguishes its answers
-from every other possible behavior must also meet the target conditions.
-This gives a lower bound on that path of an adaptive strategy. Different
-paths need not attain their separate minima in one strategy.
+An adaptive strategy can choose a new question based on earlier
+answers. Freeze the questions it asks on $S$. Any other configuration
+agreeing on those questions traverses the same path and receives the
+same answer. So the questions on that path must certify $S$.
+[`path_covers`](../real/AsIfReal/GuardDecision.lean) proves this for
+a vector of verdicts at each step. Different paths need not attain
+their separate minima in one strategy.
 
 ## Charging for a whole input
 
@@ -137,6 +140,35 @@ disagreements. [`correction_iff`](../real/AsIfReal/GuardBatches.lean)
 charges an entire damaged vector as one error. Repeating a probe does
 nothing against a systematic error on every repetition.
 
+## When counting answers understates adaptive cost
+
+Consider a hidden state $(a,b,z)$ with two independent finite factors
+$A,B$ and $k$ independent switches $z$. Every combination is possible.
+A question returns a single bit. It can inspect either factor alone,
+or it must answer **no** when a particular switch is off. Such a
+question can depend arbitrarily on the entire state when its switch
+is on. Even allowing these mixed questions, some execution with all
+switches off takes at least
+
+$$
+\lceil\log_2 |A|\rceil + \lceil\log_2 |B|\rceil + k
+$$
+
+questions to identify the state. Both factors must be nonempty.
+
+The adversary maintains a rectangle of surviving states. For a
+single-factor question, keep the larger half of that factor. For a
+mixed question, force its switch off and answer no. This costs at
+most one free switch. The rectangle still contains states with all
+switches off. At a correct leaf each factor is a singleton and no
+switch remains free. Each factor therefore needs its own rounded
+budget. [`lower`](../real/AsIfReal/GuardDecision.lean) uses the
+[protocol](../AsIf/Semantics/Pruning.lean) shared with the
+[choice study](choice-sharing.md) and gives the cost of an actual run.
+The [shift study](shift-guards.md#one-verdict-per-word) checks the
+question restriction and supplies matching trees. Arbitrary questions
+about the entire state could invalidate the sum bound.
+
 ## Reproduce and challenge
 
 Run `python3 -BO tests/observations/guards.py`. For every family on
@@ -157,6 +189,11 @@ essential masks here are the irreducible generators of a union-closed
 family. See [Eppstein, Falmagne and Uzun, Definition 3](https://arxiv.org/pdf/0704.2919#page=3)
 for bases and their uniqueness. We allow the empty union for free
 because every configuration passes a probe with an empty mask.
+
+For the direct sum of deterministic decision trees on independent
+inputs see [Jain, Klauck and Santha, Theorem 1](https://arxiv.org/pdf/1004.0105#page=3).
+The rectangle argument here allows questions about several inputs
+when a single switch can force their reply.
 
 The contribution here is the connection from a source guard to the
 precise observer, its distinguishing configurations and the cost of

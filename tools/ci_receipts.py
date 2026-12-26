@@ -87,6 +87,12 @@ REPORT_PREFIXES = (
     "Matched 347 calls ",
     "Scalar builds checked ",
     "Scalar comparison archive ",
+    "Shift census ",
+    "Shift tests ",
+    "Shift decisions matched ",
+    "shift controls ",
+    "sample entries=",
+    "Shift refusals ",
     "all 2^32 words checked for ",
     "AVX-512 sweep covers ",
     "The second reference covers ",
@@ -138,6 +144,10 @@ NAN_MESSAGES = (
 )
 
 SCALAR_SWEEPS = (
+    "Shift census sites=176 calls=433791696896 outputs=438086664192 before=35 intervals=8 trig=28 joint=92 sha256=4ede927a4dec842117db403239fb5735d567d8488431c693169d266b693db971",
+    "Shift tests call messages=24576 all_pairs=15 unsigned=13 signed=14 adaptive=15",
+    "Shift tests vector messages=24576 all_pairs=8 unsigned=7 signed=8 adaptive=8",
+    "Shift tests conjunction messages=900 all_pairs=13 unsigned=7 signed=4 adaptive=11",
     "Scalar comparison archive entries=101 words=438086664192 shared_destinations=4294967296 sha256=a7607f2f2b170971937bc443f956379471654fe0508bc58decd66f2977b52778",
     "x86-64: 100 functions on AMD Ryzen 9 9950X 16-Core Processor",
     "cuda: 100 functions on Tesla T4, 7.5, 580.82.07",
@@ -521,6 +531,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "proof-real": (
         "as-if-real: C defines every operation of 38 functions",
         "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads",
+        "Shift decisions matched 21 merged masks in Lean and rejected 3 changes",
         *AUDIT_CONTROLS,
         "the audit found a proof of defined C with a hypothesis and one that is missing",
     ),
@@ -542,6 +553,9 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "oracle-scalar-sample": (
         "Scalar builds checked 101 entries x 65536 inputs, 74 polynomial calls, 19 controls",
         "Matched 347 calls to 10 aborting sanitizer handlers and rejected four changes",
+        "shift controls 135168, 9 faults rejected",
+        "sample entries=101 sites=176 traces=419 batches=36 witnesses=43002",
+        "Shift refusals policies=32945 words=8 calls=26619560 replies=24576 deletions=12288,12288,4096,8192,12288,12288,12288,6144 controls=3",
     ),
     "oracle-scalar-regression": (
         "binary32 lanes=1",
@@ -586,6 +600,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "apple_direct unit coverage complete",
         "cuda_words unit coverage complete",
         "scalar_record unit coverage complete",
+        "shift_record unit coverage complete",
         "packet_record unit coverage complete",
         "raw comparisons=429496729600 ledger=f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae",
         "Matched reviewed source chain",

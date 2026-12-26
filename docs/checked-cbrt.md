@@ -109,3 +109,7 @@ still fails at a count of 32. A division by zero in an unused
 initializer fails, while an invalid operation in an unselected arm
 does not. The translator also has to reject two uninitialized reads
 for the expected reasons.
+
+The [shift study](shift-guards.md) asks the converse question. If the
+only information returned is a guard verdict, which inputs suffice
+to recover every distinction visible to that interface?

@@ -15,6 +15,7 @@ distinguishes the code in a theorem from the code in a measurement.
 |---|---|---|
 | [Is the information bound sharp?](#check-both-directions-of-an-information-bound) | An explicit encoding and a family of collisions | Changing when the message is sent changes the bound |
 | [What does a device result reveal?](#change-the-public-information) | Raw NaN words from independent sweeps on two GPUs | Agreement after normalizing NaNs could hide a collision |
+| [What can a test report hide?](#recover-a-test-suite-from-its-answers) | A policy pair that only a per-entry verdict can distinguish | A test that never ran can look like a pass |
 | [Does the proof cover real inputs?](#try-to-change-the-winner) | Two normalized probability words and the logit gap between their inputs | The row can be selected or synthetically rescaled |
 | [Can a proof reach the linked library?](#from-linked-instructions-to-correct-rounding) | A call from entry to return on each CPU model | The instruction models and external calls are trusted |
 | [Can parallel addition preserve an ordered result?](#recovering-a-serial-result-after-parallel-addition) | A three-term counterexample and a bound in representable steps | Rejected rows can erase the entire gain |
@@ -107,6 +108,38 @@ The endpoints of the remaining intervals say nothing about its interior.
 For the second, trace the [first public field](public-fields.md) from
 input to deadline. The allowed encoders change even though the decoder
 gets the same number of public bits.
+
+## Recover a test suite from its answers
+
+Start at the [corrected shift](checked-cbrt.md). Move the cast back
+across the shift at one half. Both word expressions agree. Only one
+has an admissible signed operand. This gives a natural question about
+test design. If we can see a pass or fail for each entry point,
+which inputs determine every such answer?
+
+```sh
+python3 -BO tests/oracle/shift_record.py
+python3 -BO tests/oracle/shift_tests.py
+python3 -BO tools/claims.py --show 140d
+```
+
+Choose a [minimum vector](shift-guards.md#eight-words-and-a-lower-bound).
+For each input take one of the masks in the lower bound. Check every
+other possible input against those obligations. A batch satisfying
+two would spoil that particular lower bound. This requires
+[simultaneous masks](../tests/oracle/shift_joint.py). Individual
+function histograms can pair hits that never occur on the same word.
+
+Then change the contract. Charge one word and disclose one verdict
+for the whole batch. The [decision proof](../real/AsIfReal/ShiftQuestions.lean)
+uses only masks that the [archive check](../tests/oracle/shift_questions.py)
+matches to actual input words. The number of distinct behaviors falls,
+yet the number of input words needed to recover them rises.
+
+Finally run the [early-refusal test](../tests/oracle/shift_cases.py)
+on a suitable host. Try dropping a call whose answer is always pass.
+A complete-looking result vector must still fail the call counter.
+See the [reproduction guide](running.md#shift-policies).
 
 ## Try to change the winner
 

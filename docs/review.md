@@ -20,6 +20,21 @@ An empty set of executions satisfies inclusion vacuously. The
 [method](methodology.md) gives the additional obligations and an
 example where the machine contract allows aborts.
 
+## What an all-pass report conceals
+
+The [cube-root example](checked-cbrt.md) preserves every word of
+a total model while violating a source guard. Even reporting guard
+failures can hide distinctions. Take the [shift study](shift-guards.md)
+with every signed check enabled. Waive just the normalization check
+at site 101. On input `4c000000` the `j0f` verdict changes while the
+conjunction of all verdicts stays false. In fact **no word** distinguishes
+these two policies through that weaker interface.
+
+There is a separate problem with a vector of zero-initialized failure
+bits. Skipping a passing call leaves its bit unchanged. The
+[live test](../tests/oracle/shift_cases.py) drops a `logf` call and
+requires the [entry cursor](../tests/oracle/shift_cases.c) to reject it.
+
 ## What a correct winner can hide
 
 | Tempting conclusion | How to disprove it | Check |

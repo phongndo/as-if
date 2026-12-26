@@ -77,6 +77,8 @@ ee6d91f5011ec0d932e604625a01054d301476c59d100e17a5e2c28eea793f55  python3 -BO be
 919eecbb96c12e61b8a3582ae2d244016f4771e7ea720178024ff6ecb877aab7  python3 -BO tests/oracle/ports_record.py  CLM-025d
 68fb4d19c50caed91fe3feb5eba130f762a75a49165b14b36ce262cf2e4b42cb  python3 -BO tests/oracle/apple_direct.py  CLM-134e
 b7eee5561d12ea539340748c78e66db972be4b0ea975598d0e228439f1705c91  python3 -BO tests/oracle/scalar_record.py  CLM-136a
+7e0bed5f83908773a7ac100cb948348dbc77865b579084627fba7391d10e40de  python3 -BO tests/oracle/shift_record.py  CLM-140c
+6424d9544317da525b0c3fee649ea17a6ba2cdd200743c741515101ab1b39ba0  python3 -BO tests/oracle/shift_tests.py  CLM-140d CLM-140e
 cec4331ce57ce2e6dc360e58bf8bf21e26a4c10ae7e7423426dffc47d24a6482  python3 -BO tests/oracle/cuda_words.py  CLM-134f CLM-137f
 4c6f337fbbbb885291608445ecc4fd0466e71ac31a4c940c2ca8eb382c8661fc  python3 -BO tests/oracle/packet_record.py  CLM-137e
 a925f93155595a0e3d38df7e3245c0c22b082a7a8b6d2e44e4f03561399de1b7  python3 -BO tests/oracle/second_record.py  CLM-025f

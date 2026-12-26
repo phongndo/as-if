@@ -7,6 +7,8 @@ import AsIfReal.GateInterval
 import AsIfReal.GuardTests
 import AsIfReal.GuardTarget
 import AsIfReal.GuardBatches
+import AsIfReal.GuardDecision
+import AsIfReal.ShiftQuestions
 import AsIfReal.Checked32
 import AsIfReal.CbrtSource
 import AsIfReal.CbrtDefined

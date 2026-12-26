@@ -6,7 +6,7 @@ contract says which changes the caller can detect.
 
 | Question | Study | How to challenge the claim |
 | --- | --- | --- |
-| Which source edits can tests distinguish? | [Minimum guard tests](guard-tests.md) | Return one pass bit for the entire input and compare which edits become indistinguishable |
+| Which source edits can tests distinguish? | [Minimum guard tests](guard-tests.md) and [the binary32 experiment](shift-guards.md) | Return one pass bit for the entire input and compare which edits become indistinguishable |
 | What must a producer retain? | [BF16 side information](bfone-message.md) | Merge two messages and demand the right word for both inputs |
 | What can the GPU word tell us? | [Exact NaN reconstruction](nan-messages.md) | Require the same encoder for sine and logarithm, then try positive infinity |
 | What if only a few words are NaNs? | [One message for a packet](nan-packets.md) | Remove one of the two zero-payload tags and compare the host answers |
@@ -88,6 +88,7 @@ include the remaining tests for each recipient.
 | [Raw scalar words](scalar-words.md) | Compare an oracle object, a diagnostic build and the loaded x86 image |
 | [Math functions](math-core-cr.md) | The 100 binary32 functions and their devices |
 | [Typed cube root](checked-cbrt.md) | Which source operations are valid even when the erased words agree |
+| [Shift policies](shift-guards.md) | Choose a minimum set of input words to recover every signed-shift verdict |
 | [Math proofs](math-core-lean.md) | What Lean proves about those functions, and how |
 | [Beyond 2³² inputs](math64-lean.md) | Which functions of two arguments or of a binary64 argument are proved correctly rounded |
 | [Math audit](math-audit.md) | Whether those functions are correctly rounded |

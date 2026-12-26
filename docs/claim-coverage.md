@@ -186,6 +186,26 @@ observation invalidates a result.
 | 138a | Model | Sample | None | Final message cost given all fields emitted by their deadlines | Combine a three-to-two stage with a two-to-three stage. Products of alphabet sizes agree. Force both continuations of two colliding first inputs. |
 | 138b | Model | Sample | None | Minimum private symbols under a change only in public write deadlines | Try five tags from an eight-symbol alphabet. Truncate the final state for the all-sevens input. Joint encoding still fits in one bit, but the header schedule requires three symbols. |
 
+### Which tests distinguish all the edits?
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 139a | Model | Sample | None | Entire verdict function of the hidden configuration | Take masks {a} and {a,b}. Waiving just b and waiving nothing give identical answers, despite differing configurations. |
+| 139b | Model | Sample | None | Minimum distance between verdict transcripts of inequivalent waiver sets | Compare waiving one whole essential mask with removing its private site. Collapse all replies into one bit per batch and try the same argument. |
+| 139c | Model | Sample | None | Transcript of one chosen configuration against all observably different ones | For the all-pass target, a probe with mask {a,b} certifies both sites even if individual probes are essential for unrestricted identification. |
+| 139d | Model | None | None | Number of queries along a realized path identifying the state | Allow a question about both factors that no individual switch can disable. It may invalidate the separate rounding of the two budgets. |
+
+### What the erased result misses
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 140a | Model | Sample | None | Guard bit and optional cube-root word for each input | Move the final cast across the shift at 0.5, or move the leading-zero count before the return at negative zero. Demand the same total word and different guard outcomes. |
+| 140b | Translation | None | None | Shift counts and mathematical products of the individual left operands | Inspect the exact operands at 6ef9be45 and 6f79be45. Dropping the upper bound on the folded distance loses the signed packing argument. |
+| 140c | Certificate | Exhaustive | None | Per-entry result words, shift reach and hypothetical signed failures on the same input | Project each batch back onto each individual entry. Swap negative-only and overlapping rows, lose a paired output, or confuse two shifts on the same line. |
+| 140d | Model | Census | None | Partition of policies by the entire per-call verdict function | Waive only the normalization shift at site 101. Check that every query on that path can meet at most one selected obligation of the packing bound. |
+| 140e | Model | Census | None | Minimum worst-case number of questions with one merged pass bit per input | Distinguish the policies waiving no site and only 101 through j0f. Their merged replies agree everywhere. Drop a question from the list expected by the kernel. |
+| 140f | None | Sample | None | Early-refusal bit per entry and raw outputs on success | Disable the negative-zero check or omit a logf call. A skipped pass can otherwise leave a perfect-looking vector. |
+
 ### Narrow formats
 
 | ID | Proof | Execution | Timing | Observable | Challenge |

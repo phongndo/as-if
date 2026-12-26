@@ -139,6 +139,18 @@ got CPUs with every feature, started the fixtures and were cancelled at the
 They now have their own job, which needs no AVX-512. A cancelled job supplies no
 verdict.
 
+## Which shift checks run
+
+The [shift study](shift-guards.md) spans several jobs. `oracle-coverage`
+and `evidence-math` check the saved full-domain run and recompute the
+joint predictions and suites. `oracle-coverage` also tests the readers
+on altered records. When the native feature check passes,
+`oracle-scalar-sample` rebuilds the observers, repeats the pilot
+and executes the minimum suite with early refusal. The Mathlib job
+[checks the merged masks](../tests/oracle/shift_questions.py)
+against the model used in the [adaptive proof](../real/AsIfReal/ShiftQuestions.lean).
+No hosted job repeats the full shift census.
+
 ## Vector math is checked by a record
 
 No CI job runs the 16-lane AVX-512 functions on every input. When `make check`

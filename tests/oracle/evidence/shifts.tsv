@@ -1,0 +1,177 @@
+site	function	width	line	column	left	right	reach	negative	overflow	both	fail	entry	word
+0	asif_mc_up64	32	85	46	64u	23	822083584	0	0	0	0	-	-
+1	asif_mc_up64	32	87	59	(uint32_t)(65 - shift)	23	385875966	0	0	0	0	-	-
+2	asif_mc_up64	32	88	16	a	shift	385875966	0	0	0	0	-	-
+3	asif_mc_scale_df_pow2	32	115	21	1u	23	0	0	0	0	0	-	-
+4	asif_mc_scale_df_pow2	32	116	21	1u	23	0	0	0	0	0	-	-
+5	asif_mc_scale_df_pow2	32	129	55	(uint32_t)e	23	50434933404	0	0	0	0	-	-
+6	asif_mc_scale_df_pow2	32	134	27	q	shift	1103676478	0	0	0	0	-	-
+7	asif_mc_scale_df_pow2	32	135	23	1u	(shift - 1)	1103676478	0	0	0	0	-	-
+8	as_if_log2f_cr	32	326	20	127u	23	8388607	0	0	0	0	-	-
+9	as_if_log2f_cr	32	326	34	ux	lz	8388607	0	0	0	0	-	-
+10	asif_mc_payne_hanek	32	505	42	w[i]	bs	7314865984	7314865984	7180648258	7180648258	7314865984	sinf	47000000
+11	asif_mc_payne_hanek	64	516	57	(uint64_t)(acc[1] & 0x3fffffffu)	34	7583301430	0	3791650128	0	3791650128	sinf	47000000
+12	asif_mc_payne_hanek	64	516	84	(uint64_t)acc[2]	2	7583301430	0	0	0	0	-	-
+13	as_if_tanhf_cr	32	683	52	(uint32_t)(k + 127)	23	102783336	0	0	0	0	-	-
+14	as_if_erff_cr	32	754	40	127u	23	16777214	0	0	0	0	-	-
+15	as_if_erff_cr	32	754	54	ax	lz	16777214	0	0	0	0	-	-
+16	as_if_erff_cr	32	757	40	127u	23	1694498816	0	0	0	0	-	-
+17	as_if_sigmoidf_cr	32	872	52	(uint32_t)(k + 127)	23	135697928	0	0	0	0	-	-
+18	as_if_sigmoidf_cr	32	880	60	(uint32_t)(127 - k)	23	10388775	0	0	0	0	-	-
+19	as_if_siluf_cr	32	972	52	(uint32_t)(k + 127)	23	135697928	0	0	0	0	-	-
+20	as_if_siluf_cr	32	980	60	(uint32_t)(127 - k)	23	10388772	0	0	0	0	-	-
+21	as_if_logf_cr	32	1232	20	127u	23	8388607	0	0	0	0	-	-
+22	as_if_logf_cr	32	1232	34	ux	lz	8388607	0	0	0	0	-	-
+23	as_if_logf_cr	32	1235	20	127u	23	5931072515	0	0	0	0	-	-
+24	as_if_sinhf_cr	32	1535	53	(uint32_t)(127 - 2 * k)	23	85983228	0	0	0	0	-	-
+25	as_if_coshf_cr	32	1589	53	(uint32_t)(127 - 2 * k)	23	85983224	0	0	0	0	-	-
+26	asif_log_df	32	1610	56	(uint32_t)(127 - 100)	23	1469445610	0	0	0	0	-	-
+27	asif_log_df	32	1611	56	(uint32_t)(127 - (e_y - 100))	23	1469445610	0	0	0	0	-	-
+28	asif_log_df	32	1613	56	(uint32_t)(127 + 100)	23	0	0	0	0	0	-	-
+29	asif_log_df	32	1614	56	(uint32_t)(127 - (e_y + 100))	23	0	0	0	0	0	-	-
+30	asif_log_df	32	1616	55	(uint32_t)(127 - e_y)	23	8450906521	0	0	0	0	-	-
+31	as_if_expm1f_cr	32	1849	61	(uint32_t)(127 - k)	23	162380479	0	0	0	0	-	-
+32	as_if_log10f_cr	32	2127	20	127u	23	8388607	0	0	0	0	-	-
+33	as_if_log10f_cr	32	2127	34	ux	lz	8388607	0	0	0	0	-	-
+34	as_if_sinpif_cr	32	2433	36	127u	23	16777214	0	0	0	0	-	-
+35	as_if_sinpif_cr	32	2433	50	ax	lz	16777214	0	0	0	0	-	-
+36	as_if_sinpif_cr	32	2436	36	127u	23	1694498816	0	0	0	0	-	-
+37	as_if_tanpif_cr	32	2542	65	(ax & 1u)	31	16777216	0	8388608	0	8388608	tanpif	4b000001
+38	as_if_tanpif_cr	32	2554	36	127u	23	16777214	0	0	0	0	-	-
+39	as_if_tanpif_cr	32	2554	50	ax	lz	16777214	0	0	0	0	-	-
+40	as_if_tanpif_cr	32	2557	36	127u	23	1694498816	0	0	0	0	-	-
+41	as_if_cbrtf_cr	32	2600	20	ax	lz	16777214	0	0	0	0	-	-
+42	as_if_cbrtf_cr	32	2611	45	(uint32_t)r	23	4278190078	0	0	0	0	-	-
+43	as_if_cbrtf_cr	32	2635	60	(uint32_t)(q - 50)	23	4278190078	2130706430	0	0	2130706430	cbrtf	00000001
+44	as_if_rsqrtf_cr	32	2659	20	ux	lz	8388607	0	0	0	0	-	-
+45	as_if_rsqrtf_cr	32	2667	42	(uint32_t)(127 + odd)	23	2736292773	0	0	0	0	-	-
+46	as_if_rsqrtf_cr	32	2715	41	(uint32_t)out_e	23	2736292773	0	0	0	0	-	-
+47	as_if_exp2m1f_cr	32	2761	36	127u	23	16777214	0	0	0	0	-	-
+48	as_if_exp2m1f_cr	32	2761	50	ax	lz	16777214	0	0	0	0	-	-
+49	as_if_exp2m1f_cr	32	2764	36	127u	23	1258291200	0	0	0	0	-	-
+50	as_if_exp2m1f_cr	32	2801	47	(uint32_t)(k + 127)	23	118487033	0	0	0	0	-	-
+51	asif_mc_log2_df	32	2846	53	(uint32_t)(127 - e)	23	6543114167	0	0	0	0	-	-
+52	asif_mc_log2_df	32	2848	55	(uint32_t)(127 - 64)	23	0	0	0	0	0	-	-
+53	asif_mc_log2_df	32	2849	51	(uint32_t)(127 + 64 - e)	23	0	0	0	0	0	-	-
+54	as_if_log2p1f_cr	32	2887	36	127u	23	16777214	0	0	0	0	-	-
+55	as_if_log2p1f_cr	32	2887	50	ax	lz	16777214	0	0	0	0	-	-
+56	as_if_log2p1f_cr	32	2890	36	127u	23	1258291200	0	0	0	0	-	-
+57	as_if_exp10m1f_cr	32	2968	36	127u	23	16777214	0	0	0	0	-	-
+58	as_if_exp10m1f_cr	32	2968	50	ax	lz	16777214	0	0	0	0	-	-
+59	as_if_exp10m1f_cr	32	2971	36	127u	23	1224736768	0	0	0	0	-	-
+60	as_if_exp10m1f_cr	32	3011	47	(uint32_t)(k + 127)	23	108054858	0	0	0	0	-	-
+61	as_if_log10p1f_cr	32	3071	36	127u	23	16777214	0	0	0	0	-	-
+62	as_if_log10p1f_cr	32	3071	50	ax	lz	16777214	0	0	0	0	-	-
+63	as_if_log10p1f_cr	32	3074	36	127u	23	1258291200	0	0	0	0	-	-
+64	as_if_asinpif_cr	32	3145	36	127u	23	16777214	0	0	0	0	-	-
+65	as_if_asinpif_cr	32	3145	50	ax	lz	16777214	0	0	0	0	-	-
+66	as_if_asinpif_cr	32	3148	36	127u	23	1694498816	0	0	0	0	-	-
+67	as_if_atanpif_cr	32	3260	36	127u	23	16777214	0	0	0	0	-	-
+68	as_if_atanpif_cr	32	3260	50	ax	lz	16777214	0	0	0	0	-	-
+69	as_if_atanpif_cr	32	3263	36	127u	23	1694498816	0	0	0	0	-	-
+70	as_if_softplusf_cr	32	3350	47	(uint32_t)(k + 127)	23	4417126380	0	0	0	0	-	-
+71	as_if_mishf_cr	32	3446	36	127u	23	16777214	0	0	0	0	-	-
+72	as_if_mishf_cr	32	3446	50	ax	lz	16777214	0	0	0	0	-	-
+73	as_if_mishf_cr	32	3449	36	127u	23	1593835520	0	0	0	0	-	-
+74	as_if_mishf_cr	32	3459	51	(uint32_t)(k + 127)	23	582134823	0	0	0	0	-	-
+75	as_if_mishf_cr	32	3468	89	(uint32_t)(k + 127)	23	9295707	0	0	0	0	-	-
+76	as_if_mishf_cr	32	3469	89	(uint32_t)(k + 127)	23	9295707	0	0	0	0	-	-
+77	as_if_erfcxf_cr	32	3699	58	(uint32_t)(127 - (k + 1))	23	16777215	0	0	0	0	-	-
+78	asif_erfcinv_tail_df	32	3803	58	(uint32_t)(eq + 127)	23	59788620	0	0	0	0	-	-
+79	asif_erfcinv_tail_df	32	3806	52	(uint32_t)(k + 127)	23	59788620	0	0	0	0	-	-
+80	asif_erfcinv_tail_df	32	3814	52	(uint32_t)(net_e + 127)	23	2041557622	0	0	0	0	-	-
+81	asif_erfinv_central_df	32	3843	48	(uint32_t)(k + 127)	23	239063039	0	0	0	0	-	-
+82	as_if_erfinvf_cr	32	3879	35	ax	lz	16777214	0	0	0	0	-	-
+83	as_if_normcdfinvf_cr	32	3966	31	ur	lz	8388606	0	0	0	0	-	-
+84	as_if_rcbrtf_cr	32	3996	30	ax	lz	16777214	0	0	0	0	-	-
+85	as_if_rcbrtf_cr	32	4031	60	(uint32_t)(50 - q)	23	4278190078	2097152000	0	0	2097152000	rcbrtf	41000000
+86	as_if_erfcinvf_cr	32	4098	31	uq	lz	8388606	0	0	0	0	-	-
+87	as_if_tgammaf_cr	32	4226	42	sx	31	2	0	1	0	1	tgammaf	80000000
+88	as_if_tgammaf_cr	32	4254	38	sx	31	12582910	0	6291455	0	6291455	tgammaf	80200001
+89	as_if_tgammaf_cr	32	4254	52	ax	lz	12582910	0	0	0	0	-	-
+90	as_if_tgammaf_cr	32	4257	38	sx	31	1224736768	0	612368384	0	612368384	tgammaf	80800000
+91	as_if_tgammaf_cr	32	4261	54	(uint32_t)(-ex)	23	1237319678	0	0	0	0	-	-
+92	as_if_tgammaf_cr	32	4275	63	(uint32_t)(eq - 24 + 127)	23	452984832	0	0	0	0	-	-
+93	as_if_tgammaf_cr	32	4280	42	64u	23	452984832	0	0	0	0	-	-
+94	asif_lgamma_log_df_pos	32	4331	47	ux	lz	92274674	0	0	0	0	-	-
+95	asif_lgamma_log_df_pos	32	4335	52	(uint32_t)(127 - e)	23	14749806331	0	0	0	0	-	-
+96	asif_bessel_payne_hanek	32	4618	42	w[i]	bs	6090129105	6090129105	5989465809	5989465809	6090129105	j0f	41000000
+97	asif_bessel_payne_hanek	64	4642	36	(uint64_t)f0	34	6291455691	0	0	0	0	-	-
+98	asif_bessel_payne_hanek	64	4642	59	(uint64_t)f1	2	6291455691	0	0	0	0	-	-
+99	asif_bessel_payne_hanek	64	4643	52	(uint64_t)(f2 & 0x3fffffffu)	32	6291455691	0	0	0	0	-	-
+100	asif_bessel_payne_hanek	64	4646	23	bot62	2	0	0	0	0	0	-	-
+101	asif_bessel_payne_hanek	64	4651	28	top64	lz	6291455691	0	6291455691	0	6291455691	j0f	41000000
+102	asif_bessel_payne_hanek	32	4663	53	(uint32_t)(127 - sh)	23	6291455691	0	0	0	0	-	-
+103	as_if_j0f_cr	32	4776	50	(uint32_t)(em + 127)	23	2097151896	0	0	0	0	-	-
+104	as_if_j1f_cr	32	4880	54	(uint32_t)(em + 127)	23	2097151906	0	0	0	0	-	-
+105	as_if_y0f_cr	32	5058	50	(uint32_t)(em + 127)	23	1048575952	0	0	0	0	-	-
+106	as_if_y1f_cr	32	5126	26	ux	lz	8388607	0	0	0	0	-	-
+107	as_if_y1f_cr	32	5133	63	(uint32_t)(-ex)	23	103	0	0	0	0	-	-
+108	as_if_y1f_cr	32	5198	50	(uint32_t)(em + 127)	23	1048575937	0	0	0	0	-	-
+109	as_if_i0f_cr	32	5313	50	(uint32_t)(em + 127)	23	57671662	0	0	0	0	-	-
+110	as_if_i1f_cr	32	5367	54	(uint32_t)(em + 127)	23	57671672	0	0	0	0	-	-
+111	as_if_i0ef_cr	32	5419	50	(uint32_t)(em + 127)	23	2097151892	0	0	0	0	-	-
+112	as_if_i1ef_cr	32	5479	54	(uint32_t)(em + 127)	23	2097151902	0	0	0	0	-	-
+113	as_if_k0f_cr	32	5704	50	(uint32_t)(em + 127)	23	46923765	0	0	0	0	-	-
+114	as_if_k1f_cr	32	5743	40	127u	23	6291455	0	0	0	0	-	-
+115	as_if_k1f_cr	32	5743	54	ux	lz	6291455	0	0	0	0	-	-
+116	as_if_k1f_cr	32	5746	40	127u	23	830472192	0	0	0	0	-	-
+117	as_if_k1f_cr	32	5766	50	(uint32_t)(em + 127)	23	46923769	0	0	0	0	-	-
+118	as_if_k0ef_cr	32	5827	50	(uint32_t)(em + 127)	23	1065353195	0	0	0	0	-	-
+119	as_if_k1ef_cr	32	5871	40	127u	23	6291455	0	0	0	0	-	-
+120	as_if_k1ef_cr	32	5871	54	ux	lz	6291455	0	0	0	0	-	-
+121	as_if_k1ef_cr	32	5874	40	127u	23	830472186	0	0	0	0	-	-
+122	as_if_k1ef_cr	32	5879	66	(uint32_t)(k_shift + 127)	23	192937978	0	0	0	0	-	-
+123	as_if_k1ef_cr	32	5904	50	(uint32_t)(em + 127)	23	1065353206	0	0	0	0	-	-
+124	as_if_sincf_cr	32	6104	16	n_odd	31	452984822	0	192937976	0	192937976	sincf	3f000001
+125	as_if_log1mexpf_cr	32	6186	49	(uint32_t)(ke + 127)	23	77070327	0	0	0	0	-	-
+126	as_if_digammaf_cr	32	6270	36	127u	23	12582910	0	0	0	0	-	-
+127	as_if_digammaf_cr	32	6270	50	ax	lz	12582910	0	0	0	0	-	-
+128	as_if_digammaf_cr	32	6273	36	127u	23	1677721567	0	0	0	0	-	-
+129	as_if_digammaf_cr	32	6279	62	(uint32_t)(k_shift + 127)	23	402653151	0	0	0	0	-	-
+130	asif_mc_trigamma_tail	64	6401	63	(uint64_t)1	(70-e)	125829120	0	0	0	0	-	-
+131	asif_mc_e1e_tail	64	6412	46	(uint64_t)1	(71-e)	192937984	0	0	0	0	-	-
+132	asif_mc_dawson_tail	32	6423	20	1u	19	167772160	0	0	0	0	-	-
+133	asif_mc_dawson_tail	64	6426	46	(uint64_t)1	(89-2*e)	3628500	0	0	0	0	-	-
+134	as_if_trigammaf_cr	32	6448	38	127u	23	704643064	0	0	0	0	-	-
+135	as_if_trigammaf_cr	32	6452	66	(uint32_t)(2 * k_shift + 127)	23	50331646	0	0	0	0	-	-
+136	as_if_logndtrf_cr	32	6569	49	(uint32_t)(ek + 127)	23	14889777	0	0	0	0	-	-
+137	as_if_exprelf_cr	32	6646	48	(uint32_t)(k + 127)	23	165674997	0	0	0	0	-	-
+138	as_if_logerfcf_cr	32	6709	36	127u	23	16777214	0	0	0	0	-	-
+139	as_if_logerfcf_cr	32	6709	50	ax	lz	16777214	0	0	0	0	-	-
+140	as_if_logerfcf_cr	32	6712	36	127u	23	1677721590	0	0	0	0	-	-
+141	as_if_logerfcf_cr	32	6751	49	(uint32_t)(ek + 127)	23	14680064	0	0	0	0	-	-
+142	as_if_lambert_w0f_cr	32	6817	55	(uint32_t)(127 - k)	23	1497127568	0	0	0	0	-	-
+143	as_if_invcloglogf_cr	32	6926	48	(uint32_t)(k + 127)	23	2185756653	0	0	0	0	-	-
+144	as_if_invcloglogf_cr	32	6941	50	(uint32_t)(k2 + 127)	23	2154918415	0	0	0	0	-	-
+145	as_if_e1ef_cr	32	7097	37	127u	23	16777216	0	0	0	0	-	-
+146	as_if_seluf_cr	32	7158	41	127u	23	8388607	0	0	0	0	-	-
+147	as_if_seluf_cr	32	7158	55	ax	lz	8388607	0	0	0	0	-	-
+148	as_if_seluf_cr	32	7168	41	127u	23	461373440	0	0	0	0	-	-
+149	as_if_seluf_cr	32	7170	62	(uint32_t)e	23	461373440	461373440	0	0	461373440	seluf	00800000
+150	as_if_seluf_cr	32	7185	51	127u	23	8388606	0	0	0	0	-	-
+151	as_if_seluf_cr	32	7185	65	ax	lz	8388606	0	0	0	0	-	-
+152	as_if_seluf_cr	32	7195	51	127u	23	461373440	0	0	0	0	-	-
+153	as_if_seluf_cr	32	7197	58	(uint32_t)e	23	461373440	461373440	0	0	461373440	seluf	80800000
+154	as_if_seluf_cr	32	7213	48	(uint32_t)(k + 127)	23	77594623	0	0	0	0	-	-
+155	as_if_invsoftplusf_cr	32	7281	56	(uint32_t)(k + 127)	23	28406294	0	0	0	0	-	-
+156	as_if_invsoftplusf_cr	32	7289	48	(uint32_t)(k + 127)	23	39751139	0	0	0	0	-	-
+157	as_if_gelu_tanhf_cr	32	7386	48	(uint32_t)(k + 127)	23	264659761	0	0	0	0	-	-
+158	as_if_logcoshf_cr	32	7423	37	127u	23	218103808	0	0	0	0	-	-
+159	as_if_logcoshf_cr	32	7437	37	127u	23	822083584	0	0	0	0	-	-
+160	as_if_logcoshf_cr	32	7441	68	(uint32_t)(2 * e - 1)	23	822083584	822083584	0	0	822083584	logcoshf	20800000
+161	as_if_logcoshf_cr	32	7462	48	(uint32_t)(k + 127)	23	119537638	0	0	0	0	-	-
+162	as_if_dawsnf_cr	32	7568	37	127u	23	50331648	0	0	0	0	-	-
+163	as_if_log1p_div_xf_cr	32	7819	37	127u	23	595591149	0	0	0	0	-	-
+164	as_if_tanh_over_xf_cr	32	7851	37	127u	23	33554432	0	0	0	0	-	-
+165	as_if_tanh_over_xf_cr	32	7874	48	(uint32_t)(k + 127)	23	104857594	0	0	0	0	-	-
+166	as_if_atan_over_xf_cr	32	7909	37	127u	23	1191182336	0	0	0	0	-	-
+167	as_if_sinh_over_xf_cr	32	7979	54	(uint32_t)(km - kp + 127)	23	88080380	0	0	0	0	-	-
+168	as_if_sigmoid_derivf_cr	32	8024	48	(uint32_t)(k + 127)	23	304087020	0	0	0	0	-	-
+169	as_if_tanh_derivf_cr	32	8065	48	(uint32_t)(k + 127)	23	287309804	0	0	0	0	-	-
+170	as_if_coshm1f_cr	32	8101	37	127u	23	1040187392	0	0	0	0	-	-
+171	as_if_coshm1f_cr	32	8108	68	(uint32_t)(2 * e - 1)	23	822083584	822083584	0	0	822083584	coshm1f	20800000
+172	as_if_coshm1f_cr	32	8131	54	(uint32_t)(km - kp + 127)	23	102760444	0	0	0	0	-	-
+173	as_if_laplace_cdff_cr	32	8440	52	(uint32_t)(k - 1 + 127)	23	245366769	0	0	0	0	-	-
+174	as_if_gumbel_cdff_cr	32	8476	50	(uint32_t)(k1 + 127)	23	524287978	0	0	0	0	-	-
+175	as_if_sechf_cr	32	8512	48	(uint32_t)(k + 127)	23	289406976	0	0	0	0	-	-

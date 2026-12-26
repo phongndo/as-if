@@ -63,6 +63,7 @@ proof-real: proof
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
 	python3 -BO tools/replay_shards.py --real
 	python3 -BO tests/oracle/checked32_controls.py
+	python3 -BO tests/oracle/shift_questions.py
 
 build:
 	mkdir -p $@
@@ -138,6 +139,8 @@ evidence-math:
 	python3 -BO tests/oracle/ports_record.py
 	python3 -BO tests/oracle/apple_direct.py
 	python3 -BO tests/oracle/scalar_record.py
+	python3 -BO tests/oracle/shift_record.py
+	python3 -BO tests/oracle/shift_tests.py
 	python3 -BO tests/oracle/cuda_words.py
 	python3 -BO tests/oracle/packet_record.py
 	python3 -BO tests/oracle/second_record.py
