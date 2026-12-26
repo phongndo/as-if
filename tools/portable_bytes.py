@@ -1,18 +1,22 @@
-"""Check the object side of every kernel byte binding in one Lean invocation.
+"""Instantiate each kernel execution theorem with the bytes of its ELF symbol.
 
 Every recipe still owns its linked and mapped comparisons. These checks
 never execute the symbol. Bind literal arguments including any linked checks.
 """
 
 import argparse
+import os
 import re
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
 if __package__:
+    from tools import leaf_contracts
     from tools.check_text import ARCH_ELF, text
 else:
+    import leaf_contracts
     from check_text import ARCH_ELF, text
 
 INVENTORY = Path(__file__).with_name("byte-bindings.txt")
@@ -78,9 +82,13 @@ def equality(constant: str, symbol: str, data: bytes) -> str:
     )
 
 
-def receipts(records: list[Binding], output: str) -> None:
+def receipts(records: list[Binding], contracts, output: str) -> None:
     expected = Counter(
         f"'object_{symbol}' does not depend on any axioms"
+        for _, _, symbol, _ in records
+    )
+    expected.update(
+        f"Extracted.{symbol} uses {contracts[symbol].execution}"
         for _, _, symbol, _ in records
     )
     actual = Counter(output.splitlines())
@@ -91,6 +99,121 @@ def receipts(records: list[Binding], output: str) -> None:
         )
 
 
+def assemble(records, contracts):
+    objects = sorted({path for *_, path in records})
+    # The build transcript must describe the inputs of these objects, even
+    # when Make would otherwise reuse a previous build from another toolchain.
+    result = subprocess.run(
+        ["make", "-B", "-j1", "--no-print-directory", *objects],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+    leaf_contracts.match_build(contracts, records, result.stdout)
+
+
+def generate(records, contracts):
+    lines = ["import LeafContracts"]
+    lines.extend(
+        "import " + name for name in sorted({c.module for c in contracts.values()})
+    )
+    lines.append("")
+    for arch, constant, symbol, path in records:
+        data = text(path, symbol, ARCH_ELF[arch])
+        contract = contracts[symbol]
+        contract.check_code(symbol, data)
+        decoder = f"(some `{contract.decoder})" if contract.decoder else "none"
+        lines.append(
+            equality(constant, symbol, data)
+            + f"run_cmd LeafContracts.link `{symbol} `{contract.module} "
+            + f"`{contract.execution} {decoder}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def replay(records, contracts):
+    build = Path("build/leaf")
+    build.mkdir(exist_ok=True)
+    proof = build / "CheckObjects.lean"
+    proof.write_text(generate(records, contracts))
+    prefix = subprocess.check_output(["lean", "--print-prefix"], text=True).strip()
+    lake = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], text=True)
+    env = dict(
+        os.environ,
+        LEAN_NUM_THREADS="1",
+        LEAN_PATH=os.pathsep.join([lake.strip(), str(build.resolve())]),
+    )
+    tools = Path(prefix) / "bin"
+    lean = [tools / "lean", "-j1", "-DwarningAsError=true"]
+
+    def run(args, *, success=True):
+        result = subprocess.run(
+            args,
+            check=False,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        if success and result.returncode:
+            raise ValueError(f"{args} failed: {result.stdout}")
+        return result
+
+    def compile_module(source):
+        dest = (build / source.name).with_suffix(".olean")
+        dest.unlink(missing_ok=True)
+        return run([*lean, f"--root={source.parent}", "-o", dest, source]).stdout
+
+    compile_module(Path("tests/isa/LeafContracts.lean"))
+    receipts(records, contracts, compile_module(proof))
+    audit = run([*lean, "tests/isa/AuditObjects.lean"]).stdout
+    decoded = sum(c.decoder is not None for c in contracts.values())
+    expected = (
+        f"ELF contracts checked {len(records) - decoded} byte statements "
+        f"and {decoded} decoded lists, rejected 6 wrong links"
+    )
+    # Re-open the objects after elaboration. Compare the closed lists
+    # exported by Lean, without trusting the source generator or a hash.
+    literals = []
+    for arch, _, symbol, path in records:
+        data = text(path, symbol, ARCH_ELF[arch])
+        literals.append(f"ELF literal {symbol} {','.join(map(str, data))}")
+    if audit.splitlines() != [*sorted(literals), expected]:
+        raise ValueError("exported execution statements disagree with the ELF objects")
+    print(expected, flush=True)
+    # A fresh replay includes the imported LeafContracts theorems.
+    report = run([tools / "leanchecker", "--fresh", "--verbose", "CheckObjects"]).stdout
+    if report.splitlines() != ["replaying CheckObjects with --fresh"]:
+        raise ValueError(f"unexpected replay: {report!r}")
+    print(report, end="", flush=True)
+
+    failures = run(
+        [sys.executable, "-BO", "tests/isa/leaf_controls.py", lean[0]]
+    ).stdout
+    if failures.splitlines() != ["CheckObjects rejected 4 altered theorem statements"]:
+        raise ValueError(f"unexpected transport controls: {failures!r}")
+    print(failures, end="", flush=True)
+
+    # A one-bit change must fail at the byte comparison before transport.
+    bad = build / "CorruptObject.lean"
+    arch, constant, symbol, path = records[0]
+    data = text(path, symbol, ARCH_ELF[arch])
+    bad.write_text(
+        f"import {contracts[symbol].module}\n"
+        + equality(constant, symbol, bytes([data[0] ^ 1]) + data[1:])
+    )
+    error = run([*lean, bad], success=False)
+    if (
+        error.returncode != 1
+        or "decide" not in error.stdout
+        or constant not in error.stdout
+    ):
+        raise ValueError(f"expected rejection of corrupted {symbol}: {error.stdout}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="print proposed inventory")
@@ -99,42 +222,9 @@ def main() -> None:
         print(collect(source)[0], end="")
         return
     records = bindings(source)
-    objects = sorted({path for *_, path in records})
-    subprocess.run(["make", "-j1", "--no-print-directory", *objects], check=True)
-    proof = Path("build/CheckObjects.lean")
-    lines = []
-    for arch, constant, symbol, path in records:
-        data = text(path, symbol, ARCH_ELF[arch])
-        lines.append(equality(constant, symbol, data))
-    proof.write_text("import AsIf\n" + "".join(lines))
-    lean = ["lake", "env", "lean", "-j1", "-DwarningAsError=true"]
-    checked = subprocess.run(
-        [*lean, proof],
-        check=False,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    if checked.returncode:
-        raise ValueError(f"could not prove object equalities: {checked.stdout}")
-    receipts(records, checked.stdout)
-    # A successful no-op, empty checker or accidentally ignored input must
-    # not look like a valid replay. Flip one bit in an otherwise valid input.
-    bad = Path("build/CorruptObject.lean")
-    arch, constant, symbol, path = records[0]
-    data = text(path, symbol, ARCH_ELF[arch])
-    bad.write_text(
-        "import AsIf\n" + equality(constant, symbol, bytes([data[0] ^ 1]) + data[1:])
-    )
-    run = subprocess.run(
-        [*lean, bad],
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    if run.returncode != 1 or "decide" not in run.stdout or constant not in run.stdout:
-        raise ValueError(f"expected rejection of corrupted {symbol}: {run.stdout}")
+    contracts = leaf_contracts.read(Path.cwd())
+    assemble(records, contracts)
+    replay(records, contracts)
     counts = {arch: sum(a == arch for a, *_ in records) for arch in ARCH_ELF}
     print(f"Lean vs ELF objects {counts}, single-bit control rejected (no execution)")
 

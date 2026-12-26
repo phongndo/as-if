@@ -4,6 +4,7 @@ import struct
 import tempfile
 from pathlib import Path
 
+import leaf_contracts
 from check_text import text
 from portable_bytes import bindings, receipts
 
@@ -73,10 +74,15 @@ def main():
             raise ValueError(f"accepted changed binding {site!r} -> {replacement!r}")
 
     good = [f"'object_{s}' does not depend on any axioms\n" for _, _, s, _ in records]
-    receipts(records, "".join(good))
+    contracts = leaf_contracts.read(Path.cwd())
+    good += [f"Extracted.{s} uses {contracts[s].execution}\n" for _, _, s, _ in records]
+    receipts(records, contracts, "".join(good))
     for bad in (
         [],
         good[1:],
+        good[:-1],
+        good[:-1] + good[-2:-1],
+        [*good[:-1], good[-1].replace(" uses ", " assumes ")],
         good + good[:1],
         good[1:] + good[1:2],
         [
@@ -87,7 +93,7 @@ def main():
         ],
     ):
         try:
-            receipts(records, "".join(bad))
+            receipts(records, contracts, "".join(bad))
         except ValueError:
             continue
         raise ValueError("accepted incomplete or unexpected Lean output")
