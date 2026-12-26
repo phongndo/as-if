@@ -218,19 +218,28 @@ Three controls show the limits of the agreement.
 
 ## Reproduce and challenge
 
-All three studies ran twice on 2026-12-26 UTC. Both records of each
-study agree after removal of the timestamps. Each includes the acquisition
+Each retained pair was acquired on 2026-12-26 UTC and agrees after
+removal of the timestamps. Each includes the acquisition
 revision, source hashes, host build command, host executable digest and
 environment. The host used Apple Clang 21 with contraction and fast math
 off, macOS 27.2.1 build 26B131 and SDK 27.3. The shaders requested Metal
 3.2, safe math and precise floating-point functions, with recorded SIMD
 width 32. The host executable digest does not identify the GPU binary.
 
-| Stage | Input selection | Acquisition revision | First run, UTC |
+| Stage | Input selection | Original revision | First run, UTC |
 | --- | --- | --- | --- |
 | Pilot and denominators | Named boundary rows and one binade | `d888ff3320c8` | 08:03 |
 | Gap sweeps | Layouts fixed after the pilot at 08:10 | `fce84adb7825` | 08:14 |
 | Placement panel | Follow-up specified after the sweeps at 08:16 | `8ec44a40f238` | 08:17 |
+
+After the [cube-root change](math-core-cr.md#the-cube-root-shift) the
+pilot, denominator and placement sources had different hashes. We ran
+these studies twice again at `57dae535a147` at 13:56 UTC. The
+[denominator](../tests/observations/evidence/apple-m5.json) and
+[placement](../tests/observations/evidence/layout-m5.json) records
+here are the new pairs. They agree with the originals on every field
+except the timestamp, revision and two source hashes. The gap driver
+used unchanged sources. Its original pair remains in the checkout.
 
 These are the experimenter's selection notes. The timestamps and hashes
 provide provenance within this project. They cannot authenticate a device

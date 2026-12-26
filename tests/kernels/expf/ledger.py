@@ -6,10 +6,14 @@ import gzip
 import hashlib
 import json
 import struct
+import sys
 from pathlib import Path
 
 import collect
 import generate
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.math32_history import old_scalar
 
 ARCHIVE = collect.HERE / "results.gz"
 PIN = "b3a48354b20ad2ac0599fd518b9994c83ff863814fa4e4cce020dcd585fd9c35"
@@ -170,7 +174,10 @@ def validate(ledger, truth=None, pinned=True):
     if pinned:
         require(sha(env.encode()) == ENVIRONMENT, "environment")
     identity = json.loads(env)
-    require(identity["sources"] == collect.sources(), "stale exponential sources")
+    sources = collect.sources()
+    if pinned:
+        sources = old_scalar(sources)
+    require(identity["sources"] == sources, "stale exponential sources")
     require(identity["offsets"] == ["7cae0", "96e60"], "different dispatch")
     sums = ledger["sums"]
     require(len(sums) == 66 and all(len(v) == 16 for v in sums.values()), "lane sums")
@@ -262,8 +269,10 @@ def main():
     ledger = json.loads(body)
     validate(ledger)
     if args.objects:
+        host = collect.identity()
+        host["sources"] = old_scalar(host["sources"])
         require(
-            json.loads(ledger["environment"]) == collect.identity(),
+            json.loads(ledger["environment"]) == host,
             "host or binary mismatch",
         )
         print("Matched current exponential objects, CPU and dispatch")

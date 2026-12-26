@@ -11,7 +11,7 @@ from pathlib import Path
 
 import paired_evidence
 import record
-from driver_history import before_utc_change
+from driver_history import exponential_source
 from record import digest, require
 
 ROOT = Path(__file__).parent
@@ -130,7 +130,7 @@ def current(manifest, objects=False):
     for name, h in pins.items():
         if name.startswith(("benchmarks/", "tests/", "kernels/")):
             require(
-                digest(before_utc_change(name, Path(name).read_bytes())) == h,
+                digest(exponential_source(name, Path(name).read_bytes())) == h,
                 f"changed exponential source {name}",
             )
     info = json.loads(NATIVE.read_bytes(), object_pairs_hook=record.unique_fields)
@@ -140,7 +140,14 @@ def current(manifest, objects=False):
     if objects:
         import exp_build
 
-        require(exp_build.report(exp_build.identity()) == info, "exponential objects")
+        actual = exp_build.report(exp_build.identity())
+        for name in actual["sources"]:
+            data = Path(name).read_bytes()
+            require(
+                actual["sources"][name] == digest(data), f"changed live input {name}"
+            )
+            actual["sources"][name] = digest(exponential_source(name, data))
+        require(actual == info, "exponential objects")
 
 
 def order_interval(rows, summary):

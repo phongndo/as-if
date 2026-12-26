@@ -21,7 +21,12 @@ from revisions import CURRENT, PLAN
 from scalar_words import IMAGE, ORACLE, require
 
 RECORD = ORACLE / "evidence/scalar-words.json.gz"
-ARCHIVE = ""
+ARCHIVE = "a7607f2f2b170971937bc443f956379471654fe0508bc58decd66f2977b52778"
+CHECKED = {
+    "checked.o": "e52702383038e772c14e000b49ea9b6506637f0045a6f6d11b47dc85f3daf074",
+    "main.o": "8bc6c3bfca4f31a9f5efabd0f9e5c7e386fa34c5fc9ae0ead1d86cc712db7337",
+    "compare": "96d9762503f8dd18e6f00dd7fd8198a3e2e63dfdd6891e72b954197c0b365514",
+}
 OLD = ORACLE / "evidence/revisions/results.gz"
 LEDGER = "f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae"
 # Section bounds, entry offsets and quiet-result policy, in C input order.
@@ -154,6 +159,10 @@ def verify(record, expected):
         bins["candidate.o"]
         == json.loads(PLAN.read_bytes())["builds"][CURRENT]["object"],
         "candidate identity",
+    )
+    require(
+        all(bins[name] == digest for name, digest in CHECKED.items()),
+        "instrumented comparison identity",
     )
     controls = [
         [k, status, v]

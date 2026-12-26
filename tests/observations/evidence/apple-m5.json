@@ -67,13 +67,13 @@
   "sdk": "27.3"
  },
  "executable_sha256": "7453383e3aff539481bbcb11a1fd479c91fd82f459495f77c018398767f3d8fd",
- "revision": "d888ff3320c84e1f8bec62ab825796e4c89971e8",
+ "revision": "57dae535a1470633fc1d41fdd409b7f3410ebb05",
  "schema": "apple-softmax-1",
  "sources": {
   "kernels/aarch64/math_core_neon.h": "50419defb37c54c0ad8da4bffd929b4cceaf419b92640b11d8d106debb873c9c",
   "kernels/metal/asif_llm.metal": "7bc35610c8e993a879aac518e47eb06bead5185b7f15542f279815a8eae5074e",
-  "kernels/metal/asif_math_core_cr.metal": "e6d2b0c9a3ac315bee6a7706c071c18fe32ed075696e3a612dccbd64a17ac9ac",
-  "kernels/x86_64/math_core_cr.h": "3cae6cd2cd9eea84ef326b9473d1c1bae73915e61ea10dea990ec54ad7515544",
+  "kernels/metal/asif_math_core_cr.metal": "a62325927e842770ba06afe247d6ec8a69b33cc89c19189a91412666805d19bb",
+  "kernels/x86_64/math_core_cr.h": "5004a78969e1c6e3f51e071d2e670788449d7226f5712b4c108095ffdc6f806c",
   "tests/cross/binary32.py": "cfaf4dd31313781e1783dccfc11d74c356fa998a9868951d9fb08a50459dbe25",
   "tests/observations/apple.m": "b734c4f4c918bfe0be6cd3e102602bdf8e524aeafb6e0b35fc844f1037fe6eaf",
   "tests/observations/apple.metal": "34a060acb30393fe72c2f9c2e129d94348caf36d42337b5a02a8adb5e35541e9",
@@ -581,5 +581,5 @@
    "sha256": "0d1f394c8e5686b0174286d652d38f743a7e9ddbda31eba935a71910a6eb4f07"
   }
  },
- "utc": "2026-12-26T08:03:53Z"
+ "utc": "2026-12-26T13:56:40Z"
 }
