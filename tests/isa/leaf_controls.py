@@ -101,7 +101,18 @@ def main():
         raise ValueError("stale reflexivity control")
     with tempfile.TemporaryDirectory(dir="build") as directory:
         check(lean, original, reflexive, directory, "nonliteral object bytes")
-    print(f"CheckObjects rejected {len(CONTROLS) + 1} altered theorem statements")
+    # The compressed return alone satisfies Finishes, for the wrong function.
+    short, count = re.subn(
+        r"^(theorem Returns\.as_if_axpby_rvv_step : LeafReturns\.RISCV\.Finishes )\[.*\] :=",
+        r"\1[0x82, 0x80] :=",
+        proof,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError("stale return control")
+    with tempfile.TemporaryDirectory(dir="build") as directory:
+        check(lean, original, short, directory, "wrong return statement")
+    print(f"CheckObjects rejected {len(CONTROLS) + 2} altered theorem statements")
 
 
 if __name__ == "__main__":

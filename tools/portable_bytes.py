@@ -9,7 +9,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
@@ -99,24 +101,48 @@ def receipts(records: list[Binding], contracts, output: str) -> None:
         )
 
 
-def assemble(records, contracts):
+@contextmanager
+def assemble(records, contracts, root: Path):
+    """Keep the objects private and live until after the independent extraction.
+
+    A dry run can print every expected recipe without producing an object.
+    Expose the checkout's Make inputs but start with no build directory.
+    """
     objects = sorted({path for *_, path in records})
-    # The build transcript must describe the inputs of these objects, even
-    # when Make would otherwise reuse a previous build from another toolchain.
-    result = subprocess.run(
-        ["make", "-B", "-j1", "--no-print-directory", *objects],
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    print(result.stdout, end="", flush=True)
-    result.check_returncode()
-    leaf_contracts.match_build(contracts, records, result.stdout)
+    root = root.resolve()
+    (root / "build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="leaf-", dir=root / "build") as tmp:
+        work = Path(tmp)
+        for entry in (
+            "Makefile",
+            "kernels",
+            "llvm",
+            "tests",
+            "tools",
+            "benchmarks",
+            "experiments",
+        ):
+            (work / entry).symlink_to(root / entry)
+        result = subprocess.run(
+            ["make", "-B", "-j1", "--no-print-directory", *objects],
+            cwd=work,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        print(result.stdout, end="", flush=True)
+        result.check_returncode()
+        leaf_contracts.match_build(contracts, records, result.stdout)
+        for relative in objects:
+            output = work / relative
+            if not output.is_file() or output.resolve() != output:
+                raise ValueError(f"missing fresh object {relative}")
+        yield [(a, c, s, work / path) for a, c, s, path in records]
 
 
 def generate(records, contracts):
-    lines = ["import LeafContracts"]
+    lines = ["import LeafContracts", "import LeafReturns"]
     lines.extend(
         "import " + name for name in sorted({c.module for c in contracts.values()})
     )
@@ -131,6 +157,16 @@ def generate(records, contracts):
             + f"run_cmd LeafContracts.link `{symbol} `{contract.module} "
             + f"`{contract.execution} {decoder}"
         )
+        # Two norm guards prove successful flat decoding directly inside
+        # their execution statements. All other flat leaves use a bridge.
+        if contract.decoder or symbol in {
+            "as_if_hypotf_lt_block4",
+            "as_if_hypotf_lt_rvv",
+        }:
+            lines.append(
+                f"theorem Returns.{symbol} : LeafReturns.{arch}.Finishes {list(data)} := "
+                f"LeafReturns.{arch}.prove _ (by decide +kernel)"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -168,12 +204,13 @@ def replay(records, contracts):
         return run([*lean, f"--root={source.parent}", "-o", dest, source]).stdout
 
     compile_module(Path("tests/isa/LeafContracts.lean"))
+    compile_module(Path("tests/isa/LeafReturns.lean"))
     receipts(records, contracts, compile_module(proof))
     audit = run([*lean, "tests/isa/AuditObjects.lean"]).stdout
     decoded = sum(c.decoder is not None for c in contracts.values())
     expected = (
         f"ELF contracts checked {len(records) - decoded} byte statements "
-        f"and {decoded} decoded lists, rejected 6 wrong links"
+        f"and {decoded} decoded lists, {decoded + 2} final returns, rejected 6 wrong links"
     )
     # Re-open the objects after elaboration. Compare the closed lists
     # exported by Lean, without trusting the source generator or a hash.
@@ -193,7 +230,7 @@ def replay(records, contracts):
     failures = run(
         [sys.executable, "-BO", "tests/isa/leaf_controls.py", lean[0]]
     ).stdout
-    if failures.splitlines() != ["CheckObjects rejected 4 altered theorem statements"]:
+    if failures.splitlines() != ["CheckObjects rejected 5 altered theorem statements"]:
         raise ValueError(f"unexpected transport controls: {failures!r}")
     print(failures, end="", flush=True)
 
@@ -223,8 +260,8 @@ def main() -> None:
         return
     records = bindings(source)
     contracts = leaf_contracts.read(Path.cwd())
-    assemble(records, contracts)
-    replay(records, contracts)
+    with assemble(records, contracts, Path.cwd()) as fresh:
+        replay(fresh, contracts)
     counts = {arch: sum(a == arch for a, *_ in records) for arch in ARCH_ELF}
     print(f"Lean vs ELF objects {counts}, single-bit control rejected (no execution)")
 

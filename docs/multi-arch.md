@@ -20,10 +20,64 @@ are separate experiments with different programs.
 | Apple Metal | [Online softmax arithmetic](softmax-index.md#a-running-sum-can-change-while-the-winner-stays-fixed) under stated rounding assumptions | None | [Recorded M5 Pro comparisons](softmax-metal.md) and [other drivers](apple-silicon.md) |
 | TPU | [Lists of products and a lane function](../AsIf/TPU/MXU.lean) | None | [A v5e run](accelerators.md#physical-v5e-pilot) covers other code |
 
-`tools/byte-bindings.txt` lists each pair of a Lean byte string and an object
-symbol. `make multiarch-text arm64-sdot-text riscv-rvv-text` checks the Arm
-and RISC-V objects. A matching byte string shows that the theorem is about
-the assembled leaf. It says nothing about the instruction semantics.
+## From an ELF symbol to an execution theorem
+
+Look up `as_if_axpby_rvv_step` in the [byte bindings](../tools/byte-bindings.txt)
+and the [execution theorems](../tools/leaf-contracts.txt). The first row
+for this symbol tells you which Lean constant to compare with which object.
+The second identifies the assembly source, expected digest, proof module,
+decoder result and execution theorem. This last distinction matters. A
+proof of what a list of instructions does is useful here only if the list
+is the one the decoder gets from those bytes.
+
+`make portable-objects` [reassembles](../tools/portable_bytes.py) every
+object in a fresh, private directory, [checks the recipes](../tools/leaf_contracts.py) and [extracts](../tools/check_text.py)
+each named function. It generates `build/leaf/CheckObjects.lean`. For
+each symbol `s`, `object_s` proves equality with the extracted byte list
+by kernel reduction. `Extracted.s` then instantiates the reviewed
+[execution statement](../tests/isa/LeafContracts.lean), including all its
+hypotheses. There are two forms.
+
+| Original statement | What the generated theorem says for the extracted bytes $b$ | [Inventory](../tools/leaf-contracts.txt) |
+| --- | --- | ---: |
+| $P(\mathrm{code})$ | $P(b)$ | 94 |
+| A decoder equality and $P(\mathrm{ops})$ | $\exists p,\; \mathrm{decode}(b) = \mathrm{some}(p) \land P(p)$ | 42 |
+
+In the second form the same program works for every initial state in
+$P$. Inspect the actual proposition after the build, for example with
+
+```sh
+printf 'import CheckObjects\n#check Extracted.as_if_axpby_rvv_step\n' |
+  LEAN_PATH="$(lake env printenv LEAN_PATH):$PWD/build/leaf" lean --stdin
+```
+
+The [audit](../tests/isa/AuditObjects.lean) reopens the module and checks
+the proof references, the full proposition and its literal bytes against a
+second extraction. [Negative controls](../tests/isa/leaf_controls.py)
+include true propositions that silently continue to execute the old
+instruction list. The Lean kernel can accept these. The audit must refuse
+them. A fresh kernel replay covers the generated module and its imports.
+
+Why name the symbol if the code is equal? The [136 entries](../tools/leaf-contracts.txt)
+contain 134 distinct bodies. AXPBY and the top-two expert merge have identical
+code on both x86 and Arm, one pair per target. Byte equality alone cannot
+decide which contract was intended. Swapping the pair leaves the bytes
+unchanged and fails the provenance check. It need not change the arithmetic.
+
+The partition above is by proof form. The [straight-line evaluators](../tests/isa/LeafReturns.lean)
+fold the whole instruction list, treating a return as an identity step.
+This could execute past a misplaced return. For 44 programs, including
+two norm guards with decoding inside the execution theorem, `Returns.s`
+proves that the bytes decode, the only return is last, and stopping
+there yields the same state as the fold for every modeled input state.
+An early, repeated or missing return fails the test. The proof stops at
+the leaf and does not follow control back into its caller.
+
+A reviewer still has to judge whether the chosen contract is the desired
+one. The assembler, ELF reader and theorem selection stay outside Lean.
+These checks do not establish the ISA semantics, the caller's ABI or which
+code a process executed. [Linked and mapped code](machine-code.md) has its
+own checks.
 
 ## What the vector models assume
 
@@ -69,45 +123,84 @@ evidence about either processor.
 
 ## Execution under QEMU
 
-[`leaves.py`](../tests/cross/leaves.py) runs 41 entry points on each architecture and compares the
-stored words with [scalar C](../tests/cross/leaves.c). The C references are
-written from the documented formulas and not from the Lean models.
+The [driver](../tests/cross/leaves.c) compares assembly with scalar C
+written from the arithmetic formulas. The [archive](../tests/cross/leaves.json.gz)
+contains the images, raw output and exit status of each trial, including
+controls. The [reader](../tests/cross/leaf_record.py) checks the following
+coverage without executing any archived code.
 
-| | RV64GCV | AArch64 |
-|---|---|---|
-| CPU models | `VLEN` 128, 256 and 512, each with two legal `vl` policies | `max` |
-| Lengths | 0–22 | 0–20 in steps of 4 |
-| Single-instruction mutants rejected | 180 | 183 |
+| [Experiment](../tests/cross/leaves.py) | RV64GCV | AArch64 |
+| --- | --- | --- |
+| Entry points | 41 | 41 |
+| QEMU models | VLEN 128, 256 and 512 with `rvv_vl_half_avl` off and on | `max` |
+| Ordinary floating-point lengths | 0 through 22 | 0 through 20 in steps of four |
+| Norm guard | 0 through 32 requested | Four lanes |
+| Single-instruction arithmetic changes rejected | 180 | 183 |
 
-- The 38 floating-point leaves run 512 rows each. Operands are mostly of
-  ordinary size, with raw random words, signed zeros, subnormals, the largest
-  finite value, infinities and NaNs mixed in.
-- The two integer dot leaves run 512 rows, including the extreme inputs. The
-  norm guard runs 4,096 rows and checks both masks. On Arm it uses four
-  lanes. On RVV it requests 0–23 lanes, rejects a zero return for a positive
-  request and checks the reported active lanes. This probe does not check
-  the returned length against the selected policy. The table's lengths
-  refer to the ordinary floating-point loops.
-- Finite results and infinities must match exactly. NaNs match by class.
-  The ordinary array tests check canaries beyond the requested length.
-  The joined Arm `dot2` case checks eight output words separately.
-- The original code runs on every CPU configuration in the table.
-  Each single-instruction change runs on the first configuration only,
-  with `VLEN` 128 and `rvv_vl_half_avl=false` on RVV.
+Each of the 38 floating-point leaves gets 512 rows. The sample mixes ordinary
+magnitudes with arbitrary words, signed zeros, subnormals, extremes,
+infinities and NaNs. The two integer dots get 512 rows including extreme
+inputs. The norm guard gets 4,096 rows. For each row the driver checks both
+masks on active lanes. On RVV it also emits the returned length. A separate
+[host calculation](../tests/cross/vl_policy.py) predicts all the lengths
+from the CPU configuration and the requests.
 
-The reader requires the full set of driver labels exactly once and a matching
-exit status. Each change must cause a mismatch only for the corresponding
-entry point. The reader follows the ELF labels and resolves aliases because
-one file may contain several functions. For example, a change to `rmsnorm_sq`
-cannot pass by failing `rmsnorm_scale`. `python3 -B tests/cross/leaves.py --test`
-checks synthetic reports and the mutation plans without using QEMU.
+For ordinary arrays, compare finite words, zeros and infinities bit for
+bit, and NaNs by class. Check the untouched suffix bit for bit, including
+canaries. The joined Arm `dot2` has its own layout with eight output words.
+On RVV the ordinary leaves do not report a length. The driver issues a
+separate `vsetvli` and checks the arrays after each strip. This tests the
+effect of the leaf against that choice. It cannot observe a store that
+rewrites a location with its original bits.
 
-This is a sample, and QEMU is an emulator. The runs use the default control
-register, and do not test other rounding modes, faults or overlapping
-arrays. The Arm BF16 leaf is not included. `make cpu-all` enumerates it on an
-Arm host.
+The unchanged programs run on all seven CPU configurations. Each arithmetic
+edit runs on the first configuration for its target, with VLEN 128 and
+the option off for RVV. [Before execution](../tests/cross/leaf_images.py)
+the build checks the linked symbol against its object and the reviewed
+bytes. It then checks that each mutant changes only the designated
+instruction in the entire linked image, with the expected operands and
+opcode. A nonzero exit alone is insufficient. Each report must contain
+every label exactly once and blame only the edited leaf. One source can
+contain several leaves.
 
-Run it with `nix develop .#cross --command python3 -B tests/cross/leaves.py`.
+### Four changes the old driver missed
+
+[Rebuild the previous driver](../tests/cross/leaf_run.py) from `08753d34`
+and link it against the same assembly and four faulty variants. Its clean
+and faulty reports agree in each of these comparisons. The [retained
+runs](../tests/cross/leaves.json.gz) include the original C source and
+the corresponding comparisons with the revised driver. Compare clean and
+faulty runs within a driver. Extending the norm requests changed the draw
+sequence between versions.
+
+| Deliberate fault | Why it passed | Observation that separates it |
+| --- | --- | --- |
+| RVV norm guard reports one lane for any positive request after computing the masks | The answer determined the length of its own test | For request two, all six configurations must return two. The raw length trace catches the wrong one even though every reported mask comparison passes |
+| RVV AXPBY caps the request at four on VLEN 128 with the option on | Request five should update three lanes. The first step changes a fourth lane and the next step overwrites it | Compare immediately after each step |
+| RVV RMSNorm squares uses `mf2` on VLEN 256 with the option off | The old generator limited these requests to four lanes | Exercise a full eight-lane strip |
+| Arm RMSNorm squares skips the back edge | The old generator stopped after one block | Feed multiple blocks to the same four accumulators |
+
+For the norm guard, a same-size identity instruction replaces the faulty
+return adjustment in a paired control. [The two images](../tests/cross/leaf_images.py)
+differ at just that instruction. For the strip tests the [offline
+reader](../tests/cross/leaf_record.py) checks the intended replacement body
+and each of the other 40 `as_if_` leaves in the [mapped text](../tests/cross/leaf_elf.py).
+The width changes can alter code size. The single-instruction guarantee
+above concerns the arithmetic edits.
+
+The archive represents each of the 363 arithmetic mutants by an exact edit
+of one of 14 complete images. The reader reconstructs all 377 images and
+checks their digests against 407 runs. A digest relates a report to an
+image in this record. Rebuilding and executing it is a separate check.
+See the [run guide](running.md#cross-cpu-probes) and [tests of the
+reader](../benchmarks/test_leaf_record.py).
+
+These examples expose failures of our test procedure. The unchanged
+leaves passed the samples on QEMU with default controls. The experiment
+does not test every legal [vector-length policy](vector-policy.md),
+faults, aliasing or other rounding modes. It omits the Arm BF16 scalar
+leaf, which `make cpu-all` enumerates on Arm. There is no physical
+RISC-V result.
 
 ## Norm comparison on RDNA 2
 

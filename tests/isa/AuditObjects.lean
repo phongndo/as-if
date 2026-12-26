@@ -87,6 +87,7 @@ run_cmd do
     bytes := bytes.insert s.toName c.toName
   let mut raw := 0
   let mut decoded := 0
+  let mut returns := 0
   for line in (← IO.FS.readFile "tools/leaf-contracts.txt").splitOn "\n" do
     if line.isEmpty then continue
     let s :: _ :: _ :: _ :: thm :: rest := line.splitOn " " | throwError "invalid leaf contract"
@@ -106,6 +107,20 @@ run_cmd do
     for ax in ← collectAxioms name do
       unless [`propext, `Classical.choice, `Quot.sound].contains ax do
         throwError "{name} uses {ax}"
+    -- A flat decoder can occur in either transport shape. Derive its
+    -- presence from the checked statement, independently of the generator.
+    let isRv := (t.type.find? (·.isConstOf `AsIf.RISCV.ISA.decodeBytes)).isSome
+    let isArm := (t.type.find? (·.isConstOf `AsIf.AArch64.ISA.decodeBytes)).isSome
+    if isRv || isArm then
+      let finish := (`Returns).str s
+      let .thmInfo ret ← getConstInfo finish | throwError "missing return proof in {name}"
+      let property := if isRv then `LeafReturns.RISCV.Finishes else `LeafReturns.AArch64.Finishes
+      unless isRv != isArm && origin finish && ret.type == mkApp (mkConst property) literal do
+        throwError "wrong return statement in {name}"
+      for ax in ← collectAxioms finish do
+        unless [`propext, `Classical.choice, `Quot.sound].contains ax do
+          throwError "{finish} uses {ax}"
+      returns := returns + 1
     if bridge.isSome then decoded := decoded + 1 else raw := raw + 1
   unless bytes.isEmpty && raw > 0 && decoded > 0 do throwError "incomplete byte contracts"
   Elab.Command.liftTermElabM do
@@ -126,4 +141,4 @@ run_cmd do
     reject `object_as_if_rmsnorm_scale_rvv_step `AsIf.RISCV.RMSNormRVV
       `AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_sq_correct
       (some `AsIf.RISCV.RMSNormRVV.decode_ok) "does not evaluate"
-  IO.println s!"ELF contracts checked {raw} byte statements and {decoded} decoded lists, rejected 6 wrong links"
+  IO.println s!"ELF contracts checked {raw} byte statements and {decoded} decoded lists, {returns} final returns, rejected 6 wrong links"

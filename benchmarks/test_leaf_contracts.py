@@ -1,15 +1,19 @@
 """Review the connection between source roots, Make and the object proof."""
 
 import hashlib
+import io
+import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     from tests.cross import leaf_images
     from tools import leaf_contracts as leaves
+    from tools import portable_bytes
 
 
 class LeafContracts(unittest.TestCase):
@@ -108,6 +112,41 @@ class LeafContracts(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "replacement"),
             ):
                 leaf_images.verify_edit(before, after, site, decoded)
+
+    def test_stale_object(self):
+        stale = self.root / self.obj
+        stale.parent.mkdir()
+        stale.write_bytes(b"old")
+        makefile = self.root / "Makefile"
+        for dry, action in (
+            ("", "true"),
+            ("n", "printf fresh >build/pair.o"),
+            ("", "printf fresh >build/pair.o"),
+        ):
+            makefile.write_text(
+                f"{self.obj}: {self.source}\n\tmkdir -p build\n\t{action} # -c $< -o $@\n"
+            )
+            with (
+                self.subTest(dry=dry, action=action),
+                patch.dict(os.environ, {"MAKEFLAGS": dry}),
+                redirect_stdout(io.StringIO()),
+            ):
+                built = portable_bytes.assemble(
+                    self.bindings, self.contracts, self.root
+                )
+                if dry or action == "true":
+                    with (
+                        self.assertRaisesRegex(ValueError, "missing fresh object"),
+                        built,
+                    ):
+                        self.fail("accepted stale object")
+                else:
+                    with built as rows:
+                        self.assertEqual(len(rows), 2)
+                        for *_, path in rows:
+                            self.assertEqual(path.read_bytes(), b"fresh")
+                self.assertEqual(list(stale.parent.iterdir()), [stale])
+                self.assertEqual(stale.read_bytes(), b"old")
 
     def test_shared_object(self):
         def check(trace):
