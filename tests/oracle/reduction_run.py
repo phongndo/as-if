@@ -57,7 +57,8 @@ def sources():
 
 
 def compile_command(name):
-    return f"{BUILDS[name]} -I@ {DRIVER} -lm -o @/{name}"
+    include = shlex.quote('-DASIF_REDUCTION_STEPS="@/reduction-steps.h"')
+    return f"{BUILDS[name]} {include} {DRIVER} -lm -o @/{name}"
 
 
 def answer(table, query):
@@ -90,6 +91,13 @@ def changes(table, suite):
         t = table + (delta << shift)
         require(mask(t) == 1 << i, f"{suite} omitted probe {i}")
         yield from ((t, q) for q in queries)
+    if not shared:
+        # These two single-bit edits are invisible individually. Their
+        # composition changes exactly the first reply of the trig suite.
+        require(mask(table ^ (1 << 71)) == mask(table ^ (1 << 72)) == 0, "single edits")
+        combined = table ^ (3 << 71)
+        require(mask(combined) == 1, "combined edit")
+        yield from ((combined, q) for q in queries)
     for bit in range(320):
         t = table ^ (1 << bit)
         delta = ((t >> shift) % (1 << width)) - view
@@ -128,7 +136,8 @@ def packet(t, q):
 
 
 def fixtures(rows):
-    cases = list(inputs(rows))
+    # Zero-width margins can regenerate a literal-table query.
+    cases = list(dict.fromkeys(inputs(rows)))
     data = b"".join(packet(t, q) for t, q in cases)
     reply = "".join(f"{answer(t, q):032x}\n" for t, q in cases).encode()
     return data, reply

@@ -7,7 +7,8 @@
 #include "../../kernels/x86_64/math_core_cr.h"
 
 typedef unsigned __int128 Wide;
-#include "reduction-steps.h"
+/* The builder supplies an absolute path to its checked header. */
+#include ASIF_REDUCTION_STEPS
 
 enum { First = 1 << 23, Stop = 1 << 24, Words = 10 };
 
