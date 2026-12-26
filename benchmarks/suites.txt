@@ -123,9 +123,13 @@ oracle.test_second_record.Comparison.test_duplicate_keys
 oracle.test_second_record.Comparison.test_fields
 oracle.test_second_record.Comparison.test_identity
 oracle.test_second_record.Comparison.test_margins
+oracle.test_second_record.Comparison.test_midpoint_records
+oracle.test_second_record.Comparison.test_minimum_formula
 oracle.test_second_record.Comparison.test_total
 oracle.test_second_record.Domain.test_diagnostic_position
 oracle.test_second_record.Domain.test_poles_and_edges
+oracle.test_second_record.Domain.test_required_single_word_checks
+oracle.test_second_record.Domain.test_rounding_cells
 oracle.test_second_record.Domain.test_sample
 oracle.test_shift_costs.ArchivedPlans.test_adaptive_io
 oracle.test_shift_costs.ArchivedPlans.test_call_protocol

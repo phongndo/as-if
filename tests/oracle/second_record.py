@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import second_domain as domain
+import second_midpoints
 import second_run as run
 from revisions import CURRENT, ORACLE, PLAN
 from scalar_words import require
@@ -42,11 +43,12 @@ FIELDS = {
     "corpus",
     "corpus_sha256",
     "planted",
+    "panel",
     "faults",
     "margins",
     "sweeps",
 }
-LIMITS = {"lost_bits": 40, "polynomial": 0.5, "wave": 0.5}
+LIMITS = {"precision_delta": 40, "polynomial": 0.5, "wave": 0.5}
 UINT = r"0|[1-9][0-9]{0,4}"
 HEX = r"0x[01](?:\.[0-9a-f]{1,13})?p[+-][0-9]{1,4}"
 
@@ -118,7 +120,20 @@ def metadata(record):
         "planted cases",
     )
     require(
-        record["faults"] == run.FAULTS | {"signal": "signaling=1", "words": "7f800001"},
+        record["panel"] == run.PANEL
+        and all(type(v) is int for v in record["panel"].values()),
+        "midpoint panel",
+    )
+    require(
+        record["faults"]
+        == run.FAULTS
+        | {
+            "signal": "signaling=1",
+            "words": "7f800001",
+            "truncated": "word record",
+            "overflow": "word record",
+            "extra": "word record",
+        },
         "fault controls",
     )
 
@@ -160,15 +175,23 @@ def margins(name, line):
         and peaks["polynomial"][0] > 0
         and special + extreme + split + peaks["polynomial"][0] + len(wave)
         == run.SAMPLES
-        and 0 < peaks["lost_bits"][0] <= run.SAMPLES - special,
+        and 0 < peaks["precision_delta"][0] <= run.SAMPLES - special,
         f"{name} sample accounting",
     )
+    if name in second_midpoints.NAMES:
+        # On ordinary algebraic inputs the exact magnitude lies between
+        # 2^-151 and 2^129. Neither the extreme route nor the size test
+        # that omits other precision comparisons can apply.
+        require(
+            extreme == 0 and peaks["precision_delta"][0] == run.SAMPLES - special,
+            f"{name} algebraic sample counts",
+        )
     for key, (count, score, word) in peaks.items():
         if count == 0:
             require(score == word == 0, f"{name} empty peak")
             continue
         require(word in domain.WORDS and word not in excluded, f"{name} unsampled peak")
-        if key != "lost_bits":
+        if key != "precision_delta":
             require((word in wave) == (key == "wave"), f"{name} wrong margin route")
     return peaks
 
@@ -240,7 +263,8 @@ def main():
     routes = " ".join(f"{key}={totals[key]}" for key in run.ROUTES)
     print(
         f"The second reference covers {len(run.NAMES)} functions, "
-        f"{totals['inputs']} comparisons, {routes} nodes={totals['nodes']}"
+        f"{totals['inputs']} comparisons, {routes} nodes={totals['nodes']}, "
+        f"integer boundaries={totals['boundaries']} ties={totals['ties']}"
     )
 
 

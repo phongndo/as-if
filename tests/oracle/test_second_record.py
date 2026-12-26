@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import second_domain as domain
+import second_midpoints as exact
 import second_record as record
 import second_run as run
 
@@ -28,6 +29,29 @@ class Domain(unittest.TestCase):
             (2675966970, 44791210400),
         )
 
+    def test_required_single_word_checks(self):
+        self.assertEqual(domain.forced_formula("sincf"), 83886080)
+        self.assertEqual(domain.forced_formula("trigammaf"), 41943071)
+        self.assertEqual(domain.forced_formula("digammaf"), 41943071)
+        self.assertEqual(sum(map(domain.forced_formula, run.NAMES)), 167774566)
+
+    def test_rounding_cells(self):
+        # A sign difference can matter even at zero. The two smallest
+        # nonzero magnitudes lie on opposite sides of the first midpoint.
+        for x, y in (
+            (1, 0),
+            (0x80000001, 0x80000001),
+            (0xBF800000, 0xBF800000),
+        ):
+            value = exact.result("sqrt1pm1f", x)
+            self.assertEqual(exact.nearest(value), y)
+            self.assertTrue(exact.compare(value, y)[2])
+            self.assertFalse(exact.compare(value, y ^ domain.SIGN)[2])
+        for sign in (0, domain.SIGN):
+            v = exact.result("hypot1f", run.TIE[1] | sign)
+            self.assertEqual(exact.compare(v, 0x45000000), (1, 0, 1))
+            self.assertEqual(exact.compare(v, 0x45000001), (0, -1, 0))
+
     def test_sample(self):
         self.assertEqual(len(domain.WORDS), 20000)
         self.assertEqual({w >> 23 for w in domain.WORDS}, set(range(512)))
@@ -42,7 +66,8 @@ class Domain(unittest.TestCase):
         bad = "sigmoidf 00000000 got=3f000001 want=3f000000\nchecked=1 wrong=1 unresolved=0\n"
         block = (
             "sigmoidf inputs=65536 wrong=1 unresolved=0 signaling=0 formula=1 nodes=18"
-            " special=0 nan_block=0 polynomial=65535 extreme=0 wave=0\n"
+            " special=0 nan_block=0 polynomial=65535 extreme=0 wave=0"
+            " boundaries=0 rejected=0 ties=0 tie_positive=0 tie_negative=0\n"
         )
         with (
             patch.object(run, "fixed_cases", return_value={"sigmoidf": [0]}),
@@ -168,6 +193,34 @@ class Comparison(unittest.TestCase):
             row = re.sub(r"wave=\d+", f"wave={excess}", row)
             row = re.sub(r"polynomial=\d+", f"polynomial={other}", row)
             self.change("sweeps", row, i=i, match="Bessel tail")
+
+    def test_minimum_formula(self):
+        i = run.NAMES.index("sincf")
+        row = self.clean["sweeps"][i]
+        counts = run.tally("sincf", row)
+        fewer = domain.forced_formula("sincf") - 1
+        poly = counts["polynomial"] + counts["formula"] - fewer
+        row = re.sub(r"formula=\d+", f"formula={fewer}", row)
+        row = re.sub(r"polynomial=\d+", f"polynomial={poly}", row)
+        self.change("sweeps", row, i=i, match="formula count")
+
+    def test_midpoint_records(self):
+        for k in run.PANEL:
+            self.reject("panel", run.PANEL | {k: float(run.PANEL[k])})
+        i = run.NAMES.index("hypot1f")
+        row = self.clean["sweeps"][i]
+        for field in run.BOUNDARY_FIELDS:
+            new = re.sub(rf"{field}=\d+", f"{field}=1", row)
+            self.change("sweeps", new, i=i)
+        i = run.NAMES.index("softsignf")
+        row = self.clean["sweeps"][i]
+        poly = run.tally("softsignf", row)["polynomial"]
+        row = re.sub(r"polynomial=\d+", f"polynomial={poly - 32}", row)
+        self.change("sweeps", row.replace("extreme=0", "extreme=32"), i=i)
+        margin = self.clean["margins"][i]
+        self.change(
+            "margins", re.sub(r"precision_delta=\d+", "precision_delta=1", margin), i=i
+        )
 
     def test_candidate(self):
         row = self.first

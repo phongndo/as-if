@@ -107,6 +107,7 @@ REPORT_PREFIXES = (
     "AVX-512 sweep covers ",
     "The second reference covers ",
     "Second reference rejected ",
+    "Integer boundaries matched ",
     "Lean correction sources match ",
 )
 
@@ -187,7 +188,7 @@ SCALAR_SWEEPS = (
     "packets cuda-sine rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=32 drop-negative=0 truncate=2",
     "Metal packet record Apple M5 Pro sha256=905ec87902092e962eb74e3d6173338b77740d66f3b323328652f9d09eae2121",
     "packets metal-log rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=0 drop-negative=32 truncate=2",
-    "The second reference covers 64 functions, 274877906944 comparisons, formula=537150154 special=2675966970 nan_block=44791210400 polynomial=179100120420 extreme=42488643232 wave=5284815768 nodes=439787628",
+    "The second reference covers 64 functions, 274877906944 comparisons, formula=537150154 special=2675966970 nan_block=44791210400 polynomial=179100120420 extreme=42488643232 wave=5284815768 nodes=439787628, integer boundaries=21374173173 ties=2",
     "AVX-512 sweep covers 100 functions at the current sources",
 )
 
@@ -580,7 +581,8 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     ),
     "oracle-second": (
         "117496 corpus rows agree, 1521 planted errors caught in 64 functions",
-        "Second reference rejected 12 faults in coverage, margins and NaN handling",
+        "Second reference rejected 15 faults in coverage, margins and NaN handling",
+        "Integer boundaries matched 187716 cases for 12360 inputs, 2 exact ties",
     ),
     "oracle-scalar-sample": (
         "Scalar builds checked 101 entries x 65536 inputs, 74 polynomial calls, 19 controls",
