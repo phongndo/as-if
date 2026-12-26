@@ -71,7 +71,7 @@ def sources():
             )
         ),
     ]
-    return {str(path): sha(path) for path in paths}
+    return {str(path.resolve().relative_to(Path.cwd())): sha(path) for path in paths}
 
 
 def commands(libs):

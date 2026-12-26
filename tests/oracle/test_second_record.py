@@ -104,6 +104,7 @@ class Comparison(unittest.TestCase):
         ):
             self.reject(key, value)
         for key in self.clean["sources"]:
+            self.assertFalse(Path(key).is_absolute())
             self.reject(
                 "sources", self.clean["sources"] | {key: "0" * 64}, "changed sources"
             )
