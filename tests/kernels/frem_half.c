@@ -27,7 +27,7 @@ static void *work(void *unused) {
     for (int i = 0; i < WORDS; ++i) x[i] = half(i);
     for (int j; (j = atomic_fetch_add(&next, 1)) < WORDS;) {
         const _Float16 c = half(j);
-        long s = 0, n = 0, w = 0;
+        long checked = 0, s = 0, n = 0, w = 0;
         half_loop(y, x, c, WORDS);
         for (int i = 0; i < WORDS; ++i) {
             double g = fmod((double)x[i], (double)c);
@@ -39,11 +39,13 @@ static void *work(void *unused) {
             if (g == g && (double)want != g) bad = 1;
             if (bad && w++ == 0 && atomic_load(&wrong) == 0)
                 printf("fmod(%04x, %04x) = %04x, got %04x\n", (unsigned)i, (unsigned)j, word(want), word(y[i]));
+            ++checked;
         }
         slow += s;
         nans += n;
         wrong += w;
-        pairs += WORDS;
+        pairs += checked;
+        if (checked != WORDS) break;  // A short row already rules out a complete sweep.
     }
     return NULL;
 }
@@ -56,5 +58,10 @@ int main(void) {
         if (pthread_join(t[i], NULL)) return 2;
     printf("11 bits: pairs %ld slow or no quotient %ld nan %ld wrong %ld\n", (long)pairs,
            (long)slow, (long)nans, (long)wrong);
-    return pairs != (long)WORDS * WORDS || wrong != 0;
+    if (pairs != (long)WORDS * WORDS) {
+        fprintf(stderr, "Incomplete binary16 sweep: compared %ld of %ld pairs\n",
+                (long)pairs, (long)WORDS * WORDS);
+        return 1;
+    }
+    return wrong != 0;
 }

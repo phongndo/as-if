@@ -6,9 +6,14 @@ import struct
 import subprocess
 from math import isqrt
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rms import EPS, witness
-from square_mean_ref import mean, rounded, scale, units
+
+if TYPE_CHECKING:
+    from tests.kernels.square_mean_ref import mean, rounded, scale, units
+else:
+    from square_mean_ref import mean, rounded, scale, units
 from state import require
 from test_state import rejects
 

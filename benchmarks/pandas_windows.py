@@ -227,7 +227,7 @@ def shares():
         for _ in range(40):
             CALLS["mean"](d)
         profile.disable()
-        found = pstats.Stats(profile).stats
+        found = vars(pstats.Stats(profile))["stats"]
         whole = sum(own for _, _, own, _, _ in found.values())
         parts = [
             f"{name} {sum(v[3] for k, v in found.items() if k[2] == function) / whole:.0%}"

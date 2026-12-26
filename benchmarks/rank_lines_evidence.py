@@ -97,7 +97,8 @@ def read(found, revision, sources):
             require(len(m["libraries"]) == 2 * len(SEEDS), "one copy for each seed")
             for name, entry in m["libraries"].items():
                 module = re.fullmatch(r".*/(\w+)-s(?:11|29|47)\.so", name)
-                require(module is not None, f"unexpected module {name}")
+                if module is None:
+                    raise ValueError(f"unexpected module {name}")
                 sha = m["artifacts"][f"{BUILD}/{module[1]}.so"]
                 require(entry["sha256"] == sha, f"{name} is not that of the build")
         seen.append((first["artifacts"], first["packages"]))

@@ -25,6 +25,8 @@ with mock.patch.dict(sys.modules, {n: mock.MagicMock() for n in NAMES}):
 
 HERE = Path(__file__).parent
 spec = importlib.util.spec_from_file_location("graft", HERE / "rank_lines/graft.py")
+if spec is None or spec.loader is None:
+    raise ImportError("cannot load rank_lines/graft.py")
 graft = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(graft)
 
@@ -149,14 +151,15 @@ class Parts(unittest.TestCase):
 
     def test_the_limits_are_those_of_the_code(self):
         lines = (HERE / "rank_lines/lines.py.in").read_text()
-        window, size = (
-            int(
-                re.search(
-                    rf"^_RANK_FILTER_LINES_MIN_{n} = (\d+)$", lines, re.MULTILINE
-                )[1]
-            )
-            for n in ("WINDOW", "INPUT")
-        )
+
+        def limit(name):
+            key = f"_RANK_FILTER_LINES_MIN_{name}"
+            match = re.search(rf"^{key} = (\d+)$", lines, re.MULTILINE)
+            if match is None:
+                self.fail(f"missing limit {key}")
+            return int(match[1])
+
+        window, size = limit("WINDOW"), limit("INPUT")
         for side in (window - 1, window):
             for length in (size - 1, size):
                 cell = "median", 1, length, 1, side, "f4", "none"

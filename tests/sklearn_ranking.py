@@ -34,6 +34,8 @@ NEW_RANKS = int(scipy.__version__.split(".")[1]) >= 18  # in the type of the sco
 
 def load(name, text):
     spec = importlib.util.spec_from_loader(f"sklearn.metrics.{name}", None)
+    if spec is None:
+        raise ImportError(f"no module in {name}")
     module = importlib.util.module_from_spec(spec)
     exec(compile(text, name, "exec"), module.__dict__)  # noqa: S102
     return module

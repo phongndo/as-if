@@ -618,6 +618,8 @@ def load(path):
     name = "pandas._libs.tslibs.strptime"
     loader = importlib.machinery.ExtensionFileLoader(name, str(path))
     spec = importlib.util.spec_from_file_location(name, path, loader=loader)
+    if spec is None:
+        raise ImportError(f"no module in {path}")
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
@@ -670,9 +672,12 @@ def judge(name, check, path):
     child = multiprocessing.get_context("fork").Process(target=work)
     child.start()
     child.join()
-    if child.exitcode < 0:
-        print(f"{name}: found, exit {child.exitcode}", flush=True)
-    return child.exitcode <= 0
+    status = child.exitcode
+    if status is None:
+        raise RuntimeError(f"{name}: worker returned no exit status after join")
+    if status < 0:
+        print(f"{name}: found, exit {status}", flush=True)
+    return status <= 0
 
 
 def main():

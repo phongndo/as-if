@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import tarfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from accumulate import ARMS
 from audit_losses import PARTS, plan, programs
 from pandas_corr_cells import SEEDS, modules
 from parts import load_parts
-from record import require
+from record import require, unique_fields
 from trial import digest, wait_ok
 
 HERE = Path(__file__).parent
@@ -44,28 +43,42 @@ def functions(listing):
     return sorted(x for x in lines if x[-2] in ("t", "T"))
 
 
+def listed(root, name):
+    """Both the reference study and the repeat sessions must match the inventory."""
+    path = root / name
+    known = (root.parent / "archives.sha256").read_text().splitlines()
+    line = f"{digest(path.read_bytes())}  {name}"
+    require(line in known, f"{name} is not the file of the inventory")
+    return path
+
+
 def studied(suite, root):
     """The build that the study timed, and the code symbols of its new module at both places."""
-    build, code = None, {}
-    with tarfile.open(root / STUDY[suite]) as tar:
-        for item in tar:
-            if item.name.endswith("/manifest.json"):
-                m = json.load(tar.extractfile(item))
-                build = stamp(suite, m)
-                for path, entry in m["libraries"].items():
-                    name = Path(path).stem.rpartition("-s")[0]
-                    if name.startswith("corr-pass"):
-                        code[name] = functions(entry["text"])
+
+    def manifest(files):
+        # Only the repeat sessions supply measurements for this audit.
+        require("manifest.json" in files, "missing study manifest")
+        return json.loads(files["manifest.json"], object_pairs_hook=unique_fields)
+
+    parts, _ = load_parts(listed(root, STUDY[suite]), check=manifest)
+    build, code = stamp(suite, parts[0]), {}
+    for m in parts:
+        require(stamp(suite, m) == build, "study parts differ in build")
+        for path, entry in m["libraries"].items():
+            name = Path(path).stem.rpartition("-s")[0]
+            if name.startswith("corr-pass"):
+                symbols = functions(entry["text"])
+                require(
+                    code.setdefault(name, symbols) == symbols,
+                    f"{name} differs in study",
+                )
     return build, code
 
 
 def sessions(suite, root):
     """The parts of both sessions, and how many the host voided. Only the files of the inventory count."""
-    known = (root.parent / "archives.sha256").read_text().splitlines()
     for cpu in CPUS:
-        path = root / f"audit-losses-{suite}-{cpu}.tar.gz"
-        line = f"{digest(path.read_bytes())}  {path.name}"
-        require(line in known, f"{path.name} is not the file of the inventory")
+        path = listed(root, f"audit-losses-{suite}-{cpu}.tar.gz")
         parts, excluded = load_parts(path)
         yield cpu, parts, len(excluded)
 
@@ -109,9 +122,9 @@ def read(suite, found, revision, study):
                     entry["sha256"] == build.get(f"{name}.so"),
                     f"{path} is not that of the build",
                 )
-                if name in code:
+                if name.startswith("corr-pass"):
                     require(
-                        code[name] and functions(entry["text"]) == code[name],
+                        code.get(name) and functions(entry["text"]) == code[name],
                         f"{path} has other code symbols than in the study",
                     )
             require(sorted(used) == libraries(suite, part), "libraries of the part")

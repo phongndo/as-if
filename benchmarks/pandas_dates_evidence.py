@@ -99,7 +99,8 @@ def read(found, revision):
             used = []
             for path, entry in m["libraries"].items():
                 name = re.fullmatch(r".*/([a-z-]+)-s(\d+)\.so", path)
-                require(name is not None, f"unexpected module {path}")
+                if name is None:
+                    raise ValueError(f"unexpected module {path}")
                 used.append((name[1], int(name[2])))
                 want_sha = m["artifacts"].get(f"build/pandas-dates/{name[1]}.so")
                 require(entry["sha256"] == want_sha, f"{path} is not that of the build")

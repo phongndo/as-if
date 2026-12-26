@@ -20,15 +20,20 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from llama_batch_time import PLACES, Host
 from trial import digest
 
 # Last, because other studies have a driver here and a test there with the same name
-sys.path.append(str(Path(__file__).resolve().parents[1] / "tests/kernels"))
-import gguf_quant
-import gguf_quant_iq
-from gguf_quant import MATRIX, MODEL, sha256
+if TYPE_CHECKING:
+    from tests.kernels import gguf_quant, gguf_quant_iq
+    from tests.kernels.gguf_quant import MATRIX, MODEL, sha256
+else:
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "tests/kernels"))
+    import gguf_quant
+    import gguf_quant_iq
+    from gguf_quant import MATRIX, MODEL, sha256
 
 BUILD = Path("build/gguf-quant")
 MODELS = Path(".local/refs")  # files or links with these names
@@ -38,7 +43,7 @@ STOCK, NEW, CLONES, STOCK_CLANG = "stock-gcc", "lanes-gcc", "clones-gcc", "stock
 ARMS = (STOCK, NEW, CLONES, STOCK_CLANG)
 # File type and options, threads, arms, blocks in a part of about 20 to 30 seconds. Most important first.
 # MATRIX is the importance matrix. With --pure every matrix gets the same type.
-CELLS = {
+CELLS: dict[str, tuple[tuple[str, ...], int, tuple[str, ...], int]] = {
     "q4_k_m": (("Q4_K_M",), 8, ARMS, 1),
     "q4_k_m-matrix": (("Q4_K_M", "--imatrix", MATRIX[0]), 8, (STOCK, NEW), 1),
     "q5_k_m": (("Q5_K_M",), 8, (STOCK, NEW), 2),

@@ -687,7 +687,9 @@ def strides_of_one():
 
     steps = int(LOWEST), int(HIGHEST), 2**62, 7 * 2**59, "slice"
     modes = "constant", "reflect", "grid-constant"
-    names = {name: ("input", "output") for name in ("shift", "scale", "affine")}
+    names: dict[str, tuple[str, ...]] = {
+        name: ("input", "output") for name in ("shift", "scale", "affine")
+    }
     names |= {"map": ("input", "output", "coordinates"), "line": ("coordinates",)}
     pairs = [(name, where) for name, some in names.items() for where in some]
     todo = itertools.product(range(3), steps, range(4), modes, pairs)

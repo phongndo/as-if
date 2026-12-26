@@ -234,13 +234,17 @@ class Worker:
             stdout=subprocess.PIPE,
             text=True,
         )
-        found = Path(self.process.stdout.readline().strip())
+        if self.process.stdin is None or self.process.stdout is None:
+            raise RuntimeError("missing worker pipes")
+        self.requests = self.process.stdin
+        self.replies = self.process.stdout
+        found = Path(self.replies.readline().strip())
         if found.parents[2] != site.resolve():
             raise ValueError(f"the worker runs {found}")
 
     def call(self, name, how, seed, repeats=1):
-        print(name, how, seed, repeats, file=self.process.stdin, flush=True)
-        line = self.process.stdout.readline()
+        print(name, how, seed, repeats, file=self.requests, flush=True)
+        line = self.replies.readline()
         if not re.fullmatch(r"\d+ \d+ [0-9a-f]{64}\n", line):
             raise ValueError(f"{name}: the worker answered {line!r}")
         elapsed, wait, words = line.split()
@@ -253,7 +257,7 @@ class Worker:
         return int(fields[7]) + int(fields[9])
 
     def close(self):
-        self.process.stdin.close()
+        self.requests.close()
         if self.process.wait(timeout=60):
             raise ValueError("a worker failed")
 
@@ -368,6 +372,8 @@ def main():
             )
         drive(session, watch, todo, workers)
         if session:
+            if watch is None:
+                raise RuntimeError("session ended without a worker wait monitor")
             watch.finish()
             session.metadata["workers"] = {
                 "elapsed_ns": watch.total,

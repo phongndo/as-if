@@ -127,19 +127,21 @@ def tree(r, number, columns, shape):
     }[shape]
     leaves = int(r.integers(low, high))
     nodes = leaves - 1
-    child, places = [[0] * nodes, [0] * nodes], [None]
+    child = [[0] * nodes, [0] * nodes]
+    places: list[tuple[int, int] | None] = [None]
     for node in range(nodes):
         last = shape == "chain" and r.random() < 0.97
         at = len(places) - 1 if last else int(r.integers(len(places)))
-        if places[at]:
-            side, parent = places[at]
+        place = places[at]
+        if place is not None:
+            side, parent = place
             child[side][parent] = node
         places[at] = (0, node)
         places.append((1, node))
         if shape == "chain" and r.random() < 0.5:
             places[at], places[-1] = places[-1], places[at]
     for leaf, place in enumerate(places):
-        if place:
+        if place is not None:
             side, parent = place
             child[side][parent] = ~leaf
     threshold, decision, ends, sets = [], [], [0], []
@@ -486,7 +488,7 @@ def defects(pool, only):
 
 def equality(pool, count, seeds):
     library = {name: BUILD / f"lib-{name}.so" for name in ("main", "main-pass")}
-    pairs = [
+    pairs: list[tuple[str | Path, Path]] = [
         ("stock", BUILD / f"lib-{x}.so")
         for x in ("again", "again-alt", "pass", "pass-alt")
     ]

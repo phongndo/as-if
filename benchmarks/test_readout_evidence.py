@@ -1,9 +1,11 @@
 """Negative controls for the lossless readout evidence codec and arithmetic checks."""
 
 import lzma
+import struct
 import unittest
 
 from greedy import STRIDE
+from matrix import greedy
 from readout import read, verify_records
 from readout_evidence import (
     BODY,
@@ -57,6 +59,22 @@ class ReadoutEvidenceTests(unittest.TestCase):
         raw_edits[0] ^= 1
         with self.assertRaisesRegex(ValueError, "wrong readout stream hash"):
             decode({EDITS: lzma.compress(bytes(raw_edits)), BODY: self.files[BODY]})
+
+    def test_certificate_rows_require_verified_streams(self):
+        # The table remains distinct and finite after changing the winner of
+        # row 64. Certifying that row would prove a fact about the wrong trace.
+        body = bytearray(lzma.decompress(self.files[BODY]))
+        self.assertEqual(next(greedy(body[:STRIDE])), 198)
+        struct.pack_into("<f", body, 0, 2**60)
+        self.assertEqual(next(greedy(body[:STRIDE])), 0)
+        with self.assertRaisesRegex(ValueError, "wrong readout stream hash"):
+            distinct_score_rows({**self.files, BODY: lzma.compress(body, preset=0)})
+
+        # A table alone also cannot establish that the trace used these rows.
+        body = bytearray(lzma.decompress(self.files[BODY]))
+        body[OTHER * STRIDE] ^= 1
+        with self.assertRaisesRegex(ValueError, "wrong readout stream hash"):
+            distinct_score_rows({**self.files, BODY: lzma.compress(body, preset=0)})
 
     def test_reject_tampered_records(self):
         records = read(self.trace, True)

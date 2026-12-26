@@ -20,14 +20,25 @@ python-preference = "only-managed"
 [tool.ruff]
 exclude = [".direnv", ".lake", ".local", ".venv", "build"]
 
+# The T4 record binds the generator itself. Retain the exact source until
+# repeating the device run. Its PTX literals use 0d and 0f, not 0x.
+[tool.ruff.format]
+exclude = ["tests/isa/ptx_forms.py"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/isa/ptx_forms.py" = ["FURB166", "RUF100", "C408", "C401"]
+
 [tool.ty.src]
 exclude = [".direnv", ".lake", ".local", ".venv", "build"]
 
-# Standalone scripts add these utility directories at runtime. Keep the
-# individual studies out of this list. Several have unrelated namesakes
-# such as record.py, projection.py and study.py.
+# Standalone drivers insert these helper directories at runtime. Keep
+# benchmarks/ and tests/kernels/ out of the global path. Both have an
+# argsort.py, an accumulate.py and other unrelated namesakes.
 [tool.ty.environment]
-extra-paths = ["tools", "tests/kernels"]
+extra-paths = [
+    "tools", "tests/cross", "benchmarks/scipy_ndimage",
+    "benchmarks/duckdb", "benchmarks/pandas", "benchmarks/rank_lines",
+]
 
 # Archived measurements hold the hash of these files, so they stay as they ran.
 [[tool.ty.overrides]]
@@ -37,3 +48,67 @@ include = ["benchmarks/folds_arm.py", "tests/colab/folds.py", "tests/colab/math_
 import-not-found = "ignore"
 not-subscriptable = "ignore"
 not-iterable = "ignore"
+
+# Each upstream experiment installs its own libraries. Allow only the
+# optional imports used by these drivers in the minimal development shell.
+[[tool.ty.overrides]]
+include = [
+    "benchmarks/*.py", "benchmarks/lightgbm/*.py", "benchmarks/numpy_*/*.py",
+    "benchmarks/pandas/*.py", "benchmarks/sklearn_ranking/*.py", "tests/*.py",
+    "tests/kernels/argsort.py", "tests/kernels/accumulate.py", "tests/kernels/vmath/generate.py",
+    "tests/kernels/array_tile.py",
+]
+
+[tool.ty.overrides.analysis]
+allowed-unresolved-imports = [
+    "_strptime", "algotom.**", "cv2", "fill_voids", "librosa", "lleaves",
+    "mpmath", "numpy.**", "polars", "pyarrow.**", "pytest", "pytz",
+    "scipy.**", "skimage.**", "sklearn.**", "treelite", "xarray",
+]
+
+# Without these wheels the drivers resolve imports to unrelated local
+# directories named benchmarks/pandas and benchmarks/lightgbm.
+[[tool.ty.overrides]]
+include = [
+    "benchmarks/audit_losses.py", "benchmarks/numpy_*/worker.py", "benchmarks/pandas/*.py",
+    "benchmarks/pandas_corr.py", "benchmarks/pandas_dates.py", "benchmarks/pandas_strftime.py",
+    "benchmarks/pandas_windows.py", "tests/pandas_*.py",
+]
+[tool.ty.overrides.analysis]
+replace-imports-with-any = ["pandas.**"]
+
+[[tool.ty.overrides]]
+include = ["benchmarks/lightgbm/*.py", "tests/lightgbm_predict.py"]
+[tool.ty.overrides.analysis]
+replace-imports-with-any = ["lightgbm.**", "pandas.**"]
+
+# The audit-losses archives pin all four of these sources. Their two
+# drivers create both subprocess pipes and import a local extension.
+# The loss replay deliberately replaces the driver's globals. Retire
+# these exceptions when renewing the archived measurements.
+[[tool.ty.overrides]]
+include = ["benchmarks/accumulate.py"]
+[tool.ty.overrides.rules]
+missing-union-attribute = "ignore"
+
+[[tool.ty.overrides]]
+include = ["benchmarks/audit_losses.py"]
+[tool.ty.overrides.rules]
+invalid-assignment = "ignore"
+missing-union-attribute = "ignore"
+
+[[tool.ty.overrides]]
+include = ["benchmarks/numpy_accumulate/losses.py"]
+[tool.ty.overrides.rules]
+missing-attribute = "ignore"
+
+[[tool.ty.overrides]]
+include = ["benchmarks/pandas_corr.py"]
+[tool.ty.overrides.rules]
+invalid-argument-type = "ignore"
+
+# The T4 generator above accesses the repository path only in source mode.
+[[tool.ty.overrides]]
+include = ["tests/isa/ptx_forms.py"]
+[tool.ty.overrides.rules]
+unsupported-operator = "ignore"

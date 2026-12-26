@@ -13,7 +13,20 @@ import layers
 from state import VISITS, require
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "kernels"))
-from square_mean_ref import EPS, INF, SIGN, product, reference, rounded, units
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tests.kernels.square_mean_ref import (
+        EPS,
+        INF,
+        SIGN,
+        product,
+        reference,
+        rounded,
+        units,
+    )
+else:
+    from square_mean_ref import EPS, INF, SIGN, product, reference, rounded, units
 
 PINS = {
     "CPU": "1f0e350ef38076aad96baa44e05cbdb9a89de35330017199cd21bcf06b4b1604",

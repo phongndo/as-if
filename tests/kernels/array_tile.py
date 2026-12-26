@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[2]
 DUCKDB = ROOT / "benchmarks/duckdb"
@@ -127,7 +128,10 @@ def statements(width, kind):
 
 
 def answers(path, widths):
-    from frem import Duck
+    if TYPE_CHECKING:
+        from benchmarks.frem import Duck
+    else:
+        from frem import Duck
 
     db = Duck(path)
     db.columns("SELECT setseed(0.25)")

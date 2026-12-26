@@ -11,13 +11,21 @@ import ctypes as ct
 import math
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import frem
 from frem import SEEDS, Duck
 from trial import Buffer, Session, digest
 
-sys.path.insert(0, str(Path("kernels/tpu").resolve()))
-from asif_smol_tpu import SMOL_BF16_SHA256, check_gguf, parse_gguf_header
+if TYPE_CHECKING:
+    from kernels.tpu.asif_smol_tpu import (
+        SMOL_BF16_SHA256,
+        check_gguf,
+        parse_gguf_header,
+    )
+else:
+    sys.path.insert(0, str(Path("kernels/tpu").resolve()))
+    from asif_smol_tpu import SMOL_BF16_SHA256, check_gguf, parse_gguf_header
 
 BUILD = Path("build")
 frem.FRESH = BUILD / "fresh-array"

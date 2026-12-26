@@ -199,8 +199,10 @@ class Parts(unittest.TestCase):
         fixed.start()
         self.addCleanup(fixed.stop)
         for key, _, seed in reader.schedule(plan()):
-            arm = re.fullmatch(r".*-stock-vs-([a-z-]+)-s\d+", key)[1]
-            record.comparison(key, *timed(key, ("stock", arm), seed))
+            match = re.fullmatch(r".*-stock-vs-([a-z-]+)-s\d+", key)
+            if match is None:
+                self.fail(f"unexpected comparison {key!r}")
+            record.comparison(key, *timed(key, ("stock", match[1]), seed))
 
     def test_cells(self):
         names = [title(c) for c in cells()]
@@ -651,7 +653,7 @@ class Decisions(unittest.TestCase):
         self.assertTrue(clock.endswith("another minute take 10 to 54 µs more"), clock)
 
     def test_report_names_every_loss(self):
-        fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
+        fine = {"median_speedup": 1.0, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
         runs = {title(c): [dict(fine) for _ in range(12)] for c in cells()}
         runs["iso-random-1"][3]["median_speedup"] = 0.9
         for i in (1, 2):

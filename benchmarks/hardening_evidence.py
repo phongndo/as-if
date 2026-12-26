@@ -132,7 +132,7 @@ def sentences(found):
         k: max(abs(change(r, *k)) for r in found if k[0] in r["cells"]) for k in changes
     }
     wide = "cumsum-20x100000"
-    if max(changes, key=changes.get) != (wide, 0) or any(
+    if max(changes, key=changes.__getitem__) != (wide, 0) or any(
         change(r, wide, 0) >= 0 for r in found
     ):
         raise ValueError("another call changes most")

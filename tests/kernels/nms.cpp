@@ -88,7 +88,10 @@ void order_test(int n, bool end) {
     for (int i = 0; i < n; ++i) {
         float saved = p[i];
         p[i] = f(0x7f800001);
-        if (descending(p, n) != (n == 1)) std::abort();
+        if (descending(p, n) != (n == 1)) {
+            std::fprintf(stderr, "NaN order mismatch n=%d i=%d end=%d\n", n, i, end);
+            std::exit(1);
+        }
         p[i] = f(0xff800000);
         if (descending(p, n) != (i == n-1)) std::abort();
         p[i] = saved;

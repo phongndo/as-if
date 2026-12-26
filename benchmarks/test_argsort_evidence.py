@@ -1,7 +1,6 @@
 """The driver of the NumPy argsort sessions, their parts, their reader and its loss rule."""
 
 import copy
-import importlib.util
 import random
 import shutil
 import tempfile
@@ -27,6 +26,7 @@ from argsort import (
     baselines,
     plan,
 )
+from numpy_argsort import layout
 from trial import digest
 
 
@@ -289,10 +289,6 @@ class Argsort(unittest.TestCase):
                 self.assertEqual(reader.judge(name, "stock", rows), want)
 
     def test_a_layout_sets_where_a_function_begins(self):
-        path = Path(__file__).with_name("numpy_argsort") / "layout.py"
-        spec = importlib.util.spec_from_file_location("layout", path)
-        layout = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(layout)
         head = "\t.p2align 4\n\t.type\t_Zf, @function\n_Zf:\n"
         end = "\n\tret\n\t.size\t_Zf, .-_Zf\n"
         for offset, inner, at in (

@@ -22,7 +22,8 @@ def summarize(rows, *, draws=10000):
 
 def use():
     """Let the checks of record.py take their intervals from here."""
-    record.summarize = summarize
+    # record imports the function by value. Bind its global lookup too.
+    vars(record)["summarize"] = summarize
 
 
 @lru_cache(maxsize=16)

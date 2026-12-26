@@ -60,7 +60,7 @@ def compare(source, target, out, table, runs, seed, most=70, extra=()):
     if any(
         "row-nest" in x for x in extra
     ):  # the option exists once the plugin is loaded
-        plugin += ["-Xclang", "-load", "-Xclang", PLUGIN]
+        plugin += ["-Xclang", "-load", "-Xclang", str(PLUGIN)]
     else:
         flags += extra
         extra = []
@@ -197,7 +197,13 @@ def fuzz(target, out, seed, count, runs):
         '#include "row_nest_cases.c"', CASES.read_text().split("#ifndef CONTROLS")[0]))  # fmt: skip
     table = "".join(f"X(r{k}, {size}, 0, 0)\n" for k, (size, _) in enumerate(made))
     used, text = compare(source, target, out, table, runs, seed, extra=["-w"])
-    return len(used), int(re.search(r"(\d+) checks", text)[1])
+    result = re.fullmatch(
+        rf"{count} nests, (\d+) checks, {count * (runs // 2)} with overlap, bad 0, other NaN \d+",
+        text,
+    )
+    if result is None or int(result[1]) != count * runs:
+        raise SystemExit(f"{target} seed {seed}: unexpected check counts: {text}")
+    return len(used), int(result[1])
 
 
 # --- What must stay ---------------------------------------------------------------

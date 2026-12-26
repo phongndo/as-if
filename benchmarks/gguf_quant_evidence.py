@@ -6,7 +6,6 @@ import io
 import itertools
 import json
 import statistics
-import sys
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -34,6 +33,8 @@ from gguf_quant_time import (
     STOCK,
     STOCK_CLANG,
     baseline,
+    gguf_quant,
+    gguf_quant_iq,
     inputs_of,
     plan,
     signature,
@@ -42,12 +43,8 @@ from llama_batch_evidence import ZONE, host
 from pairs import summarize
 from record import check_build, duration, require, sha256_ok
 
-# Last, because other studies have a driver here and a test there with the same name
-sys.path.append(str(Path(__file__).resolve().parents[1] / "tests/kernels"))
-import gguf_quant_iq
-from gguf_quant import ARMS as FILE_ARMS
-from gguf_quant import COMPILERS, RELEASE, THREADS, TYPES, sources
-
+# Use the driver's kernel modules. The local gguf_quant directory holds the patches.
+THREADS = gguf_quant.THREADS
 ROOT = Path(__file__).with_name("evidence")
 FILES = ROOT / "gguf-quant-files.json"
 IQ_FILES = ROOT / "gguf-quant-iq-files.json"
@@ -77,11 +74,11 @@ def check(files):
     made, programs = m["artifacts"], build(m)[1]
     # The K programs have the options of a release. The IQ programs were built and measured before release.sh, see the plans
     release = cell not in IQ_CELLS
-    require(any(p.name in made for p in RELEASE) == release, f"{cell} {part}: {'not ' if release else ''}built by release.sh")  # fmt: skip
+    require(any(p.name in made for p in gguf_quant.RELEASE) == release, f"{cell} {part}: {'not ' if release else ''}built by release.sh")  # fmt: skip
     # iq/build.sh also records the lists that build.sh wrote for its baselines
-    lists = set() if release else {f"built-{cc}.txt" for cc in COMPILERS}
+    lists = set() if release else {f"built-{cc}.txt" for cc in gguf_quant.COMPILERS}
     require(lists <= set(made), f"{cell} {part}: no list of the baselines")
-    require({n: sha for n, sha in made.items() if "/" not in n and n not in lists} == sources(release), f"{cell} {part}: not built from the committed sources")  # fmt: skip
+    require({n: sha for n, sha in made.items() if "/" not in n and n not in lists} == gguf_quant.sources(release), f"{cell} {part}: not built from the committed sources")  # fmt: skip
     if cell in IQ_CELLS:
         require({n: sha for n, sha in made.items() if n.startswith("iq/")} == gguf_quant_iq.sources(), f"{cell} {part}: not built from the committed sources")  # fmt: skip
     require(
@@ -113,7 +110,7 @@ class Study(NamedTuple):
 
 
 K = Study(K_CELLS, tuple(c for c in PRIMARY if c not in IQ_PRIMARY), ARMS, {NEW: LOWEST}, FILES, REVISION,
-          FILE_ARMS, tuple(t + m for t in TYPES for m in ("", "-matrix")))  # fmt: skip
+          gguf_quant.ARMS, tuple(t + m for t in gguf_quant.TYPES for m in ("", "-matrix")))  # fmt: skip
 IQ = Study(tuple(IQ_CELLS), IQ_PRIMARY, IQ_ARMS, IQ_LOWEST, IQ_FILES, IQ_REVISION, gguf_quant_iq.ARMS, gguf_quant_iq.CELLS)  # fmt: skip
 
 

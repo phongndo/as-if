@@ -271,7 +271,7 @@ class Decisions(unittest.TestCase):
     def test_every_control_is_printed(self):
         runs = {}
         for cell in cells():
-            fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
+            fine = {"median_speedup": 1.0, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
             runs[title(cell), cell[4], "pass"] = [dict(fine) for _ in range(12)]
         runs["corr-10x2-none", "stock", "pass"][3]["median_speedup"] = 0.5
         runs["corr-10x2-none", "again", "pass"][4]["median_speedup"] = 0.9

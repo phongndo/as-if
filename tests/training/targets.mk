@@ -25,3 +25,8 @@ scientific-reject: build/scientific-mutation
 	@grep -q 'h_dK=cf0a61b171eeca79' build/scientific-mutation.log
 
 check: scientific-cpu scientific-reject
+
+.PHONY: adamw-reference
+check portable-kernels: adamw-reference
+adamw-reference:
+	python3 -BO tests/training/adamw.py

@@ -8,9 +8,7 @@ times what a user can call today, for docs/pandas-strftime.md.
 
 import argparse
 import ast
-import importlib.machinery
 import importlib.metadata
-import importlib.util
 import itertools
 import os
 import resource
@@ -26,7 +24,7 @@ for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ[name] = "1"
 
 import numpy as np
-from fresh import fresh_libraries
+from fresh import fresh_libraries, load_module
 from pandas_strftime_cells import (
     FILLED,
     FORMATS,
@@ -87,11 +85,7 @@ def version(path, name, change=None):
 def load(path):
     """Import another copy of pandas._libs.tslib, which has the loop over the values."""
     name = "pandas._libs.tslib"
-    loader = importlib.machinery.ExtensionFileLoader(name, str(path.resolve()))
-    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return load_module(name, path, extension=True)
 
 
 class Arms:

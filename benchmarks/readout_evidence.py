@@ -102,10 +102,12 @@ def encode(trace, plain):
     }
 
 
-def decode(files):
+def _decode(files):
+    """Bind the score table and its references to both archived streams."""
     table = edits(lzma.decompress(files[EDITS]), False)
     body = BytesIO(lzma.decompress(files[BODY]))
     table += body.read(OTHER * STRIDE)
+    rows = [table[i * STRIDE : (i + 1) * STRIDE] for i in range(64 + OTHER)]
     used = set()
     streams = []
     for size, verbose in zip(SIZES, (True, False)):
@@ -116,21 +118,26 @@ def decode(files):
             require(index and index[0] < 64 + OTHER, "bad score reference")
             i = index[0]
             used.add(i)
-            raw.extend(table[i * STRIDE : (i + 1) * STRIDE])
+            raw.extend(rows[i])
         raw.extend(body.read(size - len(raw)))
         streams.append(bytes(raw))
     require(not body.read(1) and len(used) == 64 + OTHER, "unconsumed readout data")
-    return verify(*streams)
+    verified = verify(*streams)
+    require(len(set(rows)) == len(rows), "aliased score rows")
+    return verified, rows
+
+
+def decode(files):
+    streams, _ = _decode(files)
+    return streams
 
 
 def distinct_score_rows(files=None):
-    """Return the 74 distinct 49152-element score rows in table order."""
+    """Return the 74 distinct rows in table order after verifying both streams."""
     if files is None:
         files = {name: (DIRECTORY / name).read_bytes() for name in (EDITS, BODY)}
-    table = edits(lzma.decompress(files[EDITS]), False)
-    body = BytesIO(lzma.decompress(files[BODY]))
-    table += body.read(OTHER * STRIDE)
-    return [table[i * STRIDE : (i + 1) * STRIDE] for i in range(64 + OTHER)]
+    _, rows = _decode(files)
+    return rows
 
 
 def load():

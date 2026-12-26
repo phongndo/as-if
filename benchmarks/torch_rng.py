@@ -332,7 +332,10 @@ def main():
     torch.set_num_threads(1)
     todo = plan() if a.part is None else [plan()[a.part]]
     if a.only:
-        todo = [(*x, [w for w in work if w[0] in a.only]) for *x, work in todo]
+        todo = [
+            (layout, baseline, [w for w in work if w[0] in a.only])
+            for layout, baseline, work in todo
+        ]
     stamp = built()
     layouts = list(dict.fromkeys(layout for layout, *_ in todo))
     libs = [BUILD / f"{layout}.so" for layout in layouts]

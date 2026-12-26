@@ -235,7 +235,8 @@ def read(found, revision):
             controls |= controls_of(m, plan(i))
             for path, entry in m["libraries"].items():
                 arm = re.fullmatch(r".*/(nd_image-[a-z-]+)-s(?:11|29|47)\.so", path)
-                require(arm is not None, f"unexpected module {path}")
+                if arm is None:
+                    raise ValueError(f"unexpected module {path}")
                 built = m["artifacts"].get(f"build/morphology/{arm[1]}.so")
                 require(entry["sha256"] == built, f"{path} is not that of the build")
                 require(libraries.setdefault(path, entry) == entry, f"{path} changed")

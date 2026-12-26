@@ -259,7 +259,7 @@ class Decisions(unittest.TestCase):
             self.assertEqual(reader.judge(name, edge), "")
 
     def test_report_names_losses_and_controls(self):
-        fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
+        fine = {"median_speedup": 1.0, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
         runs = {(title(c), c[4]): [dict(fine) for _ in range(12)] for c in cells()}
         for i in (1, 2):
             runs["loss-8x100-ties", "stock"][i]["median_speedup"] = 0.9
@@ -271,7 +271,7 @@ class Decisions(unittest.TestCase):
         self.assertEqual(shown, reader.CONTROLS | {blocks, users})
 
     def test_the_first_table_shows_the_spread(self):
-        runs = {(title(c), c[4]): [{"median_speedup": 2}] * 12 for c in cells()}
+        runs = {(title(c), c[4]): [{"median_speedup": 2.0}] * 12 for c in cells()}
         runs["loss-20x10-ties", "stock"] = [
             {"median_speedup": 1 + i / 100} for i in range(12)
         ]

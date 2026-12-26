@@ -182,7 +182,8 @@ class Duck:
         n = lib.duckdb_column_count(ct.byref(r))
         # Sizes of FLOAT and DOUBLE. No other type is read.
         size = [
-            {10: 4, 11: 8}.get(lib.duckdb_column_type(ct.byref(r), j)) for j in range(n)
+            {10: 4, 11: 8}.get(lib.duckdb_column_type(ct.byref(r), j), 0)
+            for j in range(n)
         ]
         out = [bytearray() for _ in range(n)]
         while chunk := lib.duckdb_fetch_chunk(r):
@@ -240,7 +241,7 @@ def duck_checks(copies):
         found = [c for q in CHECKED for c in db.columns(q)]
         db.close()
         want = want or found
-        if not all(found):
+        if not found or not all(found):
             raise ValueError(f"{path}: an empty column")
         bad = [i for i, (a, b) in enumerate(zip(found, want, strict=True)) if a != b]
         if "sleef" in path.name:
@@ -256,6 +257,8 @@ def duck_checks(copies):
                     )
         elif bad:
             raise ValueError(f"{path}: columns {bad} differ")
+    if not want:
+        raise ValueError("no reference columns")
     print(
         f"duckdb: {len(want)} columns, {sum(map(len, want)):,} bytes equal except in SLEEF's arm"
     )

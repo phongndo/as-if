@@ -6,9 +6,7 @@ without timing.
 """
 
 import argparse
-import importlib.machinery
 import importlib.metadata
-import importlib.util
 import os
 import sys
 import time
@@ -22,7 +20,7 @@ import librosa
 import numpy as np
 import scipy
 from algotom.prep import removal
-from fresh import fresh_libraries
+from fresh import fresh_libraries, load_module
 from rank_lines_cells import PARTS, PROGRAMS, SEEDS, plan, title
 from scipy import ndimage
 from scipy.ndimage import _filters
@@ -96,20 +94,14 @@ def words(answer):
 
 def load(path, name, compiled):
     """Import another copy of scipy.ndimage._filters over the given compiled modules."""
-    spec = importlib.util.spec_from_file_location(f"scipy.ndimage.{name}", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_module(f"scipy.ndimage.{name}", path)
     vars(module).update(compiled)
     return module
 
 
 def load_compiled(path, folder):
     name = f"{folder}.{path.name.split('-s')[0].removesuffix('.so')}"
-    loader = importlib.machinery.ExtensionFileLoader(name, str(path.resolve()))
-    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return load_module(name, path, extension=True)
 
 
 def use(module):

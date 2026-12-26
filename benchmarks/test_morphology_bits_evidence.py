@@ -812,7 +812,7 @@ class Study(unittest.TestCase):
             )
             self.assertRaisesRegex(ValueError, "use --fill", result, one)
             study.write_text(text)
-            named = min(reader.EXPECTED, key=reader.EXPECTED.get)
+            named = min(reader.EXPECTED, key=reader.EXPECTED.__getitem__)
             loss = made(lose(f"{named}-again-vs-pass", 11))
             self.assertIn("1 expected, 0 blocking", result(loss, "--fill"))
             self.assertIn(f"| `{named}` | the faster one | 0.90", study.read_text())
@@ -849,9 +849,16 @@ class Study(unittest.TestCase):
             for n in source.body
             if isinstance(n, ast.Assign)
         }
-        types = values["TYPES"].generators[0].iter.value
-        self.assertIn(f"plants {len(values['DEFECTS'].elts)} errors", study)
-        self.assertIn(f"0 to 6 dimensions, {len(types)} types", study)
+        types, defects = values["TYPES"], values["DEFECTS"]
+        if not isinstance(types, ast.ListComp) or len(types.generators) != 1:
+            self.fail("expected a single comprehension in TYPES")
+        codes = types.generators[0].iter
+        if not isinstance(codes, ast.Constant) or not isinstance(codes.value, str):
+            self.fail("expected a string of dtype codes in TYPES")
+        if not isinstance(defects, ast.Tuple):
+            self.fail("expected a tuple of DEFECTS")
+        self.assertIn(f"plants {len(defects.elts)} errors", study)
+        self.assertIn(f"0 to 6 dimensions, {len(codes.value)} types", study)
         patch = (ROOT / "benchmarks/scipy_ndimage/bits.patch").read_text().splitlines()
         added, removed = (
             sum(x.startswith(s) and not x.startswith(3 * s) for x in patch)

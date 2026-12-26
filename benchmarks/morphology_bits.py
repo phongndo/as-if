@@ -7,8 +7,6 @@ output without timing.
 
 import argparse
 import ctypes
-import importlib.machinery
-import importlib.util
 import math
 import os
 import resource
@@ -30,7 +28,7 @@ import cv2
 import fill_voids
 import numpy as np
 import scipy
-from fresh import fresh_libraries
+from fresh import fresh_libraries, load_module
 from morphology_bits_cells import CONTROLS, PARTS, PLACES, SEEDS, inputs, plan, title
 from scipy import ndimage
 from skimage import morphology
@@ -258,14 +256,11 @@ def allocate(limits):
 def load(library, source):
     """Another copy of scipy.ndimage._morphology that uses this copy of _nd_image."""
     name = "scipy.ndimage._nd_image"
-    loader = importlib.machinery.ExtensionFileLoader(name, str(library.resolve()))
-    spec = importlib.util.spec_from_file_location(name, library, loader=loader)
-    compiled = importlib.util.module_from_spec(spec)
-    loader.exec_module(compiled)
+    compiled = load_module(name, library, extension=True)
     module = types.ModuleType("scipy.ndimage._morphology")
     module.__package__ = "scipy.ndimage"
     exec(compile(source.read_text(), str(source), "exec"), module.__dict__)  # noqa: S102
-    module._nd_image = compiled
+    vars(module)["_nd_image"] = compiled
     return module
 
 
@@ -330,7 +325,7 @@ def watched(module, name, x, extra):
     try:
         return CALLS[name](module, x, extra), sorted(watch.names)
     finally:
-        module._nd_image = compiled
+        vars(module)["_nd_image"] = compiled
 
 
 def run(session, arms, seed, cell, pairs):

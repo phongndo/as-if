@@ -249,7 +249,7 @@ class Decisions(unittest.TestCase):
                 self.assertEqual(reader.judge(cell, rows), want, gains)
 
     def test_report_names_every_loss(self):
-        fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
+        fine = {"median_speedup": 1.0, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
         runs = {
             (title(cell), base): [dict(fine) for _ in range(12)]
             for cell in cells()

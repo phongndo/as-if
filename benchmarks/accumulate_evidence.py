@@ -64,7 +64,8 @@ KEY = re.compile(r"(bench-accumulate(?:-alt)?)-(.+)-(\w+)-vs-(\w+)-s(\d+)")
 def split(key):
     """Invert the driver's run name: label, call, the two builds, seed."""
     found = KEY.fullmatch(key)
-    require(found is not None, f"unknown run {key}")
+    if found is None:
+        raise ValueError(f"unknown run {key}")
     label, name, base, new, seed = found.groups()
     return label, name, (base, new), int(seed)
 

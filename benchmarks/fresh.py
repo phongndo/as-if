@@ -8,15 +8,40 @@ copy per seed samples new physical pages without altering any code bytes.
 from __future__ import annotations
 
 import ctypes as ct
+import importlib.machinery
+import importlib.util
 import os
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Self
 
 from trial import digest
+
+
+def load_module(name: str, path: Path, *, extension: bool = False) -> ModuleType:
+    """Load a private study module, preserving the extension's real init name.
+
+    Several arms provide modules with the same name under different file
+    names. Do not populate sys.modules or reuse a prior arm by name.
+    """
+    source = path.resolve(strict=True)
+    loader = (
+        importlib.machinery.ExtensionFileLoader(name, str(source))
+        if extension
+        else None
+    )
+    spec = importlib.util.spec_from_file_location(name, source, loader=loader)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no loader for {name} at {source}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if module.__file__ is None or Path(module.__file__).resolve() != source:
+        raise ImportError(f"{name} came from {module.__file__}, expected {source}")
+    return module
 
 
 def up_to_date(paths: Iterable[Path | str]) -> list[Path | str]:

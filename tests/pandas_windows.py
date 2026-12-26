@@ -396,6 +396,8 @@ DEFECTS = (
 
 def load(path):
     spec = importlib.util.spec_from_file_location("grouped_windows", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no module in {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

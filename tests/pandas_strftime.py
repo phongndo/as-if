@@ -30,11 +30,16 @@ import warnings
 import zoneinfo
 from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import numpy as np
-from pandas_strftime import ADDED, CHANGED, METHOD, Arms, version
+
+if TYPE_CHECKING:
+    from benchmarks.pandas_strftime import ADDED, CHANGED, METHOD, Arms, version
+else:
+    from pandas_strftime import ADDED, CHANGED, METHOD, Arms, version
 
 BUILD = ROOT / "build/pandas-strftime"
 LOCALES = BUILD / "locales"
@@ -407,7 +412,7 @@ def ends(check, r, _):
                     check.differs((form, tz, unit, end), good, looked)
 
 
-class Asked:
+class Asked(datetime.tzinfo):
     """A time zone that counts how often it is asked."""
 
     count = 0
@@ -416,9 +421,9 @@ class Asked:
         Asked.count += 1
         return super().fromutc(when)
 
-    def utcoffset(self, when):
+    def utcoffset(self, dt):
         Asked.count += 1
-        return super().utcoffset(when)
+        return super().utcoffset(dt)
 
 
 def questions(check, r, _):
@@ -719,6 +724,10 @@ class Uses:
         from pandas.core.arrays.datetimes import DatetimeArray
 
         inner = getattr(DatetimeArray, ADDED, None)
+        if inner is None:
+            return
+        if not callable(inner):
+            raise TypeError(f"DatetimeArray.{ADDED} is not callable")
 
         def counted(array, form):
             answer = inner(array, form)
@@ -726,8 +735,7 @@ class Uses:
             self.count["new" if new else "old"] += answer[0] is not None
             return answer
 
-        if inner:
-            setattr(DatetimeArray, ADDED, counted)
+        setattr(DatetimeArray, ADDED, counted)
 
 
 def own(arm, change=None):

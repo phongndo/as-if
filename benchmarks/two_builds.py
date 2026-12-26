@@ -9,17 +9,20 @@ CELLS.py defines cells(seed), which returns a dict from names to functions witho
 that return an array or a tuple of arrays.
 """
 
+import argparse
 import json
 import random
 import statistics
 import subprocess
-import sys
+from contextlib import ExitStack
 
 WORKER = """
 import hashlib, importlib.util, json, sys, time, warnings
 warnings.simplefilter("ignore")
 import numpy as np
 spec = importlib.util.spec_from_file_location("cells", sys.argv[1])
+if spec is None or spec.loader is None:
+    raise ImportError(f"no cells loader at {sys.argv[1]}")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 table = module.cells(11)
@@ -41,20 +44,30 @@ for line in sys.stdin:
 """
 
 
+def pipes(worker: subprocess.Popen[str]):
+    if worker.stdin is None or worker.stdout is None:
+        raise RuntimeError("missing worker pipes")
+    return worker.stdin, worker.stdout
+
+
 def ask(worker, name, repetitions):
-    worker.stdin.write(json.dumps([name, repetitions]) + "\n")
-    worker.stdin.flush()
-    return json.loads(worker.stdout.readline())
+    send, receive = pipes(worker)
+    send.write(json.dumps([name, repetitions]) + "\n")
+    send.flush()
+    return json.loads(receive.readline())
 
 
 def compare(workers, name, rounds):
+    hashes = set()
     repetitions = 1
     while True:
-        fastest = min(ask(w, name, repetitions)[0] for w in workers)
+        samples = [ask(w, name, repetitions) for w in workers]
+        hashes.update(digest for _, digest in samples)
+        fastest = min(elapsed for elapsed, _ in samples)
         if fastest >= 2_000_000:
             break
         repetitions *= min(64, max(2, 2_400_000 // max(fastest, 1)))
-    rng, times, ratios, hashes = random.Random(name), ([], []), [], set()
+    rng, times, ratios = random.Random(name), ([], []), []
     for _ in range(rounds):
         now = [0, 0]
         for side in rng.sample((0, 1), 2):
@@ -65,17 +78,10 @@ def compare(workers, name, rounds):
     return [statistics.median(x) for x in (*times, ratios)], len(hashes) == 1
 
 
-def main():
-    pythons, cells = sys.argv[1:3], sys.argv[3]
-    rounds = int(sys.argv[4]) if len(sys.argv) > 4 else 12
-    pipe = subprocess.PIPE
-    workers = [
-        subprocess.Popen(
-            [python, "-B", "-c", WORKER, cells], stdin=pipe, stdout=pipe, text=True
-        )
-        for python in pythons
-    ]
-    (one, names), (two, others) = (json.loads(w.stdout.readline()) for w in workers)
+def screen(workers, rounds):
+    (one, names), (two, others) = (json.loads(pipes(w)[1].readline()) for w in workers)
+    if not names:
+        raise SystemExit("no cells to compare")
     if names != others:
         raise SystemExit("the builds have other cells")
     print(f"NumPy {one} and {two}, {rounds} rounds, times in us")
@@ -88,11 +94,35 @@ def main():
             flush=True,
         )
         wrong += not same
-    for worker in workers:
-        worker.stdin.close()
-        worker.wait()
     if wrong:
         raise SystemExit(f"{wrong} cells with other bytes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Screen cells in two Python builds.")
+    parser.add_argument("pythons", nargs=2)
+    parser.add_argument("cells")
+    parser.add_argument("rounds", nargs="?", type=int, default=12)
+    args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("rounds must be positive")
+    pipe = subprocess.PIPE
+    with ExitStack() as stack:
+        workers = [
+            stack.enter_context(
+                subprocess.Popen(
+                    [python, "-B", "-c", WORKER, args.cells],
+                    stdin=pipe,
+                    stdout=pipe,
+                    text=True,
+                )
+            )
+            for python in args.pythons
+        ]
+        screen(workers, args.rounds)
+    for python, worker in zip(args.pythons, workers, strict=True):
+        if worker.returncode:
+            raise SystemExit(f"{python} exited with {worker.returncode}")
 
 
 if __name__ == "__main__":

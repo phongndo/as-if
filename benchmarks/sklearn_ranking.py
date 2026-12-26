@@ -6,7 +6,6 @@ writes the files that are compared. Run this with build/sklearn_ranking/venv/bin
 """
 
 import argparse
-import importlib.util
 import os
 import sys
 import time
@@ -20,6 +19,7 @@ for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 import numpy as np
 import scipy
 import sklearn
+from fresh import load_module
 from scipy.sparse import csr_array
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.inspection import permutation_importance
@@ -72,10 +72,7 @@ def load(arm):
     else:
         file = BUILD / f"ranking_{'pass' if arm == 'repeat' else arm}.py"
         name = f"sklearn.metrics._ranking_{arm}"
-    spec = importlib.util.spec_from_file_location(name, file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_module(name, file)
 
 
 def importance(metric, x, y):

@@ -35,11 +35,14 @@ import time
 import types
 import warnings
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from statistics import median
+from typing import TYPE_CHECKING
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["NIX_HARDENING_ENABLE"] = ""  # compile as morphology.sh does
@@ -138,12 +141,14 @@ def load(library, source):
     name = f"{PACKAGE}._nd_image"
     loader = importlib.machinery.ExtensionFileLoader(name, str(library))
     spec = importlib.util.spec_from_file_location(name, library, loader=loader)
+    if spec is None:
+        raise ImportError(f"no module in {library}")
     compiled = importlib.util.module_from_spec(spec)
     loader.exec_module(compiled)
     module = types.ModuleType(f"{PACKAGE}._morphology")
     module.__package__ = PACKAGE
     exec(compile(source.read_text(), str(source), "exec"), module.__dict__)  # noqa: S102
-    module._nd_image = compiled
+    module.__dict__["_nd_image"] = compiled
     return module
 
 
@@ -156,6 +161,8 @@ def files(arm):
 
 def reference(kind, x, structure, iterations=1, mask=None, border=0, origin=None):
     """x, structure and mask are arrays of bool. The centre of the structure is at n // 2 + origin."""
+    if origin is None:
+        origin = (0,) * len(structure.shape)
     centre = [n // 2 + o for n, o in zip(structure.shape, origin, strict=True)]
     points = [
         tuple(i - c for i, c in zip(p, centre, strict=True))
@@ -647,15 +654,18 @@ def sizes(old, new, seed, _count):
     packed, and images whose axes are all shorter than the second limit, or just not.
     """
     source = (BUILD / "pass/scipy/ndimage/src/ni_morphology.c").read_text()
-    fewest = int(
-        re.search(r"^#define NI_FEWEST_ELEMENTS (\d+)$", source, re.MULTILINE)[1]
-    )
-    part = re.search(r"DIM\(input, ii\) < NI_FEWEST_ELEMENTS / (\d+)\)", source)[1]
+    limit = re.search(r"^#define NI_FEWEST_ELEMENTS (\d+)$", source, re.MULTILINE)
+    divisor = re.search(r"DIM\(input, ii\) < NI_FEWEST_ELEMENTS / (\d+)\)", source)
+    if limit is None or divisor is None:
+        raise ValueError("missing NI_FEWEST_ELEMENTS thresholds in ni_morphology.c")
+    fewest, part = int(limit[1]), int(divisor[1])
+    if fewest <= 3 or part == 0 or fewest // part <= 1:
+        raise ValueError(f"invalid morphology size thresholds {fewest} and {part}")
     r = np.random.default_rng(seed)
     todo = []
     for size in range(fewest - 3, fewest + 4):
         parts = [k for k in range(1, size + 1) if size % k == 0]
-        shapes = [(size,), *((k, size // k) for k in parts)]
+        shapes: list[tuple[int, ...]] = [(size,), *((k, size // k) for k in parts)]
         shapes += [
             (j, k, size // j // k)
             for j, k in itertools.product(parts, parts)
@@ -664,7 +674,7 @@ def sizes(old, new, seed, _count):
         kind = f"{'below' if size < fewest else 'from'} {fewest} elements"
         todo += [(shape, kind) for shape in shapes]
     # The limit for one iteration, and the length from which on an axis can become the fastest
-    for edge in {fewest // int(part), 16}:
+    for edge in {fewest // part, 16}:
         for n in range(2, 7):
             for _ in range(8):
                 shape = [int(k) for k in r.integers(1, edge if n < 4 else 5, n)]
@@ -974,6 +984,9 @@ def shared_memory(old, new, seed, _count):
             )
 
 
+Axes = tuple[int, ...]
+
+
 def shared_output(old, new, seed, _count):
     """One iteration at a time into an output whose own elements share memory, as as_strided makes it.
 
@@ -982,7 +995,9 @@ def shared_output(old, new, seed, _count):
     place, and lie in memory in any order.
     """
     r = np.random.default_rng(seed)
-    todo = [((32, 2), (0, 1), (1, 1), (1, 1), "?", "erosion", {})]
+    todo: list[tuple[Axes, Axes, Axes, Sequence[int], str, str, dict[str, int]]] = [
+        ((32, 2), (0, 1), (1, 1), (1, 1), "?", "erosion", {})
+    ]
     for _ in range(6000):
         n = int(r.integers(1, 4))
         shape = tuple(int(k) for k in r.choice([1, 2, 3, 5, 9, 17, 20, 33], n))
@@ -1067,7 +1082,9 @@ def until_nothing_changes(old, new, r):
         0.5,
     )
     second = ((65,), (0,), (2,), "erosion", {"brute_force": True}, 1)
-    todo = [(*case, "?") for case in (first, second) for _ in range(150)]
+    todo: list[
+        tuple[Axes, Sequence[int], Axes, str, Mapping[str, int | Axes], float, str]
+    ] = [(*case, "?") for case in (first, second) for _ in range(150)]
     for _ in range(1500):
         n = int(r.integers(1, 4))
         shape = tuple(int(k) for k in r.choice([1, 2, 3, 4, 8, 17], n))
@@ -1097,7 +1114,7 @@ def until_nothing_changes(old, new, r):
             raw = np.zeros(size, kind)
             by = [s * raw.itemsize for s in strides]
             y = np.lib.stride_tricks.as_strided(raw[-low:], shape, by)
-            count, end = steps(module, name, x, y, options | {"structure": structure})
+            count, end = steps(module, name, x, y, {**options, "structure": structure})
             if end == "in C":  # the page names that such a result can differ
                 break
             found.append((count, end, raw.tobytes()))
@@ -1472,17 +1489,40 @@ def own_structure_of(module):
     )
 
 
+def worker_killer():
+    kill = getattr(ProcessPoolExecutor, "kill_workers", None)
+    if not callable(kill):
+        raise TypeError(
+            "--defects needs ProcessPoolExecutor.kill_workers (Python 3.14+)"
+        )
+    return kill
+
+
+@contextmanager
+def isolated_worker():
+    """A mutant can loop forever. Stop it before leaving the pool on an error."""
+    kill = worker_killer()
+    with ProcessPoolExecutor(1) as pool:
+
+        def run(function, *args, timeout=None):
+            try:
+                return pool.submit(function, *args).result(timeout=timeout)
+            except BaseException:
+                kill(pool)
+                raise
+
+        yield run
+
+
 def search(check, paths, count):
     """The first call that differs, in a process of its own, since a planted error may crash it or never end."""
-    with ProcessPoolExecutor(1) as pool:
+    with isolated_worker() as run:
         old, new = ("again", files("again")), ("pass", paths)
         try:
-            job = pool.submit(compare, check, old, new, 7, count, True)
-            bad, kinds = job.result(timeout=PATIENCE)
+            bad, kinds = run(compare, check, old, new, 7, count, True, timeout=PATIENCE)
         except BrokenProcessPool:
             return "found, the process crashed"
         except TimeoutError:
-            pool.kill_workers()
             # Unknown, not found: a slow machine looks the same
             return f"NO ANSWER in {PATIENCE} seconds"
         except Exception as error:  # noqa: BLE001 the old code raised none here
@@ -1491,6 +1531,7 @@ def search(check, paths, count):
 
 
 def defects(jobs, count, only):
+    worker_killer()  # Check before building mutants or starting any worker.
     missed = 0
     # The same steps without an error must find nothing
     nothing = (
@@ -1529,14 +1570,13 @@ def defects(jobs, count, only):
             f"order of the axes, today's code: the new test for SciPy ends with {code}, 1 or -11 expected"
         )
     # The shared check runs this call with the patches
-    with ProcessPoolExecutor(1) as pool:
+    with isolated_worker() as run:
         # The same process answers with documented.patch, so a slow start is not taken for a call without an end
-        missed += not pool.submit(own_structure, files("again")).result()
+        missed += not run(own_structure, files("again"))
         try:
-            pool.submit(own_structure, files("main")).result(timeout=5)
+            run(own_structure, files("main"), timeout=5)
             missed, text = missed + 1, "ends, which was not expected"
         except TimeoutError:
-            pool.kill_workers()
             text = "has not ended after 5 seconds, as expected"
     print(f"output that is the structure, today's code: the call {text}")
     print(f"{missed} of {len(todo) + 3} not as expected")
@@ -1641,13 +1681,13 @@ def own(library, source, only):
     used = _morphology.__file__, _morphology._nd_image.__file__
     if used != (str(source), str(library)):
         raise ValueError(f"the tests would run {used}")
+    package = sys.modules[PACKAGE].__file__
+    if package is None:
+        raise ImportError(f"{PACKAGE} has no package file")
     with tempfile.TemporaryDirectory(dir=BUILD) as folder:
         place = Path(folder, "patched_tests")
         place.mkdir()
-        shutil.copy(
-            Path(sys.modules[PACKAGE].__file__).with_name("tests") / "__init__.py",
-            place,
-        )
+        shutil.copy(Path(package).with_name("tests") / "__init__.py", place)
         shutil.copy(BUILD / "pass/scipy/ndimage/tests/test_morphology.py", place)
         fixtures = "check_fpu_mode, devices, pytest_runtest_setup, xp"
         (place / "conftest.py").write_text(f"from scipy.conftest import {fixtures}\n")
@@ -1770,8 +1810,12 @@ def memory(jobs, save):
 def instructions(arm, names):
     """The user instructions of each of these comparisons, the fewest of five calls."""
     sys.path.insert(0, str(ROOT / "benchmarks"))
-    import morphology_bits as driver
-    from morphology_bits_cells import cells, title
+    if TYPE_CHECKING:
+        from benchmarks import morphology_bits as driver
+        from benchmarks.morphology_bits_cells import cells, title
+    else:
+        import morphology_bits as driver
+        from morphology_bits_cells import cells, title
 
     # A counter of the kernel for this process: instructions, and none of the kernel itself
     asked = struct.pack("<IIQQQQQ", 0, 112, 1, 0, 0, 0, 1 | 1 << 5 | 1 << 6) + bytes(64)
@@ -2096,7 +2140,10 @@ def tool():
     CI's unit job has no LLVM. Its test reads a recorded listing, which must be the real one.
     """
     sys.path[:0] = map(str, (ROOT / "benchmarks", ROOT / "benchmarks/scipy_ndimage"))
-    import test_morphology_bits_evidence as unit
+    if TYPE_CHECKING:
+        from benchmarks import test_morphology_bits_evidence as unit
+    else:
+        import test_morphology_bits_evidence as unit
     import unchanged
     import unchanged_addresses as addresses
 
@@ -2243,7 +2290,10 @@ def main():
         sys.exit(memory(a.jobs, a.save) > 0)
     if a.count:
         sys.path.insert(0, str(ROOT / "benchmarks"))
-        from morphology_bits_evidence import COUNTED
+        if TYPE_CHECKING:
+            from benchmarks.morphology_bits_evidence import COUNTED
+        else:
+            from morphology_bits_evidence import COUNTED
 
         sys.exit(count([*COUNTED], a.save) > 0)
     if a.defects:

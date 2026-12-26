@@ -6,8 +6,6 @@ Run this with build/ndimage-zoom/venv/bin/python. --check compares every output 
 """
 
 import argparse
-import importlib.machinery
-import importlib.util
 import os
 import resource
 import sys
@@ -21,7 +19,7 @@ for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 import numpy as np
 import scipy
 import skimage
-from fresh import fresh_libraries
+from fresh import fresh_libraries, load_module
 from ndimage_zoom_cells import (
     CONTROLS,
     MOST,
@@ -164,11 +162,7 @@ def table(shape, kind, seed, number=0):
 def load(path):
     """Import another copy of scipy.ndimage._nd_image."""
     name = "scipy.ndimage._nd_image"
-    loader = importlib.machinery.ExtensionFileLoader(name, str(path.resolve()))
-    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return load_module(name, path, extension=True)
 
 
 def use(module):

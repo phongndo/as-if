@@ -7,9 +7,7 @@ without timing. --today times what a user can call today, for docs/pandas-dates.
 
 import argparse
 import datetime
-import importlib.machinery
 import importlib.metadata
-import importlib.util
 import os
 import statistics
 import sys
@@ -25,7 +23,7 @@ if "--today" in sys.argv:
 
 import numpy as np
 import pandas as pd
-from fresh import fresh_libraries
+from fresh import fresh_libraries, load_module
 from pandas.core.tools import datetimes
 from pandas_dates_cells import (
     FORMATS,
@@ -128,11 +126,7 @@ def words(answer):
 def load(path, seed):
     """Import another copy of a module, under a name of its own."""
     name = f"{path.stem.replace('-', '_')}_{seed}.strptime"
-    loader = importlib.machinery.ExtensionFileLoader(name, str(path.resolve()))
-    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return load_module(name, path, extension=True)
 
 
 def built():

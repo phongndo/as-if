@@ -71,7 +71,11 @@ def made_up(suite, cpu):
     with tarfile.open(EVIDENCE / reader.STUDY[suite].replace("-11.", f"-{cpu}.")) as t:
         for item in t:
             if item.name.endswith("/manifest.json"):
-                study.append(json.load(t.extractfile(item)))
+                member = t.extractfile(item)
+                if member is None:
+                    raise ValueError(f"unreadable study manifest {item.name}")
+                with member:
+                    study.append(json.load(member))
     library = {Path(p).name: (p, e) for m in study for p, e in m["libraries"].items()}
     files = {"rejected.json": b"[]"}
     for part in range(PARTS[suite]):
@@ -225,6 +229,40 @@ class Record(unittest.TestCase):
                 path.write_bytes(old)
                 self.inventory()
 
+        # A reference must match its digest. Even a newly listed study must
+        # describe one build, regardless of which manifest appears last.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "evidence"
+            root.mkdir()
+            path = root / reader.STUDY["corr"]
+            inventory = root.parent / "archives.sha256"
+
+            def manifest(sha="a", address=1):
+                return json.dumps(
+                    {
+                        "artifacts": {"a.so": sha * 64},
+                        "packages": {},
+                        "libraries": {"corr-pass-s11.so": {"text": f"{address} 4 t f"}},
+                    }
+                ).encode()
+
+            for other, why in (
+                (manifest(sha="b"), "study parts differ in build"),
+                (manifest(address=2), "corr-pass differs in study"),
+            ):
+                files = {
+                    "0/manifest.json": manifest(),
+                    "1/manifest.json": other,
+                    "rejected.json": b"[]",
+                }
+                write(path, files)
+                inventory.write_text(f"{'0' * 64}  {path.name}\n")
+                with self.assertRaisesRegex(ValueError, "inventory"):
+                    reader.studied("corr", root)
+                inventory.write_text(f"{digest(path.read_bytes())}  {path.name}\n")
+                with self.assertRaisesRegex(ValueError, why):
+                    reader.studied("corr", root)
+
     def refuses(self, suite, change, why):
         found = copy.deepcopy(self.found[suite])
         change(found[1][1][1])
@@ -292,6 +330,9 @@ class Record(unittest.TestCase):
             m["workers"]["wait_ns"] = m["workers"]["elapsed_ns"]
 
         self.refuses("corr", code, "other code symbols")
+        build, _ = self.study["corr"]
+        with self.assertRaisesRegex(ValueError, "other code symbols"):
+            reader.read("corr", self.found["corr"], REVISION, (build, {}))
         self.refuses("corr", controls, "never reached")
         self.refuses("accumulate", faults, "page faults")
         self.refuses("accumulate", waited, "waited for the CPU")

@@ -82,11 +82,12 @@ def build(name, text, *flags):
          f"-I{np.get_include()}", f"-I{sysconfig.get_path('include')}",
          BUILD / f"{name}.c", "-lm", "-o", out], check=True)  # fmt: skip
     loader = importlib.machinery.ExtensionFileLoader(name, str(out))
-    module = importlib.util.module_from_spec(
-        importlib.util.spec_from_file_location(name, out, loader=loader)
-    )
+    spec = importlib.util.spec_from_file_location(name, out, loader=loader)
+    if spec is None:
+        raise ImportError(f"no module in {out}")
+    module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    module.nancorr_pairs = STOCK["nancorr"]
+    vars(module)["nancorr_pairs"] = STOCK["nancorr"]
     return module
 
 

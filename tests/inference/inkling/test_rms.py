@@ -1,8 +1,14 @@
 """Portable tests for invalid scale inference, aliases and control sharing."""
 
+from typing import TYPE_CHECKING
+
 import rms
 from rms import INF, SIGN, controls, exclusion, inv, product, recover, witness
-from square_mean_ref import reference, scale, square_total
+
+if TYPE_CHECKING:
+    from tests.kernels.square_mean_ref import reference, scale, square_total
+else:
+    from square_mean_ref import reference, scale, square_total
 from state import require
 from test_state import rejects
 

@@ -31,10 +31,17 @@ RUN = re.compile(
 
 def read(path=ARCHIVE):
     with tarfile.open(path) as source:
-        return {
-            Path(item.name).stem: source.extractfile(item).read().decode()
-            for item in source
-        }
+        results = {}
+        for item in source:
+            key = Path(item.name).stem
+            if not item.isfile() or key in results:
+                raise ValueError(f"{path}: unexpected screen {item.name}")
+            member = source.extractfile(item)
+            if member is None:
+                raise ValueError(f"{path}: unreadable screen {item.name}")
+            with member:
+                results[key] = member.read().decode()
+        return results
 
 
 def span(values, places=None):

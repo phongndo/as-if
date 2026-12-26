@@ -81,6 +81,8 @@ def load(path):
         return _nd_image
     loader = importlib.machinery.ExtensionFileLoader(GROUPS, str(path))
     spec = importlib.util.spec_from_file_location(GROUPS, path, loader=loader)
+    if spec is None:
+        raise ImportError(f"no module in {path}")
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module

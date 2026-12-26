@@ -42,7 +42,8 @@ class Accumulate(unittest.TestCase):
         for name, arm, factor in (
             ("cumsum-2x1000", "lanes bare", 1.02),
             ("add-i4-100x40-back2", "register hard", 1.01),
-            (evidence.HALF, "both bare", 0.90),  # keep the exception but change its size
+            # Keep the exception but change its size.
+            (evidence.HALF, "both bare", 0.90),
         ):
             with self.subTest(name):
                 runs, record = self.damaged()
