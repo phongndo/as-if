@@ -43,6 +43,11 @@ def sources():
             "tests/llvm/refine.py",
             "tests/llvm/refine_passes.py",
             "tests/llvm/refinement_record.py",
+            "tests/llvm/roots.py",
+            "tests/llvm/dynamic.py",
+            "tests/llvm/difference.py",
+            "tests/llvm/divide.py",
+            "tests/llvm/comparison.py",
             "tests/llvm/frozen.py",
             "tests/llvm/frozen_record.py",
         )
@@ -75,6 +80,7 @@ def questions():
         bundle = json.dumps(
             [q.source, ir, before, after], separators=(",", ":")
         ).encode()
+        require(name not in pairs, f"duplicate question {name}")
         pairs[name] = digest(bundle), before, after
     cases = [(q, modules[q.fold, q.source]) for q, _, edit in plan() if not edit]
     return cases, pairs
@@ -85,23 +91,40 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def acquire(output, pairs):
+def identity():
+    """Check both sides of IR production and the subsequent solver run."""
+
     def command(*args):
         return subprocess.check_output(args, text=True).strip()
 
+    def binary(name):
+        path = shutil.which(name)
+        if not path:
+            raise ValueError(f"missing {name}, enter the .#alive shell")
+        return digest(Path(path).read_bytes())
+
+    inputs = sources()
+    paths = [*inputs, "llvm", "kernels/x86_64/math_core_cr.h", "Makefile"]
+    changes = command("git", "status", "--porcelain", "--", *paths)
+    require(not changes, "uncommitted inputs to the solver run")
+    return {
+        "revision": command("git", "rev-parse", "HEAD"),
+        "sources": inputs,
+        "llvm": command("llvm-config", "--version"),
+        "opt": binary("opt"),
+        "solver": binary("alive-tv"),
+        "plugin": digest(refine.PLUGIN.read_bytes()),
+    }
+
+
+def acquire(output):
     def now():
         return datetime.now(UTC).isoformat(timespec="microseconds")
 
-    rev = command("git", "rev-parse", "HEAD")
-    paths = [*sources(), "llvm", "kernels/x86_64/math_core_cr.h"]
-    command("git", "diff", "--exit-code", "--quiet", rev, "--", *paths)
-    program = shutil.which("alive-tv")
-    if not program:
-        raise ValueError("enter the .#alive shell")
+    inputs = identity()
     record = {
-        "revision": rev,
+        **inputs,
         "command": COMMAND,
-        "sources": sources(),
         "smt_seconds": TIMEOUT,
         "host": platform.platform(),
         "cpu": next(
@@ -110,22 +133,21 @@ def acquire(output, pairs):
             if line.startswith("model name")
         ),
         "python": platform.python_version(),
-        "llvm": command("llvm-config", "--version"),
-        "solver": digest(Path(program).read_bytes()),
-        "plugin": digest(refine.PLUGIN.read_bytes()),
         "started": now(),
     }
+    _, pairs = questions()
+    require(identity() == inputs, "inputs changed while generating IR")
     results = []
     with tempfile.TemporaryDirectory(dir="build") as folder:
-        for name, (identity, before, after) in pairs.items():
+        for name, (bundle, before, after) in pairs.items():
             row = refine.settle(name, before, after, TIMEOUT, Path(folder), "z3")
-            results.append({"bundle": identity, **row})
+            results.append({"bundle": bundle, **row})
             if row["verdict"] not in {"correct", "incorrect"}:
                 print(name, row["verdict"], flush=True)
-    require(record["plugin"] == digest(refine.PLUGIN.read_bytes()), "changed plugin")
-    command("git", "diff", "--exit-code", "--quiet", rev, "--", *paths)
+    require(identity() == inputs, "inputs changed during solver run")
     record.update(finished=now(), results=results)
     output.write_text(json.dumps(record, sort_keys=True, indent=2) + "\n")
+    return pairs
 
 
 def verify(record, pairs=None):
@@ -138,6 +160,7 @@ def verify(record, pairs=None):
         "cpu",
         "python",
         "llvm",
+        "opt",
         "solver",
         "plugin",
         "started",
@@ -152,7 +175,9 @@ def verify(record, pairs=None):
         and record["llvm"] == "23.1.5"
         and type(record["smt_seconds"]) is int
         and record["smt_seconds"] == TIMEOUT
-        and all(re.fullmatch("[0-9a-f]{64}", record[k]) for k in ("solver", "plugin"))
+        and all(
+            re.fullmatch("[0-9a-f]{64}", record[k]) for k in ("opt", "solver", "plugin")
+        )
         and all(
             isinstance(record[k], str) and record[k] for k in ("cpu", "host", "python")
         ),
@@ -189,9 +214,11 @@ def main():
     group.add_argument("--write", type=Path)
     group.add_argument("--read", type=Path)
     args = parser.parse_args()
-    cases, pairs = questions() if args.write or args.reflect else ([], None)
+    pairs = None
     if args.write:
-        acquire(args.write, pairs)
+        pairs = acquire(args.write)
+    elif args.reflect:
+        cases, pairs = questions()
     data = (args.write or args.read or ARCHIVE).read_bytes()
     verify(json.loads(data, object_pairs_hook=unique_fields), pairs)
     if args.reflect:

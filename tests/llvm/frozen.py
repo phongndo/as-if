@@ -10,6 +10,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import indent
 
 import difference
 import divide
@@ -172,20 +173,31 @@ def controls(spec, ir):
 
 
 def counterexample(spec, split):
-    """Return a target evaluation for each impossible answer in FrozenComparisons."""
+    """Put the changed target and the exclusion of its answer in one theorem."""
     f = spec.f
+    exclusion = spec.family
     if spec.name == "root_f32_ole":
         x, y, z = "0xff800000", "0xbf800000", "0"
         params = "let f := Format.binary32\n    let nan := (0x7fc00000#32)"
+        source = """source (.undef : Input (BitVec 32)) (.fixed 0xbf800000)
+        (fun x y _ => Relation.test 5 (RootCompare.source .binary32 x.toNat y.toNat))"""
         expr = dynamic.emit(f, split, split=True)
     elif spec.name == "difference_f32_3f000000_ogt":
         x, y, z = "0", "0xbf800000", "0x3f800000"
         params = "let n2 := 0x7fc00000"
+        source = """source (.fixed (0 : BitVec 32)) .undef
+        (fun x y z => reference .binary32 2 false
+          (divide .binary32 0x7fc00000 x.toNat
+            (NMS.IoU.sub .binary32 0x7fc00000 y.toNat z.toNat)) 0x3f000000)"""
         expr, _ = difference.parse(
             f, 0, split, difference.constants(split), False, split=True
         )
     elif spec.name in {"residual_f32_3e99999a_ogt", "mixed_f32_3e99999a_ogt"}:
         x, y, z = "0x3f800000", "0x7f800000", "0xbf800000"
+        exclusion = "residual"
+        source = """answers False (fun y : BitVec 32 => y = 0xbf800000 ∨ y = 0x7f800000)
+        (fun y => reference .binary32 2 false
+          (divide .binary32 0x7fc00000 0x3f800000 y.toNat) 0x3e99999a)"""
         params = "\n    ".join(
             f"let n{i} := 0x7fc00000"
             for i in ((1, 2, 3) if spec.family == "residual" else (1, 3))
@@ -193,12 +205,15 @@ def counterexample(spec, split):
         expr, _, _ = divide.parse(f, 0, split, divide.constants(split), split=True)
     else:
         return None
-    return f"""theorem bad_{spec.family} :
-    (let x := {x}#32
-    let y := {y}#32
-    let z := {z}#32
-    {params}
-{expr}) = true := by decide +kernel"""
+    body = indent(f"    {params}\n{expr}", "  ")
+    return f"""open Observation.Frozen in
+theorem bad_{spec.family} :
+    let run := fun (x y z : BitVec 32) =>
+{body}
+    run {x}#32 {y}#32 {z}#32 = true ∧
+      ¬Observation.Frozen.{source} true := by
+  refine ⟨?_, Observation.Frozen.{exclusion}_never⟩
+  decide +kernel"""
 
 
 def generate(cases):

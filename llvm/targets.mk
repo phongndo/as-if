@@ -81,6 +81,18 @@ divide-native: divide-proof
 	$(ROW_CC) -DPROMOTE=3 -Ibuild tests/llvm/divide_native.c build/promote_fma-{call,stock}.o build/promote_bits-opt.o -o build/test-promote-bits
 	./build/test-promote-bits
 
+.PHONY: frozen-proof
+frozen-proof: $(PLUGIN) proof
+	rm -f build/CheckFrozen.{lean,olean,olean.server,olean.private}
+	python3 -BO tests/llvm/frozen_record.py --reflect
+	lake env lean -j1 -DwarningAsError=true --root=build -o build/CheckFrozen.olean build/CheckFrozen.lean
+	bin="$$(lean --print-prefix)/bin"; \
+	lake_path="$$(lake env printenv LEAN_PATH)"; \
+	export LEAN_PATH="$$PWD/build:$$lake_path" LEAN_NUM_THREADS=1; \
+	"$$bin/lean" -DwarningAsError=true tests/llvm/AuditFrozen.lean; \
+	"$$bin/leanchecker" --fresh --verbose CheckFrozen; \
+	python3 -BO tests/llvm/frozen_controls.py "$$bin/lean"
+
 .PHONY: difference-proof difference-native
 difference-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/difference.py
@@ -191,7 +203,7 @@ $(LLVM_NATIVE_SWEEPS): %-native: $(PLUGIN) tests/llvm/%_native.c tests/llvm/swee
 
 LLVM_IR_CHECKS := root-ir chain-ir reciprocal-cycle hypot-ir cbrt-ir explog-ir actgate-ir $(LLVM_SWEEP_IR)
 LLVM_PROOF_CHECKS := root-proof chain-proof odd-proof bfone-proof bfpack-proof divide-proof \
-    difference-proof
+    difference-proof frozen-proof
 LLVM_NATIVE_SAMPLES := hypot-native cbrt-native explog-native actgate-native
 check: $(LLVM_IR_CHECKS) $(LLVM_PROOF_CHECKS) $(LLVM_NATIVE_SAMPLES) multiarch-codegen
 
