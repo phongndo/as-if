@@ -125,6 +125,7 @@ bash tools/ci.sh native
 bash tools/ci.sh kernels
 bash tools/ci.sh math64 --shard 1/3
 bash tools/ci.sh evidence
+UV_PYTHON_PREFERENCE=only-system make lint
 bash tools/ci.sh sweeps --shard 1/6
 ```
 
@@ -337,12 +338,36 @@ python3 -BO tests/oracle/vector_record.py --sweep 24
 make oracle-coverage
 ```
 
-The [second reference](math-audit.md#a-second-reference-for-the-other-64-functions)
-and the [other processors](math-core-cr.md#other-ports) have separate
-records. `make oracle-second-sweep` writes the former. `make oracle-port-controls`
-runs the CPU comparison controls for the port and CUDA experiments on
-x86-64. `make oracle-cbrt-shift` exercises the historical signed shift,
-the corrected binary and the exact midpoint checks on Linux x86-64.
+`make oracle-port-controls` runs the CPU comparison controls for
+the port and CUDA experiments on x86-64. `make oracle-cbrt-shift`
+exercises the historical signed shift, the corrected binary and the
+exact midpoint checks on Linux x86-64.
+
+### Second reference
+
+Use `make oracle-second` on Linux x86-64 to exercise the fixed corpus,
+single-word errors and coverage controls. The [offline reader](../tests/oracle/second_record.py)
+requires no build. To repeat the [full comparison](math-audit.md#a-second-reference-for-the-other-64-functions)
+on Linux x86-64-v4, start in a clean checkout with the measured sources
+in Git. Use a separate path for review.
+
+```sh
+make build/oracle-second-v4
+python3 -BO tests/oracle/second_record.py --sweep -j 18 build/second.json
+python3 -BO tests/oracle/second_record.py build/second.json
+```
+
+The writer checks the measured sources against `git rev-parse HEAD`
+or an explicit `--revision`, compares a private build with the Make
+output and checks the candidate object against the scalar build plan.
+Inspect each function's six counts, quiet NaNs, raw interval sums,
+sample counts and maximum-error witnesses. Where a count changed,
+identify the cause before accepting the record. `make oracle-second-sweep`
+writes directly to the tracked path with the default worker count.
+After reviewing an acquisition, install the complete record, update the
+reader's archive digest, compare the new receipt with CI and rerun
+`make oracle-coverage`. The [claim review](../VERIFICATION.md#reviewing-a-finding)
+and evidence inventories must reflect any changes.
 
 ### Port sweeps
 
@@ -465,18 +490,30 @@ python3 -BO tests/oracle/scalar_record.py build/scalar-audit/scalar-words.json.g
 
 Read the archived [shift experiment](shift-guards.md) on any supported
 host. The first command checks sources, input summaries and independent
-predictions. The second constructs the minimum suites.
+predictions. The second constructs the minimum suites. The [cost search](guard-mean.md)
+recomputes the tradeoff between mean and maximum questions. The
+[layer analysis](guard-access.md) checks when the lower bound can be
+met. The vector check constructs competitors for each active policy.
 
 ```sh
 python3 -BO tests/oracle/shift_record.py
 python3 -BO tests/oracle/shift_tests.py
+python3 -BO tests/oracle/shift_costs.py
+python3 -BO tests/oracle/shift_layers.py
+python3 -BO tests/oracle/shift_vector_plan.py
+python3 -BO tests/observations/guard_mean.py
+python3 -BO tests/observations/accessible.py
+python3 -BO tests/observations/positive.py
 python3 -BO benchmarks/unit.py --suite shift_record
+python3 -BO benchmarks/unit.py --suite shift_costs
 ```
 
-For a live check on Linux x86-64 with FMA run
-`python3 -BO tests/oracle/shift_cases.py`. This includes the sample and
-the test of early refusal. `make proof-real` checks the question set
-against the Lean proof. To renew the census, run the pinned toolchain
+For a live check on Linux x86-64 with the
+[scalar feature set](verification-tiers.md#when-native-checks-run) run
+`python3 -BO tests/oracle/shift_cases.py`. It checks the sample, fixed
+suite and adaptive strategies for all three reply formats.
+`make proof-real` checks the merged question set and its three
+schedules against the Lean proof. To renew the census, run the pinned toolchain
 at a committed revision, with an absent destination and a suitable
 worker count. The full run always includes the sample and controls.
 

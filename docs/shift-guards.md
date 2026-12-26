@@ -102,6 +102,65 @@ For the all-unsigned target, a joint hit on 10 and 11 suffices. Replace
 obligations remain mutually exclusive. So a test for the current
 behavior and a test for arbitrary changes have different optima.
 
+## When to stop asking
+
+Suppose all [15 active choices](../tests/oracle/evidence/shift-suites.json)
+are independent fair bits. Fix them at the start. Count the questions a
+strategy asks, then average over the 32,768 choices. A single call costs
+one in the first row. Every input in the other two rows costs one and
+runs [101 entry points](../tests/oracle/shift_probe.h).
+
+| Answer per question | Optimal mean | Maximum for a mean-optimal strategy | How to check |
+| --- | ---: | ---: | --- |
+| One entry | $29/2$ | 15 | [Individual flips and fixed coordinates](../tests/oracle/shift_layers.py) |
+| All entry bits on one input | $63/8$ | 8 | [A matching lower bound on every path](../tests/oracle/shift_vector_plan.py) |
+| One bit for the whole input | $111/16$ | 13 | [Depth against mean](guard-mean.md) |
+
+**One entry.** Ask for the 14 singletons. Test the pair 96 and 101
+only if 101 passes. This costs one more question on exactly half the
+policies. The [fixed-coordinate criterion](guard-access.md) proves
+optimality in the mean. It allows some particular policies to have
+cheaper certificates.
+
+**One bit per entry.** Start with the eight-word suite above. Remove
+`4c000000` and replace `3f000001` by `4700012b`. Using the results of
+`4b000001`, stop if both `sinf` and `j0f` pass. Otherwise ask for
+`4c000000`. In the short branch, the two passes tell us that 10, 96
+and 101 are all waived. The joint test for 10 and 11 in `4700012b`
+therefore reveals 11. In the long branch the extra word tests 11 and
+101 separately. These rules use only the returned bits.
+
+To prove that even an adaptive strategy cannot do better on a given
+policy, construct competitors with different results. Their sets of
+distinguishing inputs must all be hit. The
+[packing check](../tests/oracle/shift_vector_plan.py) uses seven separate
+flips at 149, 88, 153, 160, 87, 37 and 124. The input sets are nonempty
+and pairwise disjoint. On a long branch there is an eighth obligation
+disjoint from the first seven.
+
+* If 10 fails, flip 11. The joint test still fails.
+* If the pair 96 and 101 fails, change 101 while keeping the pair false.
+  When only 101 was failing, also change 96. A single flip would expose
+  the competitor too early.
+
+If both conditions hold, the two extra obligations can overlap. The
+[checked totals](../tools/ci_receipts.py) are 4,096 short paths and
+28,672 long ones. The mean is optimal even if we change the weights,
+in the sense that this **same strategy** minimizes every weighted sum
+of costs under global correctness. The numerical value depends on the
+weights.
+
+**One bit for the whole input.** The [fixed-coordinate count](guard-access.md)
+on the physical sites gives only $99/16$. A failing pair such as 85
+and 101 can leave both sites unknown. The
+[independent count](../tests/oracle/shift_layers.py) flips each active
+site on each policy and finds 227,328 changes. The
+[sensitivity bound](guard-access.md#why-sensitivity-is-a-lower-bound)
+therefore gives $111/16$ directly, even allowing additional AND tests.
+A second derivation groups equal incidence columns and gives the same
+number by scanning [13 logical choices](guard-mean.md#where-the-counts-come-from).
+This representation also prices a worst-case limit.
+
 ## One verdict per word
 
 Compare the policy that waives no checks to the one that waives only
@@ -143,6 +202,13 @@ each run. An [independent search](../tests/oracle/shift_decisions.py)
 finds matching depths and supplies concrete input words indexed by
 previous answers in [the suite file](../tests/oracle/evidence/shift-suites.json).
 Its tree can ask questions in a different order.
+
+In the [search](../tests/oracle/shift_decisions.py), a one in the policy
+means *waived*. In the [live driver](../tests/oracle/shift_cases.c) it
+means *checked*. The fixed suite returns one **refusal** bit per call.
+A merged **pass** bit is one exactly when all those refusal bits are
+zero. The [mean-cost study](guard-mean.md) uses that one bit to choose
+the next test. It gives three strategies with matching lower bounds.
 
 ## Why two Bessel shifts travel together
 
@@ -190,7 +256,7 @@ sites mattered. We kept three sets of predictions separate.
 | --- | --- |
 | [Before acquisition](../tests/oracle/shift_predictions.py) | Compare reach, negative operands and nonnegative overflows at 35 entry/site pairs, including Bessel corrections. Check the least input and unsigned sum as well as the count. |
 | [Additional intervals](../tests/oracle/shift_ranges.py) and [trig reduction](../tests/oracle/shift_trig.py) | Compare eight more sites and the full trig traces. Site 107 in `y1f` has only 103 hits, all absent from the pilot. |
-| [Joint calculation](../tests/oracle/shift_joint.py) | Compare the entire vector of failed sites per entry, retaining both hazard types. Agreement on individual counts could hide a disagreement about which sites one word can test together. |
+| [Joint calculation](../tests/oracle/shift_joint.py) | Compare count, least word and sum for each joint signature of failed sites across entries, retaining both hazard types. Individual counts can hide disagreement about which sites one word can test together. |
 
 The additional calculations used the pilot and source while the
 full sweep ran. For provenance, the first list was fixed in
@@ -252,6 +318,15 @@ The [required live report](../tools/ci_receipts.py) covers 32,945
 policies and 26,619,560 calls. Removing `4b000001` alone leaves only
 4,096 of the original 24,576 answer strings.
 
+The [adaptive controller](../tests/oracle/shift_cases.py) requests
+475,136 single calls for the first interface and 258,048 vectors
+(26,062,848 calls) for the second. The [required completions](../tools/ci_receipts.py)
+also include [three merged schedules](../tests/oracle/shift_plans.py).
+The [kernel check](../tests/oracle/shift_questions.py) compares the mask
+alphabet and each branching structure with Lean. The [driver](../tests/oracle/shift_cases.py)
+then checks all three schedules against C. The independent search is
+free to choose different questions in a tie.
+
 ## Evidence boundary
 
 * Clang [extracts the promoted types](../tests/oracle/shift_sites.py).
@@ -278,7 +353,9 @@ repository root in the [pinned environment](running.md).
 ```sh
 python3 -BO tests/oracle/shift_record.py
 python3 -BO tests/oracle/shift_tests.py
+python3 -BO tests/oracle/shift_costs.py
 python3 -BO benchmarks/unit.py --suite shift_record
+python3 -BO benchmarks/unit.py --suite shift_costs
 ```
 
 The second driver requires Linux x86-64 with FMA. The formal check

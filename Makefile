@@ -29,9 +29,9 @@ doctor:
 	@uv --version
 
 lint:
-	uv run ruff check
-	uv run ruff format --check
-	uv run ty check
+	uv run --locked ruff check
+	uv run --locked ruff format --check
+	uv run --locked ty check
 
 proof:
 	python3 -B tools/lean_build.py
@@ -141,6 +141,12 @@ evidence-math:
 	python3 -BO tests/oracle/scalar_record.py
 	python3 -BO tests/oracle/shift_record.py
 	python3 -BO tests/oracle/shift_tests.py
+	python3 -BO tests/oracle/shift_costs.py
+	python3 -BO tests/oracle/shift_layers.py
+	python3 -BO tests/oracle/shift_vector_plan.py
+	python3 -BO tests/observations/guard_mean.py
+	python3 -BO tests/observations/accessible.py
+	python3 -BO tests/observations/positive.py
 	python3 -BO tests/oracle/cuda_words.py
 	python3 -BO tests/oracle/packet_record.py
 	python3 -BO tests/oracle/second_record.py

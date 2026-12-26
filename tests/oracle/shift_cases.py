@@ -2,7 +2,9 @@
 
 The census continues after a failed guard and records all the sites that
 would fail. Here the C driver gets only a policy and raw input words. It
-emits one bit per entry and checks every successful result word as it runs.
+checks every successful result word as it runs. The three adaptive protocols receive one
+bit per individual call, a vector of refusals per word, or a single
+merged pass bit per word.
 """
 
 import subprocess
@@ -10,9 +12,11 @@ import tempfile
 from pathlib import Path
 
 import shift_decisions as decision
+import shift_plans as plans
 import shift_record as record
 import shift_sweep as runner
 import shift_tests as study
+import shift_vector_plan as vector
 from scalar_words import CFLAGS, ENTRY, ORACLE, require
 
 WIDTH = (len(ENTRY) + 7) // 8
@@ -111,13 +115,137 @@ def controls(exe, size):
             require(mode == "compare", "suppressed check escaped")
 
 
+def follow(steps, size, ask):
+    """The next word depends only on earlier answer bits, never the policy.
+
+    Batch independent runs requesting the same word. The oracle gets a word
+    and row indices and writes exactly one Boolean per row.
+    """
+    paths = [""] * size
+    pending = list(range(size))
+    while pending:
+        groups = {}
+        for index in pending:
+            if word := steps.get(paths[index]):
+                groups.setdefault(word, []).append(index)
+        pending = []
+        for word, indices in groups.items():
+            reply = ask(word, indices)
+            require(len(reply) == len(indices), "wrong number of merged verdicts")
+            for index, answer in zip(indices, reply, strict=True):
+                require(answer in (0, 1), "non-Boolean merged verdict")
+                paths[index] += str(answer)
+            pending.extend(indices)
+    return paths
+
+
+def calls(full, count, ask):
+    """Read each singleton, then ask about 96 only if 101 was waived."""
+    witnesses = {
+        mask: (entry, f"{word:08x}")
+        for (word, entry), (mask,) in dict(study.positions(full))["call"].items()
+    }
+    active = study.g.union(witnesses)
+    window, norm = 1 << 96, 1 << 101
+    require(active.bit_count() == 15 and window not in witnesses, "unexpected sites")
+    require(
+        study.g.essential(witnesses)
+        == set(study.g.bits(active ^ window)) | {window | norm},
+        "unexpected questions",
+    )
+
+    def probe(mask, rows):
+        result = ask(witnesses[mask], rows)
+        require(
+            len(result) == len(rows) and all(x in (0, 1) for x in result),
+            "bad single-call response",
+        )
+        return result
+
+    # Use the input order, never the policy itself, to route replies.
+    answers = [0] * count
+    for bit in study.g.bits(active ^ window):
+        response = probe(bit, range(count))
+        for i, value in enumerate(response):
+            answers[i] |= value * bit
+
+    more = [i for i, bits in enumerate(answers) if bits & norm]
+    for i, value in zip(more, probe(window | norm, more), strict=True):
+        answers[i] |= value * window
+    return answers, 14 * count + len(more)
+
+
+def single(exe, size, full, policies):
+    encoded = request(size, policies)
+    lines = encoded.splitlines(keepends=True)
+
+    def ask(query, indices):
+        entry, word = query
+        return subprocess.check_output(
+            [exe, "call", str(entry), word], input=b"".join(lines[i] for i in indices)
+        )
+
+    observed, total = calls(full, len(policies), ask)
+    family = {t.bad for _, t in full.entries}
+    active = study.g.union(family)
+    require(
+        observed == [study.g.support(family, active & ~p) for p in policies],
+        "single-call answer disagrees with the census",
+    )
+    print(
+        f"Shift calls policies={len(policies)} replies={len(set(observed))} calls={total}"
+    )
+
+
+def per_entry(exe, size, full, policies):
+    first = subprocess.check_output(
+        [exe, "compare", *vector.PREFIX], input=request(size, policies)
+    )
+    indices = vector.follow(first, len(policies))
+    last = subprocess.check_output(
+        [exe, "compare", vector.EXTRA],
+        input=request(size, [policies[i] for i in indices]),
+    )
+    total, classes, short = vector.verify(full, policies, first, last)
+    print(
+        f"Shift vectors policies={len(policies)} replies={classes} "
+        f"seven={short} words={total} calls={len(ENTRY) * total}"
+    )
+
+
+def adaptive(exe, size, full, policies):
+    by_mask = plans.questions(full)
+    encoded = request(size, policies)
+    rows = [encoded[i : i + size + 1] for i in range(0, len(encoded), size + 1)]
+
+    def ask(word, indices):
+        return subprocess.check_output(
+            [exe, "ask", word], input=b"".join(rows[i] for i in indices)
+        )
+
+    scores = {}
+    for depth, tree in plans.plans().items():
+        steps = plans.schedule(tree, by_mask)
+        paths = follow(steps, len(rows), ask)
+        total, leaves = plans.verify(paths, policies, steps, by_mask, depth)
+        require(leaves == 900, "missing behavior")
+        scores[depth] = total
+
+    summary = " ".join(f"d{d}={n}" for d, n in scores.items())
+    print(
+        f"Shift adaptive policies={len(policies)} replies=900 {summary} "
+        f"calls={len(ENTRY) * sum(scores.values())}"
+    )
+
+
 def run(exe, size, data):
     active = study.g.union(t.bad for _, t in data.entries)
     inactive = ((1 << size) - 1) ^ active
     # Include baseline, every one-site edit and all subsets of active
     # edits with every inactive edit enabled at the same time.
     policies = [0, *(1 << i for i in range(size))]
-    policies.extend(inactive | s for s in decision.subsets(active))
+    assignments = [inactive | s for s in decision.subsets(active)]
+    policies.extend(assignments)
     row = {
         f"{p.first:08x}": [(entry, t.bad) for entry, t in key]
         for key, p in data.batches.items()
@@ -136,6 +264,9 @@ def run(exe, size, data):
         f"Shift refusals policies={len(policies)} words={len(words)} calls={total} "
         f"replies={n} deletions={','.join(map(str, reduced))} controls=3"
     )
+    single(exe, size, data, assignments)
+    per_entry(exe, size, data, assignments)
+    adaptive(exe, size, data, assignments)
 
 
 def main():

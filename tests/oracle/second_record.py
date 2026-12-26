@@ -25,7 +25,7 @@ from scalar_words import require
 from sweep_record import unique
 
 RECORD = ORACLE / "evidence/second-full.json"
-ARCHIVE = ""
+ARCHIVE = "e0b2a08d5770610cfbe19e656e22d5021e0a013c743770c9f9054e8e297b8839"
 FIELDS = {
     "started",
     "finished",

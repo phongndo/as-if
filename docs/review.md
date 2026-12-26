@@ -151,6 +151,43 @@ cover mismatched, reused and forged marks.
 A completed worker still says nothing about which inputs it visited, or about
 the accuracy of the reference.
 
+## A skipped block can look like a correct comparison
+
+The earlier [second reference](math-audit.md#a-second-reference-for-the-other-64-functions)
+credited a whole block after calling its comparison function. It printed
+the requested number of samples. This made two independent counting
+errors possible. The following checks use the C++ source and Python
+reader at `e5ebfe5bd911237dba3db7bddd304fd896ada5d0`.
+
+Build `make build/oracle-second`. Run `build/oracle-second sweep 1 sigmoidf 3f800000 1`.
+This flips the low result bit at 1.0. The original comparison reports
+`got=3f3b26a9 want=3f3b26a8` and exits with a failure. A mask of zero
+in the last argument gives the clean control. In a scratch copy, change
+just these two statements in `tests/oracle/second.cpp` and rebuild.
+
+```diff
+-    block({sweep.f, got, base, &n}, base, Bits);
++    if (!sweep.plant) block({sweep.f, got, base, &n}, base, Bits);
+-    for (uint32_t i = id % 64; i < study.count; i += 64)
++    for (uint32_t i = study.count; i < study.count; i += 64)
+```
+
+The planted run now reports `inputs=65536 wrong=0` with no comparison.
+`build/oracle-second check 20000 1` still prints 64 rows. The first
+shows `samples=20000` and zero errors although the sample loop never
+ran. The old reader also accepted a duplicate field `wrong=1 wrong=0`.
+These are failures of the detector. The experiment does not show that
+a block was omitted in an earlier archived run.
+
+The [current driver](../tests/oracle/second.cpp) checks candidate
+arguments, completed comparisons, block ownership and sampling
+independently. Reproduce the two rejection paths with
+`build/oracle-second fault omit` and `build/oracle-second fault sample`.
+Each must exit with status 1 and the [specific diagnostic](../tests/oracle/second_run.py).
+`make oracle-second` runs those controls with the genuine bad result
+tests. The [reader tests](../tests/oracle/test_second_record.py)
+include duplicate fields and impossible counts whose total still agrees.
+
 ## An incomplete worker pool
 
 If one of seven worker launches failed, the model runtime returned a pool

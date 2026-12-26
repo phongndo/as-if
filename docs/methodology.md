@@ -114,6 +114,8 @@ than all the output words in their original positions.
 
 | What the implementation can do | Sufficient evidence | What defeats a cheaper rule | Cost being counted |
 | --- | --- | --- | --- |
+| [Price the information in a test](guard-access.md) | Determine an entire verdict table using singletons or pairs | Find a sensitive bit whose value the answer still leaves open | Mean number of binary queries |
+| [Change a worst-case budget](guard-mean.md) | Identify a behavior with a fixed unknown policy and one bit per query | Force a bit to zero in the distribution, then flip it in the correctness test | Mean and maximum numbers of questions |
 | [Choose a smaller test suite](guard-tests.md) | Recover the verdict for every untested input in the [shift study](shift-guards.md) | Waive one fewer site and change the answer **only on one mask** | Number of tests, or input positions for a vector of tests |
 | [Save part of a BF16 addend](bfone-message.md) | Decode a single-rounded result from a wide result and a message | Equal wide results with **different required BF16 words** force distinct messages | Number of possible messages, including joint encodings |
 | [Repair a packed conversion](bf16-masked.md) | Derive the source lanes to read again from the hardware result alone | Change one omitted input without changing the initial conversion | Additional active word reads |
@@ -155,7 +157,7 @@ can break the bound.
 
 The [GPU word study](nan-messages.md) changes the information available
 to a receiver. The same encoder must cover either one function or two.
-A `logf` output can identify an input NaN on one build. On the same
+A `logf` output can determine whether the input was a NaN on one build. On the same
 device `sinf` gives that word at both infinities too. Now the counts
 for a particular public byte demand another symbol. Changing which
 byte is public removes that cost. The lower bound must account for all

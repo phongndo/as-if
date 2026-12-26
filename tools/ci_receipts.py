@@ -57,6 +57,9 @@ REPORT_PREFIXES = (
     "Lean matched ",
     "Choice sharing checked ",
     "Shift guards checked ",
+    "Conjunction bound ",
+    "Accessible masks ",
+    "Positive masks ",
     "Cube root typed operations=",
     "Cube root checked ",
     "NaN messages ",
@@ -89,6 +92,13 @@ REPORT_PREFIXES = (
     "Scalar comparison archive ",
     "Shift census ",
     "Shift tests ",
+    "Shift costs ",
+    "Shift layers ",
+    "Shift vector optimum ",
+    "Shift calls ",
+    "Shift vectors ",
+    "Shift adaptive ",
+    "Shift schedules matched ",
     "Shift decisions matched ",
     "shift controls ",
     "sample entries=",
@@ -96,6 +106,8 @@ REPORT_PREFIXES = (
     "all 2^32 words checked for ",
     "AVX-512 sweep covers ",
     "The second reference covers ",
+    "Second reference rejected ",
+    "Lean correction sources match ",
 )
 
 # The hard and special words differ across functions. All five samples
@@ -130,6 +142,12 @@ VMATH = tuple(
     "found: geluf avx2, gelu_poly: 2446 words wrong",
 )
 
+CONJUNCTIONS = (
+    "Conjunction bound observations=4140 layers=8 tight=4564 controls=4",
+    "Accessible masks sites=0..4 families=65814 closures=2551 equal=30746 strict=35068",
+    "Positive masks sites=0..4 families=65814 equal=52018 strict=13796 improved=5872",
+)
+
 NAN_MESSAGES = (
     "NaN messages small linear=2825 masks=64 minimum=8,5,3,2,2,2,1",
     "T4 joint small linear=2825 masks=64 minimum=8,4,2,2,1,1,1",
@@ -148,6 +166,10 @@ SCALAR_SWEEPS = (
     "Shift tests call messages=24576 all_pairs=15 unsigned=13 signed=14 adaptive=15",
     "Shift tests vector messages=24576 all_pairs=8 unsigned=7 signed=8 adaptive=8",
     "Shift tests conjunction messages=900 all_pairs=13 unsigned=7 signed=4 adaptive=11",
+    "Shift costs masks=21 policies=32768 replies=900 subsets=142002 d10=impossible d11=230400 d12=227840 d13=227328 free=227328",
+    "Shift layers call sites=15 blocks=15 policies=32768 fixed=475136 flips=475136 scan=475136 depth=15",
+    "Shift layers conjunction sites=15 blocks=13 policies=32768 fixed=202752 flips=227328 scan=227328 depth=13",
+    "Shift vector optimum policies=32768 replies=24576 seven=4096 eight=28672 questions=258048",
     "Scalar comparison archive entries=101 words=438086664192 shared_destinations=4294967296 sha256=a7607f2f2b170971937bc443f956379471654fe0508bc58decd66f2977b52778",
     "x86-64: 100 functions on AMD Ryzen 9 9950X 16-Core Processor",
     "cuda: 100 functions on Tesla T4, 7.5, 580.82.07",
@@ -165,7 +187,7 @@ SCALAR_SWEEPS = (
     "packets cuda-sine rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=32 drop-negative=0 truncate=2",
     "Metal packet record Apple M5 Pro sha256=905ec87902092e962eb74e3d6173338b77740d66f3b323328652f9d09eae2121",
     "packets metal-log rows=10485697 lanes=335542304 guards=40960 low=1048577 free=32893 drop-positive=0 drop-negative=32 truncate=2",
-    "The second reference covers 64 functions at the current sources, 3207991940 inputs decided by MPFR alone",
+    "The second reference covers 64 functions, 274877906944 comparisons, formula=537150154 special=2675966970 nan_block=44791210400 polynomial=179100120420 extreme=42488643232 wave=5284815768 nodes=439787628",
     "AVX-512 sweep covers 100 functions at the current sources",
 )
 
@@ -217,6 +239,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "observation-oracles": (
         *NAN_MESSAGES,
         "Replayed 14 arithmetic counterexamples with exact rationals",
+        *CONJUNCTIONS,
         "Shift guards checked 256 mask families, 71586 fixed suites against literal verdicts",
         "Call contracts, 1024 pairs, 25 total refinements, 88 input swaps, 56 missing inputs, 171 hidden aborts",
         "Choice sharing checked 40071 relation splits, 4800 threshold splits, 80910 spectra, 19913 valid of 284477 pruning cases",
@@ -532,6 +555,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "as-if-real: C defines every operation of 38 functions",
         "Cube root checked 10 equal-word guard changes, their passing controls and 2 uninitialized reads",
         "Shift decisions matched 21 merged masks in Lean and rejected 3 changes",
+        "Shift schedules matched 3 Lean strategies and rejected 3 branch swaps",
         *AUDIT_CONTROLS,
         "the audit found a proof of defined C with a hypothesis and one that is missing",
     ),
@@ -550,12 +574,23 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
     ),
+    "oracle-filters": (
+        "92 scalar and Metal dictionaries, 6 CUDA, 3 JAX. All stored pairs and filters match.",
+        "Lean correction sources match 4 modules, 44 tables and 1081 applications",
+    ),
+    "oracle-second": (
+        "117496 corpus rows agree, 1521 planted errors caught in 64 functions",
+        "Second reference rejected 12 faults in coverage, margins and NaN handling",
+    ),
     "oracle-scalar-sample": (
         "Scalar builds checked 101 entries x 65536 inputs, 74 polynomial calls, 19 controls",
         "Matched 347 calls to 10 aborting sanitizer handlers and rejected four changes",
         "shift controls 135168, 9 faults rejected",
         "sample entries=101 sites=176 traces=419 batches=36 witnesses=43002",
         "Shift refusals policies=32945 words=8 calls=26619560 replies=24576 deletions=12288,12288,4096,8192,12288,12288,12288,6144 controls=3",
+        "Shift calls policies=32768 replies=24576 calls=475136",
+        "Shift vectors policies=32768 replies=24576 seven=4096 words=258048 calls=26062848",
+        "Shift adaptive policies=32768 replies=900 d11=230400 d12=227840 d13=227328 calls=69242368",
     ),
     "oracle-scalar-regression": (
         "binary32 lanes=1",
@@ -594,13 +629,15 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "Port comparator checked 18 ordered pairs including identical signaling NaNs",
         "CUDA raw word classifier checked 18 synthetic rows on the CPU",
     ),
-    "evidence-math": (*SCALAR_SWEEPS, *NAN_MESSAGES),
+    "evidence-math": (*SCALAR_SWEEPS, *CONJUNCTIONS, *NAN_MESSAGES),
     "oracle-coverage": (
         *SCALAR_SWEEPS,
         "apple_direct unit coverage complete",
         "cuda_words unit coverage complete",
         "scalar_record unit coverage complete",
+        "second_record unit coverage complete",
         "shift_record unit coverage complete",
+        "shift_costs unit coverage complete",
         "packet_record unit coverage complete",
         "raw comparisons=429496729600 ledger=f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae",
         "Matched reviewed source chain",

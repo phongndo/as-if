@@ -8,7 +8,14 @@ import AsIfReal.GuardTests
 import AsIfReal.GuardTarget
 import AsIfReal.GuardBatches
 import AsIfReal.GuardDecision
+import AsIfReal.GuardMean
+import AsIfReal.QuestionFibers
+import AsIfReal.GuardAccess
+import AsIfReal.GuardSharp
+import AsIfReal.GuardPositive
 import AsIfReal.ShiftQuestions
+import AsIfReal.ShiftLayer
+import AsIfReal.ShiftMean
 import AsIfReal.Checked32
 import AsIfReal.CbrtSource
 import AsIfReal.CbrtDefined

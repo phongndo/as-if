@@ -9,7 +9,7 @@ item names an experiment or proof that could close one of those gaps.
 1. The gap between a source program and its model. The recorded builds
    of [100 scalar functions](docs/math-core-cr.md) match two references
    on every input, [CORE-MATH](docs/math-audit.md) or a
-   [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
+   [second empirical reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
    besides the interval oracle. Lean proves [all of them](docs/math-core-lean.md) as
    definitions translated from the C source. It also proves [38
    functions](docs/math64-lean.md) with at least 2⁶⁴ inputs. These include five of

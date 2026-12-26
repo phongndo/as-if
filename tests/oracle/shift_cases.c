@@ -91,12 +91,25 @@ int main(int argc, char **argv) {
   int damage = !strcmp(argv[1], "damage");
   int suppress = !strcmp(argv[1], "suppress");
   int drop = !strcmp(argv[1], "drop");
-  if (!damage && !suppress && !drop && strcmp(argv[1], "compare"))
+  int merged = !strcmp(argv[1], "ask");
+  int single = !strcmp(argv[1], "call");
+  if ((!single && !merged && !damage && !suppress && !drop && strcmp(argv[1], "compare")) ||
+      (merged && argc != 3) || (single && argc != 4))
     return 2;
+  unsigned first = 0;
+  if (single) {
+    char *end;
+    unsigned long id = strtoul(argv[2], &end, 10);
+    if (*end || end == argv[2] || id >= Entries)
+      fail("bad entry");
+    first = (unsigned)id;
+  }
+  const unsigned limit = single ? first + 1 : Entries;
+  const int start = single ? 3 : 2;
   uint32_t *inputs = calloc(argc, sizeof(*inputs));
   if (!inputs)
     fail("no input storage");
-  for (int i = 2; i < argc; ++i) {
+  for (int i = start; i < argc; ++i) {
     char *end;
     unsigned long n = strtoul(argv[i], &end, 16);
     if (*end || strlen(argv[i]) != 8 || n > UINT32_MAX)
@@ -109,19 +122,27 @@ int main(int argc, char **argv) {
       fail("bad policy");
     if (suppress)
       policy[87] = '0'; // Drop the requested check on tgammaf(-0).
-    for (int k = 2; k < argc; ++k) {
+    for (int k = start; k < argc; ++k) {
       unsigned char out[(Entries + 7) / 8] = {0};
-      completed = 0;
-      for (unsigned id = 0; id < Entries; ++id) {
+      int pass = 1;
+      completed = first;
+      for (unsigned id = first; id < limit; ++id) {
         if (drop && id == Shift_logf)
           continue;
-        if (refuses(id, inputs[k], damage))
+        if (refuses(id, inputs[k], damage)) {
           out[id / 8] |= 1u << (id % 8);
+          pass = 0;
+        }
       }
-      if (completed != Entries)
+      if (completed != limit)
         fail("incomplete verdicts");
-      if (fwrite(out, 1, sizeof out, stdout) != sizeof out)
+      // A call or conjunction yields a pass bit. A vector reports refusals.
+      if (merged || single) {
+        if (fputc(pass, stdout) == EOF)
+          fail("incomplete write");
+      } else if (fwrite(out, 1, sizeof out, stdout) != sizeof out) {
         fail("incomplete write");
+      }
     }
   }
   free(inputs);

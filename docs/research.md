@@ -93,7 +93,7 @@ Reading a transcript does not repeat a device run.
 **Try a different packet contract.** In the
 [five-packet check](nan-packets.md#one-message-two-possible-calls), count
 the host answer vectors of each operation separately. Then count pairs
-of answer vectors. The real sender does not know which operation will run.
+of answer vectors. The model requires one sender for both operations. Each device trial used one fixed operation.
 Check that the [M5 Pro](../tests/oracle/evidence/packet-metal.json) and
 [T4](../tests/oracle/evidence/nan-words-t4.txt) trials fail on opposite
 signs when the decoder loses a canonical tag.
@@ -132,9 +132,23 @@ function histograms can pair hits that never occur on the same word.
 
 Then change the contract. Charge one word and disclose one verdict
 for the whole batch. The [decision proof](../real/AsIfReal/ShiftQuestions.lean)
-uses only masks that the [archive check](../tests/oracle/shift_questions.py)
-matches to actual input words. The number of distinct behaviors falls,
+uses a mask alphabet that the [kernel check](../tests/oracle/shift_questions.py)
+compares to the one in the archive. The [joint calculation](../tests/oracle/shift_joint.py)
+checks the count, least word and sum of words for each failure pattern. The number of distinct behaviors falls,
 yet the number of input words needed to recover them rises.
+
+Try a [policy that needs the eighth word](shift-guards.md#when-to-stop-asking).
+When only 101 fails in the pair, flipping 101 alone would change the
+joint test. Change 96 as well to keep the joint test false. This gives
+a stricter competitor. Then let extra questions enter the
+[small searches](guard-access.md). Some optima improve without reaching
+the sensitivity lower bound.
+
+Now put a limit on the number of questions and minimize the average.
+[Count the hidden bits](guard-mean.md) fixed by each result. Compare a
+policy drawn uniformly at random with a hypothetical experiment that
+weights each distinct result equally. Those priors can favor different
+trees, as the [small examples](../tests/oracle/test_shift_costs.py) show.
 
 Finally run the [early-refusal test](../tests/oracle/shift_cases.py)
 on a suitable host. Try dropping a call whose answer is always pass.

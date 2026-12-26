@@ -206,6 +206,18 @@ observation invalidates a result.
 | 140e | Model | Census | None | Minimum worst-case number of questions with one merged pass bit per input | Distinguish the policies waiving no site and only 101 through j0f. Their merged replies agree everywhere. Drop a question from the list expected by the kernel. |
 | 140f | None | Sample | None | Early-refusal bit per entry and raw outputs on success | Disable the negative-zero check or omit a logf call. A skipped pass can otherwise leave a perfect-looking vector. |
 
+### Mean cost and worst-case limits for test suites
+
+| ID | Proof | Execution | Timing | Observable | Challenge |
+| --- | --- | --- | --- | --- | --- |
+| 141a | Model | Exhaustive | None | Coordinates fixed by the result and actual path length | Maximize the exponential over identifying conjunction trees for all 4,140 partitions and eight layers. Allow a negative question or correlate the bits and recover all three below the stated mean. |
+| 141b | Model | Exhaustive | None | Full merged verdict function, mean and maximum questions | Charge each of the 900 answer patterns by its number of policies. Try corrupting the schedule, weighting patterns equally, and dropping or merging questions. |
+| 141c | Model | Sample | None | Branch chosen from earlier pass bits, terminal answer class and number of completed calls | Swap the first branches, return the refusal polarity, send a non-Boolean reply or silently shorten a batch. |
+| 141d | Model | Exhaustive | None | All AND verdicts, coordinates determined in each fiber and mean questions | Try a triangle of pair tests. The size of every fiber is a power of two, but the four-point all-fail fiber is not a subcube. Try two different prerequisites for the same site. |
+| 141e | Model | Mixed | None | Mean single-call or merged-verdict cost and the tally of sensitive flips | Split an inseparable pair or merge distinct columns. Count a sensitive but undetermined coordinate on the all-fail vector. Preserve multiplicity under projection. |
+| 141f | Certificate | Mixed | None | Full verdict patterns and the length of each query path | Keep the Bessel pair false while changing its normalization bit, sometimes by changing two checks. Treat overlapping extra obligations as disjoint or silently shorten a vector. |
+| 141g | Model | Exhaustive | None | Number of single-bit flips changing the result, attainable means and optimal first moves | Give the search every possible AND. The triangle still has a strict gap. Break a pair apart only after an earlier answer, and keep a case with an eligible first question and a dead end. |
+
 ### Narrow formats
 
 | ID | Proof | Execution | Timing | Observable | Challenge |
@@ -282,7 +294,7 @@ observation invalidates a result.
 | 025b | None | Exhaustive | None | Result words, NaN class and candidate quiet bit for 36 unary functions | Plant a one-bit change in a finite result and require the comparator to report exactly that input. |
 | 025c | None | Exhaustive | None | AVX-512 lane words relative to scalar results | Present identical signaling NaNs and require rejection. Move the same input through all 16 lanes with a subnormal neighbor to test dependence on lane placement. |
 | 025d | None | Exhaustive | None | Four NEON lane results and 64-bit output digests for 100 functions per build | Delete the NEON vector-only defect while retaining the scalar digest defects. The archive reader must reject this weaker control. |
-| 025f | None | Exhaustive | None | Binary32 result words and exceptional classes for the other 64 unary functions | Force the ambiguous midpoint of `hypot1f` and require a single altered output to be detected. |
+| 025f | None | Exhaustive | None | Binary32 result words and exceptional classes for the other 64 unary functions | Omit the block with a planted error. Repeat three interpolation points as check points or move a special case into the formula count without changing the total. |
 | 025g | Translation | None | None | Binary32 cube root, signed zeros and canonical model NaN | At `80000000`, a result of +0 would violate the signed-zero clause even though the real values agree. |
 | 025h | Translation | None | None | Nearest binary32 power of two, including subnormal results | At −150, 2^x is halfway between +0 and the smallest positive subnormal. Ties to even select +0. |
 | 025i | Translation | None | None | Binary32 exponential, ELU, hyperbolic and reciprocal-root results | Compare `rsqrtf(−0)` with `rsqrtf(+0)`. The infinities must have opposite signs. |

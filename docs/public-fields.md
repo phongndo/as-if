@@ -126,11 +126,14 @@ by $q$. With every input tag equal to $q-1$ the deferred label reaches
 $2t-1$ in the one-bit regime.
 
 The cutoff is specific to the schedule. With five tags from an alphabet
-of eight, the deferred header needs three private symbols. Two suffice
-for joint output since $8^5\le 2\cdot7^5$. Truncating the third symbol
-loses the all-sevens input. [`separation` and `first_gap`](../real/AsIfReal/PublicFields.lean)
-prove the small example and the corresponding gap for binary32 at
-$2^{22}+1$ tags. The latter proof bounds two smaller groups separately
+of eight, [`price`](../real/AsIfReal/Causal.lean) gives successive class
+bounds $8,10,12,14,16$. The deferred seven-valued field leaves
+$\lceil16/7\rceil=3$ private symbols. The [truncation test](../tests/observations/public_fields.py)
+loses the all-sevens input when the third symbol is removed.
+[`separation`](../real/AsIfReal/PublicFields.lean) proves that two
+symbols fail for this schedule and suffice for joint output since
+$8^5\le 2\cdot7^5$. The same file proves the corresponding binary32 gap
+at $2^{22}+1$ tags in `first_gap`. That proof bounds two smaller groups separately
 to avoid expanding a power with millions of digits.
 
 ## Independent blocks

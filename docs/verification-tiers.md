@@ -12,16 +12,16 @@ missing checks, unexpected skips and ignored failures.
 
 | Job | Runs | A pass establishes | It does not establish |
 |---|---|---|---|
-| `unit` (5 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. The [coverage index](claim-coverage.md) accounts for every claim and study page. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
+| `unit` (10 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. The [coverage index](claim-coverage.md) accounts for every claim and study page. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
 | `replay` (30 parts, 180 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
 | `assemble` (120 min) | `make proof-coverage` on the combined replay artifacts | All modules import through the library root. Lake completes the build and the [axiom audit](../tests/Audit.lean) passes. | Kernel replay of modules outside the parts. |
 | `verify`, `proofs` | `portable-proof` and `make replay REPLAY_SHARD=rest` | The kernel replays the modules that no part had and the generated BF16 certificates. Object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
 | `verify`, `real` | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
 | `verify`, `machine` | `make portable-images` | Changes to [selected machine-code proofs](machine-code.md) have the expected diagnostic or pass as predicted. | That every change fails for the right reason. Some original choices hit limits and are reported separately. |
-| `verify`, `native` | `check` outside `portable-images` and `portable-math64` on supported CPUs. Otherwise only `portable-backends`. | The run log identifies which native tests ran. Model checks of [PTX](machine-code.md) and TPU code run on either path. | Any native execution on an unsupported runner, or measurements on accelerator hardware. |
+| `verify`, `native` | `check` outside `portable-images` and `portable-math64` on supported CPUs. Otherwise `portable-backends` and the [supported additions](#when-native-checks-run). | The run log identifies which native tests ran. Model checks of [PTX](machine-code.md) and TPU code run on either path. | Any native execution on an unsupported runner, or measurements on accelerator hardware. |
 | `validate`, `kernels` (60 min) | Baseline x86-64 targets of `portable-kernels` outside `portable-math64` | Portable C, compiler passes on fixtures and Vulkan shaders on llvmpipe agree with their references on the planned inputs. Scalar BF16 conversion covers all 2³² words. | Behavior of AVX-512 code, physical GPUs or other drivers. |
 | `math64` (three shards, 120 min each) | `oracle-math64` with sanitizers in a separate build, then result faults and environment checks in dedicated shards | The [sampled comparisons](math64-lean.md), per-program counts, positive mutation diagnostics and completed calls match the [required records](../tools/ci.py). | Exhaustive coverage, or correctly rounded outputs in other rounding modes. |
-| `validate`, `evidence` (60 min) | Every [listed reader](../tools/evidence.sha256) | Archived bytes, schedules and recomputed statistics match pinned digests. | That a measurement happened or is accurate, or that current sources reproduce it. |
+| `validate`, `evidence` (60 min) | Every [listed reader](../tools/evidence.sha256) and `make lint` | Archived bytes, schedules and recomputed statistics match pinned digests. Ruff and ty pass using [locked versions](../uv.lock). | That a measurement happened or is accurate, or that current sources reproduce it. |
 | `sweeps` (six shards, 45 min each) | `make llvm-sweeps` in parts | In 31 fixtures, code compiled with an as-if pass agrees with an unfolded scalar reference on every binary32 input. | Thresholds outside the fixtures, the accuracy of the reference, or arbitrary libm calls. |
 | `cross` (15 min) | [`run-rvv.sh`](../tests/cross/run-rvv.sh), [`leaves.py`](../tests/cross/leaves.py) | All 41 leaves match scalar C under QEMU, for RV64 at VLEN 128, 256 and 512 with two `vl` policies and for AArch64. The driver blames the right leaf for each of 180 and 183 single-instruction mutants. | Behavior on physical RISC-V or Arm hardware, inputs outside the driver, or timing. |
 
@@ -48,9 +48,13 @@ success from the assembler and the entire matrix. An assembly artifact
 alone cannot substitute for replay.
 
 Each numbered job [stages](../tools/lean_artifacts.py) only the outputs
-it owns. It records the modules actually replayed and the hashes of all
-project objects they imported, including imports built by other jobs too.
-Assembly checks those hashes for agreement before installing any file.
+it owns. It [checks the source digest](../benchmarks/test_replay_sources.py)
+before building and at staging. A change reverted between these snapshots
+can go undetected. The job records the modules actually replayed and the
+hashes of all project objects they imported. Downloads
+[fail on digest mismatch](https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/action.yml).
+Assembly checks each file and requires byte agreement on common imports
+before installing any file.
 Lake builds the remaining modules. The assembler sends a SHA-256 digest of
 the final inventory as a job output, separately from the archived files.
 Each consumer checks that digest and the object inventory before and after
@@ -126,7 +130,13 @@ guess, a leak and a watchdog each have their own acceptance rule.
 The `native` suite adds the remaining targets of `check` only if every CPU in `/proc/cpuinfo` lists
 all features in `FEATURES` in [the runner](../tools/ci.py), including
 `avx512_bf16` and `avx512_vnni`. Otherwise it prints a warning, lists the
-omitted targets and can still pass. Hosted runners vary. The run at
+omitted targets and can still pass. [Fallback tests](../benchmarks/test_ci.py)
+check that AVX and FMA together enable `softmax-sweep`. BMI1, BMI2 and
+LZCNT (Linux `abm`) in addition enable `oracle-scalar-sample`. The
+inventory must cover every processor in the process affinity mask.
+Missing or duplicate processor records disable both additions.
+
+Hosted runners vary. The run at
 `20ee2792` lacked AVX-512, while the next one did not. Read the job log
 before citing a green run as AVX-512 evidence.
 
@@ -143,12 +153,16 @@ verdict.
 
 The [shift study](shift-guards.md) spans several jobs. `oracle-coverage`
 and `evidence-math` check the saved full-domain run and recompute the
-joint predictions and suites. `oracle-coverage` also tests the readers
-on altered records. When the native feature check passes,
-`oracle-scalar-sample` rebuilds the observers, repeats the pilot
-and executes the minimum suite with early refusal. The Mathlib job
-[checks the merged masks](../tests/oracle/shift_questions.py)
-against the model used in the [adaptive proof](../real/AsIfReal/ShiftQuestions.lean).
+joint predictions, suites, [sharpness tests](guard-access.md) and
+[cost tradeoffs](guard-mean.md).
+`oracle-coverage` also tests the readers on altered records. When the
+scalar features are available, `oracle-scalar-sample` rebuilds the
+observers, repeats the pilot and executes the minimum vector suite
+and adaptive strategies for all three reply formats with early refusal.
+The Mathlib job
+[checks the merged masks and branch choices](../tests/oracle/shift_questions.py)
+against the [model](../real/AsIfReal/ShiftQuestions.lean) and
+[proved strategies](../real/AsIfReal/ShiftMean.lean).
 No hosted job repeats the full shift census.
 
 ## Vector math is checked by a record

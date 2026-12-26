@@ -88,6 +88,8 @@ include the remaining tests for each recipient.
 | [Raw scalar words](scalar-words.md) | Compare an oracle object, a diagnostic build and the loaded x86 image |
 | [Math functions](math-core-cr.md) | The 100 binary32 functions and their devices |
 | [Typed cube root](checked-cbrt.md) | Which source operations are valid even when the erased words agree |
+| [When one test per site is optimal](guard-access.md) | Compare two lower bounds with every decision tree, even when extra questions are allowed |
+| [Cost of a test limit](guard-mean.md) | Minimize the mean number of questions while promising a worst-case limit |
 | [Shift policies](shift-guards.md) | Choose a minimum set of input words to recover every signed-shift verdict |
 | [Math proofs](math-core-lean.md) | What Lean proves about those functions, and how |
 | [Beyond 2³² inputs](math64-lean.md) | Which functions of two arguments or of a binary64 argument are proved correctly rounded |

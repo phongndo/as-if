@@ -106,8 +106,8 @@ every rejected remainder. The same argument counts separate positions
 of disagreement. In particular an all-pass certificate just needs to
 cover the union of all masks.
 
-An adaptive strategy can choose a new question based on earlier
-answers. Freeze the questions it asks on $S$. Any other configuration
+A deterministic strategy that identifies every behavior can choose a
+new question based on earlier answers. Freeze the questions it asks on $S$. Any other configuration
 agreeing on those questions traverses the same path and receives the
 same answer. So the questions on that path must certify $S$.
 [`path_covers`](../real/AsIfReal/GuardDecision.lean) proves this for
@@ -123,7 +123,7 @@ by at least one entry point there. The necessity pair above differs
 at a position exactly when that position covers its mask. The same
 argument works for the two target requirements.
 
-If two behaviors must differ in at least $d$ positions, require $d$
+For a fixed suite, if two behaviors must differ in at least $d$ positions, require $d$
 distinct covering positions for each obligation. Multiple hits within
 one position count once. In the scalar case with $r$ essential masks
 the exact budget is $rd$ probes with repetition. To correct $e$ arbitrary
@@ -169,11 +169,25 @@ The [shift study](shift-guards.md#one-verdict-per-word) checks the
 question restriction and supplies matching trees. Arbitrary questions
 about the entire state could invalidate the sum bound.
 
+## Mean cost under a worst-case limit
+
+The hardest path may be rare. Under a prior on the configurations,
+charge each configuration for the questions on its own path.
+The [mean-cost bound](guard-mean.md) shows that even a question with
+a predetermined answer can be necessary. On the binary32 masks,
+the strategy with least mean cost has a longer worst path than the
+minimax strategy. A different ordering attains each intermediate bound.
+
+The [sharpness criteria](guard-access.md) give two ways of testing
+whether a lower bound is attainable. Both apply to the verdicts of
+all tests. They can disagree on a family with just one question.
+
 ## Reproduce and challenge
 
 Run `python3 -BO tests/observations/guards.py`. For every family on
 three sites it enumerates waiver sets and compares literal answer
-strings, both individually and in pairs of probes. It checks the
+strings for individual probes and one grouping of consecutive probes
+into pairs, with a final singleton when needed. It checks the
 minimal sets of differing positions and the optimum against every
 subsuite, once for unrestricted comparisons and once per target.
 A separate control shows a limitation of a convenient lower bound.

@@ -127,9 +127,12 @@ calls `as_if_rsqrtf_cr` in the scalar math core. Its result cannot be
 transferred to the [separate scalar and AVX-512 kernels](rsqrt-cr.md#which-implementations-were-checked)
 in `rsqrt_cr.h`.
 
-**Second reference.** The other 64 functions have no CORE-MATH version. They were
-compared with [MPFR through other identities](math-audit.md#a-second-reference-for-the-other-64-functions)
-than the interval oracle uses. CI repeats the fixed corpus and the planted errors.
+**Second reference.** The pinned CORE-MATH comparison leaves 64 functions.
+A [separate calculation](math-audit.md#a-second-reference-for-the-other-64-functions)
+uses other identities, a combination of MPFR and integer arithmetic and
+blocks of approximations with empirical margins. CI repeats the fixed
+corpus, planted errors and missing-work controls. It reads the archived
+full sweep.
 
 `make math-core-cr` is a quicker test against the host's binary64 library with
 substitutions for known double-rounding cases. It is a proxy, not a reference.

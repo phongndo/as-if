@@ -10,7 +10,7 @@ reconstruct the raw results of the corresponding CPU call?
 | What the public byte may contain | Minimum private symbols for the whole packet | Fixed bits |
 |---|---:|---:|
 | [The low byte, the batch byte, or the best eight parities](#parity-views) | 1,048,577 | 21 |
-| [Any one byte-valued function applied to each word](#one-exception) | 32,893 | 16 |
+| [Best byte-valued function chosen once for all positions](#one-exception) | 32,893 | 16 |
 
 Both bounds allow a private encoder to inspect the whole packet. The
 receiver sees all public bytes and device results. These are costs for
@@ -79,8 +79,13 @@ follows by adding a weight at a time. This is an instance of
 
 Now give the sender $p+1$ public labels. Call the label of $e$ the
 ordinary label. Suppose $d$ tags share it and the largest other class
-contains $b$ tags. A different label forces an exception. For a public
-record with $a$ forced positions, the worst case uses a largest class
+contains $b$ tags. On the restricted alphabet of the lower bound, only
+$e$ is ordinary, so a different label forces an exception. The achieving
+encoder assigns the same label to every ordinary word. An externally
+fixed field need not have this property. For example, `3f800001` and
+`ff800000` are both ordinary and have distinct low bytes.
+
+For a public record with $a$ forced positions, the worst case uses a largest class
 at every forced position. There are $b^a$ choices there. The other
 $n-a$ positions must share the remaining budget $r-a$.
 
@@ -153,11 +158,14 @@ $$
 
 [`endpoints`](../real/AsIfReal/SparseIntervals.lean) proves that the
 interior of an interval cannot fall below both endpoint values of this
-function. Its key inequality, for $i\le j$ in range, is
+function. Its key inequality requires $i\le j$ and $p(j+1)\le Q$.
 
 $$
 H_a(i)H_a(j+1)\le H_a(i+1)H_a(j).
 $$
+
+The upper bound on $j+1$ matters. Extending the definition by truncated
+subtraction at $p=n=r=1$, $a=0$, $i=Q-1$ and $j=Q$ would give $2\le 1$.
 
 For the sparse factor, split a larger alphabet into old tags and extra
 tags. Conditional on using $j$ old tags, there are $S(e,n-j,r-j)$

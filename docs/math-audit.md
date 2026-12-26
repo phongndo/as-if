@@ -12,7 +12,7 @@ where it was found.
 |---|---|
 | Each of the 100 scalar functions matches this audit's interval oracle on all 2³² inputs | One [ledger per function](../tests/oracle/evidence/full/index.tsv), each for a recorded binary. `make oracle-coverage` checks the ledgers and names any that a source change makes stale. |
 | 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch ([log](../tests/oracle/evidence/core-math.txt)). |
-| The other 64 also match a second reference on all 2³² inputs | [A sweep](../tests/oracle/evidence/second-full.json) against MPFR through [other formulas](../tests/oracle/second.h), written in this project. See [below](#a-second-reference-for-the-other-64-functions). |
+| The other 64 also match a second reference on all 2³² inputs | [A sweep](../tests/oracle/evidence/second-full.json) against [other formulas](../tests/oracle/second.h) and approximations, written in this project. See [below](#a-second-reference-for-the-other-64-functions). |
 | AVX-512 lanes matched the scalar reference on all 2³² words in one layout | [One build on Zen 5](../tests/oracle/evidence/avx512-full.json) with Clang 23.1.5. |
 | The Arm scalar, Metal and CUDA digests matched the x86 scalar digests. Each NEON lane also matched its Arm scalar reference | [One build per target](../tests/oracle/evidence/ports-full.json) on an Apple M5 Pro and a Tesla T4. The CUDA run compiled the scalar header. It excludes the older eight-function implementation. |
 
@@ -60,33 +60,75 @@ complete record.
 
 ### A second reference for the other 64 functions
 
-An error in a formula of the interval oracle could hide the same error in a kernel.
-[`second.h`](../tests/oracle/second.h) therefore evaluates each function again with
-MPFR, and with GMP integers where the result is algebraic. It avoids the identity that
-the oracle uses for that function. The list is at the top of the file.
+If an interval formula has a mistake, can we see it with a different
+calculation? [The second reference](../tests/oracle/second.h) uses
+other identities, including a differentiated Spouge approximation
+for the polygammas and a corrected trapezoidal sum for the normal tail.
+It shares the [special-value conventions](../tests/oracle/domain.h)
+and some underlying MPFR operations with the interval reference. Both
+references were written here.
 
-- **Every input is decided.** A result is accepted when the value, widened by a margin
-  on both sides, rounds to the candidate's word. Otherwise the precision doubles, from
-  160 to at most 5,120 bits. Nothing stayed undecided.
-- **Most inputs use a polynomial** through MPFR values at 14 words of a block, checked
-  at four others. A block that fails the check is split. J and Y above 2²³ use the
-  asymptotic phase with an exact argument reduction.
-- **The margins are measured, not proved.** On 20,000 inputs per function the largest
-  observed error was 0.137 of the margin.
-- **It is not independent in every way.** One project wrote both references. They
-  share the [conventions](../tests/oracle/domain.h) for poles, infinities and signed
-  zeros, and both rely on MPFR's basic functions.
+The [sweep](../tests/oracle/evidence/second-full.json) compared every
+binary32 input at revision `27255b335a887f2dd4953803ffa58599fec38b63`
+on a Ryzen 9 9950X with Clang 23.1.5. At round-to-nearest, ties to even,
+the [driver](../tests/oracle/second.cpp) checks the full word, including
+the sign of zero. For a NaN it requires a quiet NaN and ignores sign and
+payload. Every comparison ended on exactly one of the following paths.
 
-`make oracle-second` runs the fixed corpus and then plants 1,521 errors, one at a time:
-one ULP or a wrong class at both zeros, the ends of the subnormals, infinities, NaNs,
-stored hard inputs and an exact midpoint of `hypot1f`. Each must be the only
-mismatch reported.
+| Last check | Comparisons | How a word is accepted |
+| --- | ---: | --- |
+| Interpolation | 179,100,120,420 | Both ends of the widened polynomial value round to the candidate |
+| NaN block | 44,791,210,400 | Input NaN or a block classified as outside the domain |
+| Extreme block | 42,488,643,232 | All sample values have the same sign and are far beyond overflow or underflow. Check the predicted infinity or zero |
+| Bessel tail | 5,284,815,768 | At magnitudes from $2^{23}$, check both ends of a widened phase approximation. Integer reduction is exact relative to a truncated table |
+| Special case | 2,675,966,970 | An individual rule for this input, including integer arguments and poles |
+| Formula | 537,150,154 | Evaluate a single input. This includes GMP integer arithmetic with a sticky bit, analytic shortcuts and MPFR calculations |
+| **Total** | **274,877,906,944** | **No mismatches, unresolved comparisons or signaling results** |
 
-`python3 -B tests/oracle/second_record.py` checks the
-[archive](../tests/oracle/evidence/second-full.json) without another sweep.
-Its [reader](../tests/oracle/second_record.py) counts 3,207,991,940 inputs
-decided by MPFR alone across the 64 functions. The other comparisons include
-the interpolation and algebraic paths above.
+For interpolation, fit through 14 words and check four **other** words.
+A poor fit splits the block down to a minimum of 32 words. At the
+smallest size, three of the previous check points coincided with fit
+points. The new code requires distinct positions at each size.
+The 439,787,628 evaluations at fit and check points include attempts
+that led to a split. They do not add to the comparison count.
+The scalar fallback starts with a precision parameter of 160 bits,
+doubling up to 5,120 when its margin leaves two possible roundings.
+The old scalar counter also included special cases. It could not
+measure the number of results decided by MPFR alone.
+
+**How large are the margins?** On the same 20,000 distinct words per
+function, compare each nonspecial result with the formula at a precision
+parameter of 1,024 bits. Check the first successful block size at that
+word. The largest observed absolute errors as fractions of the widening
+radius were
+
+| Approximation | Sample count | Largest fraction | Function and input word |
+| --- | ---: | ---: | --- |
+| Polynomial | 834,854 | 0.128493 | `sincf 4546efba` |
+| Bessel tail | 24,248 | 0.007742 | `j1f cf200684` |
+
+The other sample cases were 221,742 special, 197,130 extreme and
+2,026 for which no block qualified. The [archive](../tests/oracle/evidence/second-full.json)
+gives each maximum in hexadecimal with the least input attaining it.
+The sample reuses the formulas. A common error can survive both
+precisions. Neither these samples nor the held-out points prove a
+bound between them. Exhaustive agreement describes the comparison
+with this empirical reference.
+
+**How do we know the comparisons ran?** [A skipped block](review.md#a-skipped-block-can-look-like-a-correct-comparison)
+used to be able to hide a bad answer. The driver now checks the order
+of candidate calls and comparisons, rejects unwritten verdicts and
+records each completed block once. The [reader](../tests/oracle/second_record.py)
+checks the totals against [domain counts](../tests/oracle/second_domain.py)
+and the candidate's per-interval sums against the [word audit](scalar-words.md).
+Sums can hide compensating changes. They supplement the live comparisons.
+
+`make oracle-second` runs 117,496 corpus cases and plants 1,521 errors,
+one per run. It checks the reported location, the changed value and
+that no other mismatch was reported. [Twelve additional controls](../tests/oracle/second_run.py)
+exercise missing work, duplicate work, invalid margins and signaling
+NaNs. The [run guide](running.md#second-reference) separates this
+short test from the full acquisition and offline review.
 
 ## CLM-025. Correct rounding on the inherited scalar implementation
 

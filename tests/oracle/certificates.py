@@ -120,13 +120,14 @@ theorem {name}_correct (x y : Nat) (h : (x,y) ∈ {name}) :
   apply {module}.certified
   exact (List.all_eq_true.mp ok) (x,y) h
 """
-    return result + f"\nend AsIf.{namespace}\n"
+    return result + f"\nend AsIf.{namespace}\n", sum(map(len, tables.values()))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
+    modules = dictionaries = applications = 0
     for namespace, imports, functions in (
         ("BaseTwoTables", ["Exp2m1Boundary", "Log2Boundary"], BASE_TWO),
         ("NaturalTables", ["ActivationBoundary"], NATURAL),
@@ -134,8 +135,16 @@ if __name__ == "__main__":
         ("TailTables", ["ShiftedLog"], TAILS),
     ):
         target = OUT / f"{namespace}.lean"
-        generated = source(namespace, imports, functions)
+        generated, count = source(namespace, imports, functions)
         if args.write:
             target.write_text(generated)
         elif not target.exists() or generated != target.read_text():
             raise SystemExit(f"{target} is stale. Regenerate with {__file__} --write")
+        modules += 1
+        dictionaries += len(functions)
+        applications += count
+    if not args.write:
+        print(
+            f"Lean correction sources match {modules} modules, "
+            f"{dictionaries} tables and {applications} applications"
+        )

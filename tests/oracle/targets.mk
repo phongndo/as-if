@@ -90,10 +90,10 @@ ifeq ($(shell uname -sm),Linux x86_64)
 check portable-kernels: oracle-second
 endif
 oracle-second: build/oracle-second
-	python3 -B $(ORACLE)/second_record.py --quick
+	python3 -BO $(ORACLE)/second_record.py --quick
 # About half an hour on 32 threads.
 oracle-second-sweep: build/oracle-second-v4
-	python3 -B $(ORACLE)/second_record.py --sweep
+	python3 -BO $(ORACLE)/second_record.py --sweep
 
 .PHONY: oracle-avx512 oracle-vector-sweep oracle-vector-controls
 check: oracle-vector-controls
@@ -192,7 +192,8 @@ oracle-coverage:
 	python3 -BO $(ORACLE)/crosscheck.py --archived
 	python3 -B $(ORACLE)/vector_record.py
 	python3 -B $(ORACLE)/ports_record.py
-	python3 -B $(ORACLE)/second_record.py
+	python3 -BO benchmarks/unit.py --suite second_record
+	python3 -BO $(ORACLE)/second_record.py
 	python3 -BO benchmarks/unit.py --suite apple_direct
 	python3 -BO benchmarks/unit.py --suite cuda_words
 	python3 -BO benchmarks/unit.py --suite scalar_record
@@ -200,6 +201,10 @@ oracle-coverage:
 	python3 -BO benchmarks/unit.py --suite shift_record
 	python3 -BO $(ORACLE)/shift_record.py
 	python3 -BO $(ORACLE)/shift_tests.py
+	python3 -BO benchmarks/unit.py --suite shift_costs
+	python3 -BO $(ORACLE)/shift_costs.py
+	python3 -BO $(ORACLE)/shift_layers.py
+	python3 -BO $(ORACLE)/shift_vector_plan.py
 	python3 -BO $(ORACLE)/apple_direct.py
 	python3 -BO $(ORACLE)/cuda_words.py
 	python3 -BO benchmarks/unit.py --suite packet_record

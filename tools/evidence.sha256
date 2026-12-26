@@ -79,9 +79,15 @@ ee6d91f5011ec0d932e604625a01054d301476c59d100e17a5e2c28eea793f55  python3 -BO be
 b7eee5561d12ea539340748c78e66db972be4b0ea975598d0e228439f1705c91  python3 -BO tests/oracle/scalar_record.py  CLM-136a
 7e0bed5f83908773a7ac100cb948348dbc77865b579084627fba7391d10e40de  python3 -BO tests/oracle/shift_record.py  CLM-140c
 6424d9544317da525b0c3fee649ea17a6ba2cdd200743c741515101ab1b39ba0  python3 -BO tests/oracle/shift_tests.py  CLM-140d CLM-140e
+6fbc639b1642e00ba85403a11596cd7e6c843b72ada8f302ecd6546e0337611c  python3 -BO tests/oracle/shift_costs.py  CLM-141b
+843c0bfd63df6d1fb2aba225203428e0a8b694fac659abbcff23e4426c4101cc  python3 -BO tests/oracle/shift_layers.py  CLM-141e
+47c3f5bb69631377322287e2128e7448d1560b02b811d63787a031905a282210  python3 -BO tests/oracle/shift_vector_plan.py  CLM-141f
+3829ed73361e1591f12042da630a03ed429fb954243c6bbffe17d449953e36f6  python3 -BO tests/observations/guard_mean.py  CLM-141a
+3a3deab01d66dc286d45efb4c6f0d9284719c19cd72f4245c7114b2080bbe1a2  python3 -BO tests/observations/accessible.py  CLM-141d
+6ceec46e8a53a3aed1b344ffa1253425ec4713032e88e80afbe7e7e756660c12  python3 -BO tests/observations/positive.py  CLM-141g
 cec4331ce57ce2e6dc360e58bf8bf21e26a4c10ae7e7423426dffc47d24a6482  python3 -BO tests/oracle/cuda_words.py  CLM-134f CLM-137f
 4c6f337fbbbb885291608445ecc4fd0466e71ac31a4c940c2ca8eb382c8661fc  python3 -BO tests/oracle/packet_record.py  CLM-137e
-a925f93155595a0e3d38df7e3245c0c22b082a7a8b6d2e44e4f03561399de1b7  python3 -BO tests/oracle/second_record.py  CLM-025f
+abc3be11e616726d798ba60d2075fa63107356717411843ffc1bdf186d019f7c  python3 -BO tests/oracle/second_record.py  CLM-025f
 1d1d70216dc52db6c10620371e4948f04fb6ccde298dff5d48bdc55d5595a335  python3 -BO tests/oracle/vector_record.py  CLM-025c
 e5b203b71494be2cd791cbe1bd281f82ef17841c1da8a67d00461812f39ac309  python3 -BO tests/observations/nan_message.py  CLM-134a CLM-134b CLM-134c CLM-134d
 dac7d292f8da38729a31ac97e4154a5fcef9993b5e5ffa69509b73d36ab6511a  python3 -BO tests/observations/nan_packet.py  CLM-137a CLM-137b CLM-137c CLM-137d CLM-137g CLM-138a CLM-138b
