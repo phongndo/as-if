@@ -21,8 +21,11 @@ from revisions import CURRENT, PLAN
 from scalar_words import IMAGE, ORACLE, require
 
 RECORD = ORACLE / "evidence/scalar-words.json.gz"
+ARCHIVE = ""
 OLD = ORACLE / "evidence/revisions/results.gz"
 LEDGER = "f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae"
+# Section bounds, entry offsets and quiet-result policy, in C input order.
+LAYOUT = "eec4f131372c3bed6aa551ba671fb4f36499a30f91560f040c49b1a444d78110"
 # Keep the complete effective list. A passing control for one class of
 # operation would otherwise allow other diagnostics to disappear.
 CC1 = [
@@ -82,6 +85,7 @@ def verify(record, expected):
             "cpu",
             "compiler",
             "build",
+            "features",
             "cc1",
             "binaries",
             "ubsan",
@@ -92,6 +96,8 @@ def verify(record, expected):
             "control",
             "sample",
             "jobs",
+            "sweep_command",
+            "layout",
             "sweep",
             "end",
             "results",
@@ -99,7 +105,7 @@ def verify(record, expected):
         "unexpected comparison fields",
     )
     require(
-        type(record["schema"]) is int and record["schema"] == 1, "comparison schema"
+        type(record["schema"]) is int and record["schema"] == 2, "comparison schema"
     )
     require(re.fullmatch("[0-9a-f]{40}", record["revision"]), "invalid revision")
     require(
@@ -108,6 +114,7 @@ def verify(record, expected):
     require(record["sources"] == runner.sources(), "stale source")
     require(
         record["compiler"] == "clang version 23.1.5"
+        and record["features"] == ["abm", "avx", "bmi1", "bmi2", "fma"]
         and all(
             type(record[k]) is str and record[k].strip() for k in ("system", "cpu")
         ),
@@ -119,13 +126,18 @@ def verify(record, expected):
         and record["ubsan"] == runner.OPTIONS,
         "instrumentation flags",
     )
-    require(record["tables"] == runner.POLYS, "polynomial tables")
+    require(
+        json.dumps(record["tables"], sort_keys=True)
+        == json.dumps(runner.POLYS, sort_keys=True),
+        "polynomial tables",
+    )
     images = json.loads(IMAGE.read_bytes())["images"]["x86"]
     require(
         record["image"] == images["sha256"]
         and record["image_flags"] == images["flags"],
         "image identity",
     )
+    require(record["sample"] == runner.SAMPLE, "sample identity")
     bins = record["binaries"]
     require(
         bins.keys() == {"candidate.o", "checked.o", "main.o", "compare", "diagnose"}
@@ -148,10 +160,25 @@ def verify(record, expected):
         for status, table in ((66, runner.DIAGNOSTICS), (1, runner.FAULTS))
         for k, v in table.items()
     ]
-    require(record["control"] == controls, "missing or incorrect control")
+    require(
+        json.dumps(record["control"]) == json.dumps(controls),
+        "missing or incorrect control",
+    )
     jobs = record["jobs"]
     require(type(jobs) is int and 1 <= jobs <= 256, "worker count")
+    require(
+        record["sweep_command"]
+        == ["@/compare", "@/image/libas_if_math32.so", str(jobs), "full"],
+        "sweep command",
+    )
+    require(
+        hashlib.sha256(record["layout"].encode()).hexdigest() == LAYOUT, "image layout"
+    )
     require(len(expected) == 102, "reference size")
+    require(
+        type(record["results"]) is list and len(record["results"]) == 103,
+        "wrong result count",
+    )
     for i, (seen, wanted) in enumerate(
         zip(record["results"], [*expected, runner.completion(jobs, 65536)], strict=True)
     ):
@@ -166,7 +193,10 @@ def read(path):
         "noncanonical scalar capture",
     )
     verify(record, reference())
-    return hashlib.sha256(data).hexdigest()
+    digest = hashlib.sha256(data).hexdigest()
+    if path.resolve() == RECORD.resolve():
+        require(digest == ARCHIVE, "changed scalar archive")
+    return digest
 
 
 if __name__ == "__main__":

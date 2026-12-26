@@ -47,6 +47,7 @@ enum Fault {
   Data,
   Drop,
   Repeat,
+  Argument,
   Result,
   Payload,
   First,
@@ -177,17 +178,19 @@ static void *work(void *argument) {
   if (!environment())
     fail("initial FP environment");
   for (unsigned slot = *(unsigned *)argument; slot < Slots; slot += jobs) {
-    // Each slot visits all low words in a cyclic rotation. In the short
-    // run just the first one visits the comparison. This includes ±0,
+    // Each slot visits all low words in reverse cyclic order. In the
+    // short run we visit just the first one. This includes ±0,
     // both infinities, signaling and quiet NaNs, and the shift witness.
     unsigned rotation = slot & 15;
     for (unsigned i = 0; i < width; i++) {
-      uint32_t input = slot << 16 | ((i + rotation) & 65535);
+      uint32_t input = slot << 16 | ((rotation - i) & 65535);
       if (fault == Drop && !input)
         continue;
       if (fault == Repeat && input == 0x10001)
         input = 0;
       float x = value(input);
+      if (fault == Argument && input == 0x80000000)
+        x = 0; // exp2f(+0) and exp2f(-0) are the same word.
       if (id == Combined) {
         uint32_t s = word(candidate(ID_sinf, x)),
                  c = word(candidate(ID_cosf, x));
@@ -211,8 +214,10 @@ static void *work(void *argument) {
         }
         compare(slot, 0, input, ref, test, actual);
       }
+      if (word(x) != input)
+        fail("wrong floating-point argument");
       if (input / Slots != slot ||
-          ((input - rotation) & 65535) != slots[slot].seen)
+          ((rotation - input) & 65535) != slots[slot].seen)
         fail("wrong comparison position");
       slots[slot].seen++;
     }
@@ -258,9 +263,10 @@ static void sweep(void) {
 }
 
 int main(int argc, char **argv) {
-  const char *const modes[] = {"sample", "offset", "text",    "data",  "drop",
-                               "repeat", "result", "payload", "first", "second",
-                               "shared", "signal", "alias",   "bounds"};
+  const char *const modes[] = {"sample",  "offset", "text",     "data",
+                               "drop",    "repeat", "argument", "result",
+                               "payload", "first",  "second",   "shared",
+                               "signal",  "alias",  "bounds"};
   if (argc != 4)
     return 2;
   char *end;

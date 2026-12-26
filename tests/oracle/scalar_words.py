@@ -35,6 +35,9 @@ CHECKS = [
     "-fsanitize=undefined,local-bounds,float-cast-overflow",
     "-fno-sanitize-recover=all",
 ]
+# Aggregate rows of the pilot sample. Keep the worker-dependent footer
+# separate. This sample is identical in forward and reverse visit order.
+SAMPLE = "7e608a3289fcd62ac4edafc5673d5f217fb60c780a7c7473d001d2634e80b181"
 RUNTIME = "libclang_rt.ubsan_standalone-x86_64.a"
 OPTIONS = "halt_on_error=1:exitcode=66:color=never:symbolize=0"
 # Require the particular diagnostic as well as the sanitizer status.
@@ -51,6 +54,7 @@ FAULTS = {
     "data": "mapped constants differ",
     "drop": "incomplete comparisons",
     "repeat": "wrong comparison position",
+    "argument": "wrong floating-point argument",
     "result": "exp2f 00000000 output=0 oracle=3f800000 checked=3f800001 image=3f800000",
     "payload": "exp2f 7fc00000 output=0 oracle=7fc00000 checked=7fc00000 image=7fc00001",
     "first": "sincosf 00000000 output=0 oracle=00000000 checked=00000000 image=7f800001",
@@ -83,6 +87,11 @@ def sources():
         IMAGE,
         Path("tests/sweep_threads.h"),
         Path("tools/image64.py"),
+        Path("kernels/math32_image/boundary.h"),
+        Path("kernels/math32_image/library.c"),
+        Path("kernels/math32_image/x86.ld"),
+        Path("kernels/math32_image/sys/math.h"),
+        Path("kernels/math32_image/sys/string.h"),
         Path("tools/math32_history.py"),
         image64.Target("x86", 32).lean,
         Path("AsIf/X86/Calls32.lean"),
@@ -98,7 +107,13 @@ def sources():
                 "functions.inc",
                 "cases.py",
                 "revisions.py",
+                "ledgers.py",
+                "sweep.py",
+                "apple_capture.py",
                 "apple_direct.py",
+                "apple_domain.py",
+                "ports_record.py",
+                "ports_run.py",
                 "lean_core.py",
             )
         ),
@@ -273,7 +288,10 @@ def sample_lines(raw, jobs):
             rf"{name} {side}( [0-9a-f]{{16}}){{64}} inputs=65536 quiet=(\d+)", row
         )
         require(m and int(m[2]) <= 65536, "incomplete sample")
-    return hashlib.sha256(raw.encode()).hexdigest()
+    data = ("\n".join(lines) + "\n").encode()
+    digest = hashlib.sha256(data).hexdigest()
+    require(digest == SAMPLE, "changed comparison sample")
+    return digest
 
 
 def rows():
@@ -304,6 +322,16 @@ def build(out):
     return binary, effective(commands_used[1])
 
 
+def check_revision(revision, inputs):
+    """The receipt must name a revision that contains all measured inputs."""
+    for path, expected in inputs.items():
+        data = subprocess.check_output(["git", "show", f"{revision}:{path}"])
+        require(
+            hashlib.sha256(data).hexdigest() == expected,
+            f"uncommitted measurement input {path}",
+        )
+
+
 def acquire(out, revision, jobs):
     require(
         platform.system() == "Linux" and platform.machine() == "x86_64",
@@ -314,9 +342,23 @@ def acquire(out, revision, jobs):
         "workers or functions",
     )
     cpu = Path("/proc/cpuinfo").read_text().splitlines()
-    flags = [set(line.split()) for line in cpu if line.startswith("flags")]
-    require(flags and all({"avx", "fma"} <= f for f in flags), "AVX and FMA required")
+    flags = [
+        set(line.partition(":")[2].split())
+        for line in cpu
+        if line.partition(":")[0].strip() == "flags"
+    ]
+    # Linux calls the LZCNT feature "abm", including on Intel.
+    required = {"avx", "fma", "bmi1", "bmi2", "abm"}
+    require(
+        flags
+        and len(flags)
+        == sum(line.partition(":")[0].strip() == "processor" for line in cpu)
+        and all(required <= f for f in flags),
+        "AVX, FMA, BMI1, BMI2 and LZCNT required on every CPU",
+    )
     start, inputs = now(), sources()
+    if revision is not None:
+        check_revision(revision, inputs)
     tables = check_tables()
     target = image64.Target("x86", 32)
     library, layout = image_inputs(target, out)
@@ -334,7 +376,7 @@ def acquire(out, revision, jobs):
         ["clang", f"-print-file-name={RUNTIME}"], text=True
     ).strip()
     record = {
-        "schema": 1,
+        "schema": 2,
         "revision": revision,
         "start": start,
         "sources": inputs,
@@ -348,6 +390,7 @@ def acquire(out, revision, jobs):
             ["clang", "--version"], text=True
         ).splitlines()[0],
         "build": list(commands()),
+        "features": sorted(required),
         "cc1": cc1,
         "binaries": binary,
         "ubsan": OPTIONS,
@@ -358,6 +401,8 @@ def acquire(out, revision, jobs):
         "control": faults,
         "sample": sample,
         "jobs": jobs,
+        "sweep_command": ["@/compare", f"@/image/{target.library}", str(jobs), "full"],
+        "layout": layout,
         "sweep": now(),
     }
     # Keep partial output on failure. Publish a record only after a clean
@@ -384,6 +429,7 @@ def acquire(out, revision, jobs):
     require(
         sources() == inputs
         and sha(library) == record["image"]
+        and sha(runtime) == record["runtime"][RUNTIME]
         and all(sha(out / name) == h for name, h in binary.items()),
         "changed during sweep",
     )
