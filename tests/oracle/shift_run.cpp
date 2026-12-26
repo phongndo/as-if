@@ -217,22 +217,30 @@ struct Group {
   }
 };
 
-Group groups[Groups];
+struct Assignment {
+  Group *groups;
+  unsigned first;
+};
 
 void *worker(void *arg) {
   environment();
-  for (unsigned g = *static_cast<unsigned *>(arg); g < Groups; g += jobs)
-    groups[g].run(g);
+  auto &work = *static_cast<const Assignment *>(arg);
+  for (unsigned g = work.first; g < Groups; g += jobs)
+    work.groups[g].run(g);
   environment();
   return nullptr;
 }
 
 void sweep() {
+  // exit() on a failed comparison runs static destructors even if other
+  // threads are still modifying their rows. Keep the storage local and
+  // destroy it only after joining every worker on the successful path.
+  std::vector<Group> groups(Groups);
   SweepThread threads[Groups];
-  unsigned indices[Groups];
+  Assignment work[Groups];
   for (unsigned i = 0; i < jobs; ++i) {
-    indices[i] = i;
-    sweep_start(&threads[i], worker, &indices[i]);
+    work[i] = {groups.data(), i};
+    sweep_start(&threads[i], worker, &work[i]);
   }
   for (unsigned i = 0; i < jobs; ++i)
     sweep_join(&threads[i]);

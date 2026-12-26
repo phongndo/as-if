@@ -49,8 +49,12 @@ def sources():
                 "functions.inc",
                 "lean_core.py",
                 "revisions.py",
+                "cases.py",
+                "scalar_record.py",
                 "scalar_words.py",
+                "shift_rows.py",
                 "shift_sites.py",
+                "shift_predictions.py",
                 "shift_probe.c",
                 "shift_probe.h",
                 "shift_run.cpp",
@@ -118,14 +122,22 @@ def controls(cmd, size):
     checks = run(cmd, "controls")
     require(checks == [f"shift controls {size * 96 * 8}"], "wrong observer coverage")
     errors = {}
+    trials = {}
     for mode, expected in ERRORS.items():
-        p = subprocess.run([*cmd, mode], text=True, capture_output=True, check=False)
-        require(
-            p.returncode == 1 and not p.stdout and p.stderr == expected + "\n",
-            f"{mode} escaped or failed for another reason {p.stderr[-200:]}",
-        )
-        errors[mode] = p.stderr.strip()
+        # Exits while other workers are active used to race destruction
+        # of the global row storage. Require the exact exit and diagnostic.
+        trials[mode] = 32 if mode in {"argument", "repeat", "second"} else 1
+        for _ in range(trials[mode]):
+            p = subprocess.run(
+                [*cmd, mode], text=True, capture_output=True, check=False
+            )
+            require(
+                p.returncode == 1 and not p.stdout and p.stderr == expected + "\n",
+                f"{mode} escaped or failed for another reason {p.stderr[-200:]}",
+            )
+            errors[mode] = p.stderr.strip()
     for mode, expected in BAD_REPORTS.items():
+        trials[mode] = 1
         try:
             observe(cmd, mode, size)
         except ValueError as exc:
@@ -135,7 +147,7 @@ def controls(cmd, size):
         else:
             raise ValueError(f"accepted {mode}")
     print(f"{checks[0]}, {len(errors)} faults rejected", flush=True)
-    return {"passes": checks, "failures": errors}
+    return {"passes": checks, "failures": errors, "trials": trials}
 
 
 def measure(out, jobs, revision=None):
