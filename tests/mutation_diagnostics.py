@@ -640,6 +640,16 @@ FUTURE_CALL = re.compile(
     r"    return fut\.result\(timeout\)$",
     re.MULTILINE,
 )
+# Lean's #print axioms lines in tests/Audit.lean can name theorems ending in
+# words like `failure` (e.g., AsIf.LinearProbe.Contract.failure). Strip only
+# lines reporting standard axioms so real failures and bad axioms still match.
+AXIOM_LINE = re.compile(
+    r"^'AsIf(?:\.[A-Za-z0-9_']+)+' "
+    r"(?:depends on axioms: \[(?:propext|Classical\.choice|Quot\.sound)"
+    r"(?:, (?:propext|Classical\.choice|Quot\.sound))*\]"
+    r"|does not depend on any axioms)$",
+    re.MULTILINE,
+)
 # Apply this second filter only outside the expected diagnostic.
 CONFLICT = re.compile(
     r"^(?:[\w.]*Error|[\w.]*Exception|SystemExit|[\w.-]+: (?:fatal )?error)(?::|$)"
@@ -716,8 +726,9 @@ def conflict(body, name, check, found):
         exceptions += 1
     if rest.count(TRACEBACK) > exceptions:
         return "unexpected traceback"
-    if line := CONFLICT.search(rest):
-        return line[0] + rest[line.end() :].split("\n", 1)[0]
+    cleaned = AXIOM_LINE.sub("", rest)
+    if line := CONFLICT.search(cleaned):
+        return line[0] + cleaned[line.end() :].split("\n", 1)[0]
     for pattern in PATTERNS:
         if other := pattern.search(rest):
             return f"additional diagnostic {other[0]}"
@@ -736,7 +747,9 @@ def classify(target, name, status, output):
             return "SURVIVED", "make exited zero"
         if not output.strip():
             return "INCONCLUSIVE", "empty control log"
-        if blocked := BROKEN.search(output) or CONFLICT.search(output):
+        if blocked := BROKEN.search(output) or CONFLICT.search(
+            AXIOM_LINE.sub("", output)
+        ):
             return "INCONCLUSIVE", blocked[0]
         if TRACEBACK in output or any(
             c.pattern.search(output) for c in CHECKS.values() if c.target == target
@@ -789,6 +802,27 @@ def self_test():
             )
 
     verify("PASS", "./build/test-cpu\n", name=None, status=0)
+    verify(
+        "PASS",
+        "'AsIf.LinearProbe.Contract.failure' depends on axioms: [propext, Classical.choice, Quot.sound]\n",
+        name=None,
+        target="proof",
+        status=0,
+    )
+    verify(
+        "INCONCLUSIVE",
+        "'AsIf.LinearProbe.Contract.failure' depends on axioms: [propext, sorryAx]\n",
+        name=None,
+        target="proof",
+        status=0,
+    )
+    verify(
+        "INCONCLUSIVE",
+        "'AsIf.LinearProbe.Contract.failure' unexpected failure\n",
+        name=None,
+        target="proof",
+        status=0,
+    )
     verify("INCONCLUSIVE", cpu + end, name=None)
     verify("INCONCLUSIVE", cpu, name=None, status=0)
     verify("INCONCLUSIVE", "", name=None, status=0)

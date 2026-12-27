@@ -1507,7 +1507,11 @@ RULES = [
     ("bif-operands", "| _ => pick m d n", "| _ => pick m n d"),
     ("bl-link", "(cond (w.testBit 31) [.set 30 next] [])", "[]"),
     ("blr-order", "(.goto (.reg 112))) <|", "(.goto (gpr true (rn w)))) <|"),
-    ("branch-sign", "off + sx (n+2) (4*v)", "off + 4*v"),
+    (
+        "branch-sign",
+        "(off n v : Nat) : Nat := (off + sx (n+2) (4*v))",
+        "(off _ v : Nat) : Nat := (off + 4*v)",
+    ),
     ("ccmp-else", "(fld imm (99 - r) 1)", "(fld imm (r - 96) 1)"),
     ("clz-width", ".clz (width x)", ".clz 64"),
     ("condition-hi", "bi .and (.reg 98) (no (.reg 97))", ".reg 98"),

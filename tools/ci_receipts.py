@@ -616,7 +616,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "CheckBFPackRow: audited 4 certificates and 0 helpers",
     ),
     "bench-test": (
-        "Passed 113 synthetic diagnostic controls.",
+        "Passed 116 synthetic diagnostic controls.",
         "Verified one edit site for each of 175 defects in memory.",
         "python3 -BO benchmarks/unit.py",
         "Benchmark unit coverage complete",
