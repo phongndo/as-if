@@ -47,9 +47,11 @@ $2^{5t} - 2^t$ distinct output rows. Across $k$ independent rows of a visit,
 [`visit_count`](../real/AsIfReal/ReflectedBinary.lean) gives $(2^{5t} - 2^t)^k$
 distinct output vectors.
 
-[`storage` and `storage_iff`](../real/AsIfReal/ReflectedBinary.lean) prove
-that a joint message `save : (Fin k → Row (5*t)) → M` is sufficient for
-all $k$ rounded output rows without rereading the input if and only if
+[`storage`](../real/AsIfReal/ReflectedBinary.lean) proves that any
+sufficient joint message `save : (Fin k → Row (5*t)) → M` without rereading
+the input requires $(2^{5t} - 2^t)^k \le |M|$, and
+[`storage_iff`](../real/AsIfReal/ReflectedBinary.lean) proves that a
+sufficient unrestricted encoder `∃ save` exists if and only if
 $(2^{5t} - 2^t)^k \le |M|$. Whenever $2k < 2^{4t}$,
 [`visit_bits`](../real/AsIfReal/ReflectedBinary.lean) proves via a union
 bound that no fixed-length binary encoding can save even one bit:
@@ -127,14 +129,18 @@ linked study environment with
 
 The [snapshot candidate](../benchmarks/scipy_ndimage/snapshot.h),
 [visit trace](../benchmarks/scipy_ndimage/snapshot_trace.h),
-[builder](../benchmarks/scipy_ndimage/snapshot_build.py) and
-[predictor](../benchmarks/scipy_ndimage/snapshot_visits.py) test a
+[builder](../benchmarks/scipy_ndimage/snapshot_build.py),
+[predictor](../benchmarks/scipy_ndimage/snapshot_visits.py) and
+[live checker](../benchmarks/scipy_ndimage/snapshot_check.py) test a
 uniform-only variant for SciPy 1.18.1 that preserves exact stock visit
 boundaries from `NI_AllocateLineBuffer` instead of rounding capacity up to
 a multiple of 16 lines.
 
-For eligible 2-D C-contiguous binary32 inputs (`mode="reflect"`, `origin=0`,
-`size ∈ {3, 5, 7}`, default MXCSR `0x1f80`, `size ≤ n ≤ 32001 - size`), the
+For eligible aligned, native-endian 2-D C-contiguous binary32 inputs and
+writable C-contiguous outputs (`mode="reflect"`, `origin=0`,
+`size ∈ {3, 5, 7}`, MXCSR control bits `(_mm_getcsr() & 0xffc0) == 0x1f80`
+ignoring sticky exception flags, `size ≤ n ≤ 32001 - size`,
+`0 < total ≤ INTPTR_MAX / 4 / n`), the
 candidate scans the input for non-finite words and falls back to stock if
 any are present. Otherwise, per stock visit it reads reflected inputs
 directly, keeps rolling binary64 sums with separate `(double)enter - (double)leave`
@@ -169,3 +175,7 @@ either cursor advances:
   performance from the [earlier linked study](ndimage-linked.md); any
   timing requires a prospective plan and quiet-host paired run following
   the [benchmark protocol](../benchmarks/README.md).
+
+Run the live checker against a built snapshot directory in the linked study
+environment with
+`PYTHONPATH=benchmarks OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .local/filter-env/bin/python -BO -m scipy_ndimage.snapshot_check --dir build/ndimage-snapshot`.

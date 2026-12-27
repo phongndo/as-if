@@ -51,7 +51,7 @@ observation invalidates a result.
 | 124d | Model | Exhaustive | None | Winner index alone and number of exact row probes relative to the shortest certificate on the realized input | For two rows in [0,2], vary the winner and rival together. For any m, fix row zero at zero and bound the others in [0,1] to see why the ratio need not be sharp on every box. |
 | 124e | Model | Sample | None | Winning index and the number of exact row values needed to certify it, with and without the winning value | Compare which two summaries need no score probes. A count that cannot distinguish the rivals from their leader must not yield an invented minimum. |
 | 124f | Model | Mixed | None | Single-rounded BF16 result with one question before the addend message | Group any t of the threshold questions. Test zero and the hidden powers from both signs. Try to distinguish all t+1 required answers with t replies. |
-| 124g | Model | Exhaustive | None | BF16 word given the full rounded product, rounded sum and addend message | Use addends `0000`, `0001` and `8001`. Try to merge a pair over the two fixed products. Then compare only the high halves on `08a9 3fe7 0180`. |
+| 124g | Model | Mixed | None | BF16 word given the full rounded product, rounded sum and addend message | Use addends `0000`, `0001` and `8001`. Try to merge a pair over the two fixed products. Then compare only the high halves on `08a9 3fe7 0180`. |
 | 124h | Model | Mixed | None | True, false or refusal as a function of the center word | At length three test `3eaaaab2`. Returning true, refusal for four ranks and false needs two cuts on the center despite only one on the exact sum. Try a jump across two adjacent boundaries. |
 
 ### Which choices must stay together?
