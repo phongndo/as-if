@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import sample_link
 import shift_decisions as decision
 import shift_plans as plans
 import shift_record as record
@@ -23,9 +24,10 @@ WIDTH = (len(ENTRY) + 7) // 8
 
 
 def build(folder, archive):
-    sites = runner.build(folder)
+    with sample_link.environment():
+        sites = runner.build(folder)
     require(sites == archive["sites"], "different shift sites")
-    require(runner.binaries(folder) == archive["built"], "changed census build")
+    sample_link.verify(runner.binaries(folder), archive["built"], "check")
     cmd = [folder / "check", "2"]
     require(runner.controls(cmd, len(sites)) == archive["control"], "control results")
     require(

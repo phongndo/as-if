@@ -71,10 +71,16 @@ A separate [diagnostic test](../tests/oracle/sanitize_controls.c) must
 reject five defects, including the old signed shift at `0.5f`. That
 test alone could pass even if the comparison linked an ordinary object.
 The [build check](../tests/oracle/scalar_sample.py) reproduces the
-measured object, driver and linked executable code/data section hashes
-(excluding the checkout-specific Nix `RUNPATH`). It checks 347 direct
-calls to ten kinds of aborting sanitizer handler in the instrumented
-object and matches the location and target of each after linking.
+measured object and driver hashes. For the live comparison and the
+[shift census](shift-guards.md), `nix develop` would put the checkout's
+`outputs/out/lib` in the executable's `RUNPATH`. The [link check](../tests/oracle/sample_link.py)
+pairs each archived executable hash with the full-file hash obtained by
+repeating that link without the unused search directory. The archive
+readers still require the original hashes.
+
+The build check counts 347 direct calls to ten kinds of aborting
+sanitizer handler in the instrumented object and matches the location
+and target of each after linking.
 An uninstrumented replacement, a missing call, a displaced call and a
 wrong target must fail. These counts describe the emitted instructions.
 There is no requirement that a correct call ever execute a handler.

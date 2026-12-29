@@ -2,8 +2,11 @@
 
 import gzip
 import json
+import os
 import unittest
+from unittest.mock import patch
 
+import sample_link
 import shift_cases
 import shift_decisions as decision
 import shift_joint as joint
@@ -41,6 +44,39 @@ class ShiftRecords(unittest.TestCase):
             self.rejects("control", wrong, "shift fault")
         for path in ("check", "probe.o"):
             self.rejects("built", self.clean["built"] | {path: "0" * 64}, "changed")
+
+    def test_sample_link(self):
+        rest = "-L/store/lib -rpath /other/lib"
+        for out in ("/a/outputs/out", "/longer/checkout/outputs/out"):
+            prefix = f"-rpath {out}/lib"
+            for flags, expected in (
+                (f"{prefix}  {rest}", rest),
+                (prefix, ""),
+                (f"{prefix}64 {rest}", f"{prefix}64 {rest}"),
+                (rest, rest),
+            ):
+                with (
+                    self.subTest(flags=flags),
+                    patch.dict(os.environ, out=out, NIX_LDFLAGS=flags),
+                ):
+                    with sample_link.environment():
+                        self.assertEqual(os.environ["NIX_LDFLAGS"], expected)
+                    self.assertEqual(os.environ["NIX_LDFLAGS"], flags)
+
+    def test_sample_files(self):
+        archived = self.clean["built"]
+        built = archived | {"check": sample_link.LINKS["check"][1]}
+        sample_link.verify(built, archived, "check")
+        for name in built:
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, f"changed {name}"),
+            ):
+                sample_link.verify(built | {name: "0" * 64}, archived, "check")
+        with self.assertRaisesRegex(ValueError, "unreviewed check link"):
+            sample_link.verify(built, built, "check")
+        with self.assertRaisesRegex(ValueError, "file list"):
+            sample_link.verify(built | {"extra": "0" * 64}, archived, "check")
 
     def test_locations(self):
         both = [s for s in self.clean["sites"] if s[2] == 4254]

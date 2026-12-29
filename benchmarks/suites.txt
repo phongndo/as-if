@@ -181,6 +181,8 @@ oracle.test_shift_record.ShiftRecords.test_projection
 oracle.test_shift_record.ShiftRecords.test_provenance
 oracle.test_shift_record.ShiftRecords.test_replies
 oracle.test_shift_record.ShiftRecords.test_residue_classes
+oracle.test_shift_record.ShiftRecords.test_sample_files
+oracle.test_shift_record.ShiftRecords.test_sample_link
 oracle.test_shift_record.ShiftRecords.test_sum_and_footer
 oracle.test_shift_record.ShiftRecords.test_witnesses
 oracle.test_sweep.Coverage.test_archive_census
